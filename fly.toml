@@ -1,27 +1,28 @@
-# Deploy:  fly launch --copy-config --no-deploy   →   fly volumes create crm_data --size 1
-#          fly secrets set CRM_PASSWORD='choose-a-long-password'   →   fly deploy
-# Then open your app's address and finish setup under Settings (email, Stripe, public address).
-app = "change-me-crm"
-primary_region = "lax"
+# fly.toml app configuration file generated for crm-zvmz7a on 2026-11-27T21:32:18Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'crm-zvmz7a'
+primary_region = 'iad'
 
 [build]
-
 [env]
-  PORT = "3000"
-  DATA_DIR = "/data"
-  TRUST_PROXY = "1"
+  DATA_DIR = '/data'
+  PORT = '3000'
+  TRUST_PROXY = '1'
 
-[mounts]
-  source = "crm_data"
-  destination = "/data"
+[[mounts]]
+  source = 'crm_data'
+  destination = '/data'
 
 [http_service]
-  internal_port = 3000
+  internal_port = 8080
   force_https = true
-  auto_stop_machines = "off"      # reminders, recurring invoices and backups run inside the app, so keep it running
+  auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 1
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "512mb"
+  size = 'shared-cpu-1x'
+  memory = '512mb'
