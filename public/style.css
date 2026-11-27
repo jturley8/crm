@@ -533,3 +533,79 @@ table.wk{width:100%}.wk th,.wk td{text-align:center}.wk td:first-child,.wk th:fi
 #userPop .ver{padding:8px 12px 4px;font-size:12px;color:var(--muted);width:100%}
 @media (max-width:900px){#topbar{padding:8px 18px}}
 @media (max-width:640px){#topbar{padding:6px 12px;min-height:48px}#userBtn .un{display:none}#pane{width:100%}}
+
+/* ---------- refresh (build 10): larger text, finer detail, colour that follows the section you are in ---------- */
+:root{
+  --lift:0 1px 2px #14201b0f,0 6px 18px -8px #14201b24;
+  --lift-hi:0 2px 4px #14201b14,0 14px 28px -10px #14201b33;
+  --area-now:var(--area,#6366f1);
+}
+[data-theme=dark]{--lift:0 1px 0 #0006,0 8px 22px -10px #000a;--lift-hi:0 1px 0 #0008,0 16px 30px -12px #000c}
+body{font-size:16px;line-height:1.55}
+#pane{background:linear-gradient(180deg,color-mix(in srgb,var(--area-now) 9%,var(--bg)) 0,var(--bg) 440px) top/100% 440px no-repeat,var(--bg)}
+main{padding:30px 44px 40px;max-width:1280px}
+h1{font-size:29px;letter-spacing:-.03em}
+h2{font-size:19px;margin:34px 0 14px}
+h3{font-size:16.5px}
+h4{font-size:14.5px}
+p,li{max-width:78ch}
+.muted,.sd{font-size:inherit}
+
+/* header: tinted by the section, with a coloured hairline */
+#topbar{justify-content:space-between;min-height:60px;background:linear-gradient(90deg,color-mix(in srgb,var(--area-now) 16%,var(--surface)) 0,color-mix(in srgb,var(--area-now) 5%,var(--surface)) 55%,var(--surface) 100%);border-bottom:2px solid color-mix(in srgb,var(--area-now) 55%,var(--border));backdrop-filter:none}
+#areaTag{display:flex;align-items:center;gap:10px;font-weight:650;font-size:17px;letter-spacing:-.01em;color:color-mix(in srgb,var(--area-now) 62%,var(--text))}
+#areaTag i{width:12px;height:12px;border-radius:50%;background:var(--area-now);box-shadow:0 0 0 4px color-mix(in srgb,var(--area-now) 22%,transparent)}
+#envTag{font-size:12.5px;font-weight:650;padding:3px 11px;border-radius:99px;background:var(--info-bg);color:var(--info-fg);margin-left:6px}
+#envTag.local{background:var(--ok-bg);color:var(--ok-fg)}
+#userBtn{font-size:15px;background:var(--surface);box-shadow:var(--lift)}
+#userBtn .av{background:var(--area-now)}
+
+/* sidebar */
+#nav{width:250px;background:linear-gradient(180deg,color-mix(in srgb,var(--area-now) 6%,var(--nav)) 0,var(--nav) 340px);border-right:1px solid color-mix(in srgb,var(--area-now) 18%,var(--border))}
+#nav .brand{font-size:17px;padding-bottom:18px}
+.mk{width:34px;height:34px;border-radius:10px;font-size:15px;background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 60%,#000));box-shadow:0 2px 8px -2px color-mix(in srgb,var(--accent) 60%,transparent)}
+#nav a{font-size:15.5px;padding:9px 11px;--lk:var(--nav-text)}
+#nav a::before{opacity:1;background:var(--lk)}
+#nav a:hover{background:color-mix(in srgb,var(--lk) 10%,transparent);color:var(--text)}
+#nav a.on{background:color-mix(in srgb,var(--lk) 15%,transparent);color:color-mix(in srgb,var(--lk) 55%,var(--text));box-shadow:inset 3px 0 0 var(--lk)}
+#nav a[href="#/"]{--lk:#6366f1}#nav a[href="#/contacts"]{--lk:#0ea5e9}#nav a[href="#/leads"]{--lk:#f97316}#nav a[href="#/tasks"]{--lk:#14b8a6}
+#nav a[href="#/emails"]{--lk:#0ea5e9}#nav a[href="#/projects"]{--lk:#8b5cf6}#nav a[href="#/time"]{--lk:#f59e0b}
+#nav a[href="#/quotes"]{--lk:#ec4899}#nav a[href="#/invoices"]{--lk:#10b981}#nav a[href="#/products"]{--lk:#6366f1}
+#nav a[href="#/recurring"]{--lk:#14b8a6}#nav a[href="#/expenses"]{--lk:#f97316}#nav a[href="#/reports"]{--lk:#3b82f6}
+#nav a[href="#/companies"]{--lk:#a855f7}#nav a[href="#/settings"]{--lk:#64748b}
+#nav .navgrp{font-size:13px;font-weight:650;letter-spacing:.01em;color:var(--muted);padding:14px 12px 4px;display:flex;align-items:center;gap:8px}
+#nav .navgrp::after{content:"";flex:1;height:1px;background:var(--border)}
+#nav .navn{font-size:12px}
+
+/* controls and surfaces */
+input,select,textarea{font-size:15.5px;padding:10px 13px}
+input:focus,select:focus,textarea:focus{border-color:var(--area-now);box-shadow:0 0 0 4px color-mix(in srgb,var(--area-now) 18%,transparent)}
+.btn{font-size:15px;padding:10px 18px;transition:background .15s,border-color .15s,box-shadow .15s,transform .05s}
+.btn:active{transform:translateY(1px)}
+.btn.primary{box-shadow:0 1px 2px #0003,inset 0 1px 0 #ffffff26}
+.btn.sm{font-size:13.5px;padding:5px 13px}
+.card,.tile,table{box-shadow:var(--lift);border-color:color-mix(in srgb,var(--area-now) 10%,var(--border))}
+.card{padding:24px}
+.tile{padding:20px 22px}.tile .k{font-size:14px}.tile .v{font-size:25px}
+table{border-radius:16px}
+th{font-size:13.5px;padding:13px 18px;background:color-mix(in srgb,var(--area-now) 9%,var(--surface2));color:color-mix(in srgb,var(--area-now) 45%,var(--muted));border-bottom:1px solid color-mix(in srgb,var(--area-now) 20%,var(--border))}
+td{padding:14px 18px;font-size:15.5px}
+tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--area-now) 2.5%,var(--surface))}
+#main tbody tr:hover td{background:color-mix(in srgb,var(--area-now) 9%,var(--surface))}
+.badge{font-size:13.5px;padding:3px 12px 3px 9px}
+.seg button{font-size:14.5px;padding:7px 16px}
+.vcard{box-shadow:var(--lift);transition:box-shadow .15s,transform .15s,border-color .15s}
+.vcard[data-href]:hover{box-shadow:var(--lift-hi);transform:translateY(-1px);border-color:var(--area-now)}
+.vcard .vt{font-size:16px}.vf{font-size:14.5px}
+.pcard,.lcard{box-shadow:var(--lift)}
+.modal{box-shadow:var(--lift-hi)}
+.vf .vl,.tile .k{color:var(--muted)}
+.setnav button{font-size:15px}
+::-webkit-scrollbar{width:11px;height:11px}::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--area-now) 28%,var(--border2));border-radius:8px;border:3px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--area-now) 50%,var(--border2));background-clip:padding-box;border:3px solid transparent}
+
+/* footer */
+#foot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 24px;padding:16px 44px;font-size:14px;color:var(--muted);border-top:2px solid color-mix(in srgb,var(--area-now) 40%,var(--border));background:linear-gradient(90deg,color-mix(in srgb,var(--area-now) 9%,var(--surface)) 0,var(--surface) 70%)}
+#foot a{color:color-mix(in srgb,var(--area-now) 60%,var(--text));text-decoration:none;font-weight:550}#foot a:hover{text-decoration:underline}
+#foot nav{display:flex;gap:18px;flex-wrap:wrap}
+@media (max-width:900px){main{padding:22px 18px 32px}#foot{padding:14px 18px}}
+@media (max-width:640px){body{font-size:16px}h1{font-size:25px}#areaTag{font-size:15px}#nav{width:100%}}
