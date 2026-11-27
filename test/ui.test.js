@@ -34,3 +34,9 @@ test('account menu lives in the header: sign out, theme, account page and users 
   assert.ok(app.includes('/^\\/account$/') && app.includes('async function accountView'), 'account route');
   assert.ok(app.includes("closest('button[data-theme]')"), "theme buttons must not match the <html data-theme> attribute");
 });
+
+test('company logo upload and removal keep unsaved edits in the other boxes', () => {
+  const app = pub('app.js');
+  assert.ok(app.includes('const rerender = async () =>') && app.includes('await rerender(); } catch'), 'logo upload redraws through rerender()');
+  assert.ok(!app.includes("toast('Logo saved'); companyView(id)"), 'no bare redraw after the logo upload');
+});

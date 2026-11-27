@@ -1469,11 +1469,16 @@ async function companyView(id, tab) {
     else { await put('/companies/' + id, body); await refreshCompanies(); toast('Saved'); companyView(id); }
   });
   if (!isNew) {
+    const rerender = async () => {       // the logo is saved on its own, so redraw the page without losing what is typed in the other boxes
+      const keep = {}; document.querySelectorAll('#main [data-k]').forEach(el => keep[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value);
+      await companyView(id);
+      document.querySelectorAll('#main [data-k]').forEach(el => { if (el.dataset.k in keep) { if (el.type === 'checkbox') el.checked = keep[el.dataset.k]; else el.value = keep[el.dataset.k]; } });
+    };
     $('#logoFile').onchange = guard(async e => {
       const f = e.target.files[0]; if (!f) return;
-      try { await put(`/companies/${id}/logo`, { data_url: await fileToPng(f) }); toast('Logo saved'); companyView(id); } catch (err) { toast(err.message, true); }
+      try { await put(`/companies/${id}/logo`, { data_url: await fileToPng(f) }); toast('Logo saved. Press Save to keep your other changes'); await rerender(); } catch (err) { toast(err.message, true); }
     });
-    $('#logoDel') && ($('#logoDel').onclick = guard(async () => { await del(`/companies/${id}/logo`); companyView(id); }));
+    $('#logoDel') && ($('#logoDel').onclick = guard(async () => { await del(`/companies/${id}/logo`); await rerender(); }));
     $('#del').onclick = guard(async () => { if (await confirmBox('Delete this company? (Only possible if it has no clients or invoices.)')) { await del('/companies/' + id); await refreshCompanies(); location.hash = '#/companies'; } });
   }
 }
