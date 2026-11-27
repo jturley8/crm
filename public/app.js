@@ -165,7 +165,7 @@ function applyNav() {
 async function boot() {
   const me = await (await fetch('/api/me')).json();
   if (!me.authed) return showLogin();
-  ME = me.user; buildQuick(); if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; }
+  ME = me.user; buildQuick(); { const h = location.hostname, tag = $('#envTag'); if (tag && (/staging/.test(h) || h === 'localhost' || h === '127.0.0.1')) { tag.textContent = h === 'localhost' || h === '127.0.0.1' ? 'Local' : 'Staging'; tag.className = h.includes('staging') ? '' : 'local'; } } if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; $('#footInfo').textContent = `CRM v${VERSION.version} · build ${VERSION.build}`; }
   const ini = esc(ME.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase());
   $('#userBtn').innerHTML = `<i class="av">${ini}</i><span class="un">${esc(ME.name)}</span><span class="car" aria-hidden="true">▾</span>`;
   $('#userBtn').setAttribute('aria-label', 'Account menu for ' + ME.name);
@@ -209,7 +209,9 @@ function route() {
     if (first && location.hash !== first[0]) { location.hash = first[0]; return; }
     return view('<div class="empty">You don\'t have access to any screens yet. Ask an administrator to add you to a group.</div>');
   }
-  document.body.dataset.area = (alias[base] || base).slice(1) || 'dashboard';         // each part of the app has its own colour
+  document.body.dataset.area = (alias[base] || base).slice(1) || 'dashboard';
+  { const nm = { dashboard: 'Dashboard', contacts: 'Contacts', leads: 'Leads', tasks: 'Follow-ups', emails: 'Sent emails', projects: 'Projects', time: 'Time', quotes: 'Quotes', invoices: 'Invoices', products: 'Products & services', recurring: 'Recurring', expenses: 'Expenses', reports: 'Reports', companies: 'Companies', settings: 'Settings' }[document.body.dataset.area];
+    const an = $('#areaName'); if (an) an.textContent = nm || ''; }         // each part of the app has its own colour
   document.body.classList.toggle('readonly', !!area && !can(area, 'edit'));         // hides save/create buttons on view-only screens
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (path === '/' ? '/' : alias[base] || base)));
   for (const [re, fn] of routes) { const m = path.match(re); if (m) { guard(fn)(...m.slice(1)); return; } }
