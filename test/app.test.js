@@ -1,0 +1,440 @@
+const { test, before, after, describe } = require('node:test');
+const assert = require('node:assert/strict');
+const { boot, iso, daysAgo } = require('./helpers');
+
+let T, api, US, GB;
+before(async () => {
+  T = await boot({ stripe: true }); api = T.api; await T.login();
+  US = (await api.post('/contacts', { name: 'Ursula US', company: 'Acme Inc', country: 'US', email: 'ursula@example.com' })).data.id;
+  GB = (await api.post('/contacts', { name: 'Gordon GB', company: 'Bristol Ltd', country: 'GB', email: 'gordon@example.co.uk' })).data.id;
+});
+after(() => T.close());
+
+const mkInvoice = async (over = {}) => {
+  const r = await api.post('/invoices', { contact_id: US, items: [{ description: 'Work', qty: 1, unit_price: 10000 }], ...over });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return r.data.id;
+};
+const inv = async id => (await api.get('/invoices/' + id)).data;
+
+describe('auth & headers', () => {
+  test('API requires login', async () => assert.equal((await api.get('/contacts', { auth: false })).status, 401));
+  test('security headers on every response', async () => {
+    const r = await api.get('/contacts');
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(r.headers.get('x-frame-options'), 'DENY');
+    assert.match(r.headers.get('content-security-policy'), /script-src 'self'/);
+  });
+  test('index page has no inline script (CSP-safe)', async () => {
+    const html = await (await fetch(T.base + '/')).text();
+    assert.ok(!/<script>[^<]/.test(html), 'inline <script> would be blocked by the CSP');
+  });
+  test('non-JSON mutations are rejected (cross-site form posts)', async () => {
+    const r = await T.raw('POST', '/api/contacts', 'name=x', { 'content-type': 'application/x-www-form-urlencoded' });
+    assert.equal(r.status, 415);
+  });
+  test('malformed cookie does not crash the server', async () => {
+    const r = await fetch(T.base + '/api/contacts', { headers: { cookie: 'sid=%E0%A4%A' } });
+    assert.equal(r.status, 401);
+  });
+});
+
+describe('money & rounding', () => {
+  test('half away from zero, identical in list, detail and totals', async () => {
+    const id = await mkInvoice({ tax_rate: 0, items: [{ description: 'a', qty: 0.07, unit_price: 50 }, { description: 'b', qty: 0.5, unit_price: -1 }, { description: 'c', qty: 1.005, unit_price: 100 }] });
+    const d = await inv(id);
+    // 0.07*50 = 3.5 → 4 ; 0.5*-1 = -0.5 → -1 ; 1.005*100 = 100.5 → 101
+    assert.equal(d.subtotal, 4 - 1 + 101);
+    const list = (await api.get('/invoices')).data.find(i => i.id === id);
+    assert.equal(list.total, d.total);
+  });
+  test('tax is rounded half away from zero', async () => {
+    const id = await mkInvoice({ tax_rate: 7.5, items: [{ description: 'x', qty: 1, unit_price: 1 }] }); // 0.075 → 0
+    assert.equal((await inv(id)).tax, 0);
+    const id2 = await mkInvoice({ tax_rate: 50, items: [{ description: 'x', qty: 1, unit_price: 1 }] }); // 0.5 → 1
+    assert.equal((await inv(id2)).tax, 1);
+  });
+  test('UK client gets VAT default, US gets sales-tax default', async () => {
+    const g = await inv(await mkInvoice({ contact_id: GB }));
+    assert.equal(g.tax_label, 'VAT'); assert.equal(g.tax_rate, 20); assert.equal(g.currency, 'GBP'); assert.equal(g.locale, 'en-GB');
+  });
+  test('client payment terms override company default', async () => {
+    await api.put('/contacts/' + GB, { terms_days: 14 });
+    const g = await inv(await mkInvoice({ contact_id: GB, issue_date: '2026-03-01' }));
+    assert.equal(g.due_date, '2026-03-15');
+    await api.put('/contacts/' + GB, { terms_days: '' });
+  });
+});
+
+describe('dates & timezone', () => {
+  test('"today" follows the business timezone, not UTC', async () => {
+    for (const tz of ['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'America/Los_Angeles']) {
+      assert.equal((await api.put('/settings', { timezone: tz })).status, 200);
+      const expect = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+      const d = await inv(await mkInvoice());
+      assert.equal(d.issue_date, expect, tz);
+    }
+  });
+  test('invalid timezone is rejected', async () => assert.equal((await api.put('/settings', { timezone: 'Mars/Olympus' })).status, 400));
+  test('invalid / impossible dates are rejected, not 500', async () => {
+    for (const bad of ['2026-13-45', '2026-02-30', 'tomorrow', '26-1-1']) {
+      const r = await api.post('/invoices', { contact_id: US, issue_date: bad, items: [] });
+      assert.equal(r.status, 400, bad);
+    }
+  });
+  test('due date before issue date is rejected', async () => assert.equal((await api.post('/invoices', { contact_id: US, issue_date: '2026-05-10', due_date: '2026-05-01', items: [] })).status, 400));
+  test('overdue is computed from the business date', async () => {
+    const id = await mkInvoice({ issue_date: daysAgo(40), due_date: daysAgo(5), status: 'sent' });
+    assert.equal((await inv(id)).display_status, 'overdue');
+  });
+  test('invoice page renders with UK/US date formats', async () => {
+    const id = await mkInvoice({ contact_id: GB, issue_date: '2026-03-04', due_date: '2026-04-03', status: 'sent' });
+    const html = await (await fetch(`${T.base}/pay/${(await inv(id)).token}`)).text();
+    assert.match(html, /4 Mar 2026/); assert.match(html, /£/);
+  });
+});
+
+describe('validation', () => {
+  const cases = [
+    ['contact: bad currency', () => api.post('/contacts', { name: 'x', currency: 'XXX' })],
+    ['contact: bad locale', () => api.post('/contacts', { name: 'x', locale: 'xx-YY' })],
+    ['contact: bad email', () => api.post('/contacts', { name: 'x', email: 'nope' })],
+    ['contact: empty name', () => api.post('/contacts', { name: '  ' })],
+    ['contact: negative terms', () => api.post('/contacts', { name: 'x', terms_days: -3 })],
+    ['contact: NaN rate', () => api.post('/contacts', { name: 'x', rate: 'abc' })],
+    ['project: missing client', () => api.post('/projects', { name: 'p', contact_id: 9999 })],
+    ['project: bad status', () => api.post('/projects', { name: 'p', contact_id: US, status: 'wat' })],
+    ['time: negative hours', () => api.post('/time_entries', { project_id: 1, hours: -2 })],
+    ['invoice: tax 101%', () => api.post('/invoices', { contact_id: US, tax_rate: 101, items: [] })],
+    ['invoice: unknown currency', () => api.post('/invoices', { contact_id: US, currency: 'JPY', items: [] })],
+    ['invoice: status paid on create', () => api.post('/invoices', { contact_id: US, status: 'paid', items: [] })],
+    ['invoice: items not a list', () => api.post('/invoices', { contact_id: US, items: 'x' })],
+    ['invoice: qty not a number', () => api.post('/invoices', { contact_id: US, items: [{ description: 'a', qty: 'lots', unit_price: 1 }] })],
+    ['invoice: unknown client', () => api.post('/invoices', { contact_id: 99999, items: [] })],
+    ['expense: bad currency', () => api.post('/expenses', { vendor: 'v', amount: 100, currency: 'ZZZ' })],
+    ['recurring: bad date', () => api.post('/recurring', { contact_id: US, description: 'd', amount: 100, next_date: 'soon' })],
+    ['recurring: missing description', () => api.post('/recurring', { contact_id: US, amount: 100, next_date: '2026-01-01' })],
+    ['settings: bad fx', () => api.put('/settings', { fx: { USD: 1, GBP: -1, EUR: 1 } })],
+    ['settings: bad currency', () => api.put('/settings', { base_currency: 'BTC' })],
+    ['settings: backup_keep 0', () => api.put('/settings', { backup_keep: 0 })],
+    ['company: bad colour', () => api.put('/companies/1', { accent: 'red' })],
+    ['company: tax 500%', () => api.put('/companies/1', { gb_tax_rate: 500 })],
+    ['company: bad reminder days', () => api.put('/companies/1', { reminder_days: 'a,b' })],
+    ['reports: junk year does not crash', async () => { const r = await api.get('/reports?year=%27%3B--'); assert.equal(r.status, 200); return { status: 400 }; }],
+  ];
+  for (const [name, fn] of cases) test(name, async () => assert.equal((await fn()).status, 400));
+  test('missing records give 404 not silent ok', async () => {
+    for (const [m, u] of [['put', '/contacts/99999'], ['del', '/contacts/99999'], ['del', '/projects/99999'], ['put', '/invoices/99999'], ['del', '/payments/99999'], ['post', '/invoices/99999/status']])
+      assert.equal((await api[m](u, m === 'post' ? { status: 'sent' } : {})).status, 404, m + u);
+  });
+  test('text fields are length-limited', async () => assert.equal((await api.post('/contacts', { name: 'x'.repeat(5000) })).status, 400));
+});
+
+describe('payments & status logic', () => {
+  test('partial → full payment marks paid; removing a payment reopens', async () => {
+    const id = await mkInvoice({ status: 'sent', tax_rate: 0 });
+    assert.equal((await api.post(`/invoices/${id}/payments`, { amount: 4000 })).status, 200);
+    assert.equal((await inv(id)).balance, 6000);
+    assert.equal((await api.post(`/invoices/${id}/payments`, { amount: 6000 })).status, 200);
+    let d = await inv(id); assert.equal(d.status, 'paid'); assert.equal(d.balance, 0);
+    await api.del('/payments/' + d.payments[0].id);
+    d = await inv(id); assert.equal(d.status, 'sent'); assert.equal(d.balance, 4000);
+    assert.ok(d.events.some(e => e.type === 'payment_removed'));
+  });
+  test('overpayment is refused, even if the client claims method "stripe"', async () => {
+    const id = await mkInvoice({ status: 'sent', tax_rate: 0 });
+    assert.equal((await api.post(`/invoices/${id}/payments`, { amount: 10001 })).status, 400);
+    assert.equal((await api.post(`/invoices/${id}/payments`, { amount: 10001, method: 'stripe' })).status, 400);
+    assert.equal((await api.post(`/invoices/${id}/payments`, { amount: -5 })).status, 400);
+    assert.equal((await api.post(`/invoices/${id}/payments`, { amount: 100, date: '2026-99-99' })).status, 400);
+  });
+  test('editing a paid invoice upward reopens it; downward below paid keeps it paid', async () => {
+    const id = await mkInvoice({ status: 'sent', tax_rate: 0 });
+    await api.post(`/invoices/${id}/payments`, { amount: 10000 });
+    assert.equal((await inv(id)).status, 'paid');
+    await api.put('/invoices/' + id, { items: [{ description: 'Work', qty: 1, unit_price: 15000 }] });
+    assert.equal((await inv(id)).status, 'sent');
+    await api.put('/invoices/' + id, { items: [{ description: 'Work', qty: 1, unit_price: 10000 }] });
+    assert.equal((await inv(id)).status, 'paid');
+  });
+  test('currency cannot change once paid against', async () => {
+    const id = await mkInvoice({ status: 'sent' });
+    await api.post(`/invoices/${id}/payments`, { amount: 100 });
+    assert.equal((await api.put('/invoices/' + id, { currency: 'GBP' })).status, 400);
+  });
+  test('cannot record payments on void; cannot go back to draft with payments', async () => {
+    const id = await mkInvoice({ status: 'sent' });
+    await api.post(`/invoices/${id}/payments`, { amount: 100 });
+    assert.equal((await api.post(`/invoices/${id}/status`, { status: 'draft' })).status, 400);
+    const v = await mkInvoice({ status: 'sent' });
+    await api.post(`/invoices/${v}/status`, { status: 'void' });
+    assert.equal((await api.post(`/invoices/${v}/payments`, { amount: 100 })).status, 400);
+  });
+  test('duplicate invoice numbers give a friendly 400', async () => {
+    const a = await mkInvoice(), b = await mkInvoice();
+    const r = await api.put('/invoices/' + b, { number: (await inv(a)).number });
+    assert.equal(r.status, 400); assert.match(r.data.error, /already used/);
+  });
+  test('only drafts can be deleted', async () => {
+    const id = await mkInvoice({ status: 'sent' });
+    assert.equal((await api.del('/invoices/' + id)).status, 400);
+  });
+  test('invoice numbers are sequential per company', async () => {
+    const co2 = (await api.post('/companies', { name: 'Second Co', invoice_prefix: 'SC-', next_invoice_number: 50 })).data.id;
+    const c = (await api.post('/contacts', { name: 'Other', company_id: co2, email: 'o@example.com' })).data.id;
+    const a = await inv((await api.post('/invoices', { contact_id: c, items: [] })).data.id), b = await inv((await api.post('/invoices', { contact_id: c, items: [] })).data.id);
+    assert.deepEqual([a.number, b.number], ['SC-50', 'SC-51']);
+    assert.equal(a.company_id, co2);
+  });
+});
+
+describe('time → invoice', () => {
+  test('rate falls back project → client → system default; billed time is locked', async () => {
+    await api.put('/settings', { default_rate: 12000 });
+    const c = (await api.post('/contacts', { name: 'Rate Test', rate: 0 })).data.id;
+    await api.put('/contacts/' + c, { rate: 0 });
+    const p = (await api.post('/projects', { contact_id: c, name: 'P', rate: 0 })).data.id;
+    const t = (await api.post('/time_entries', { project_id: p, hours: 2, description: 'x' })).data.id;
+    const bill = await api.post(`/projects/${p}/bill-time`);
+    assert.equal(bill.status, 200);
+    const d = await inv(bill.data.id);
+    assert.equal(d.items[0].unit_price, 12000);
+    assert.equal((await api.put('/time_entries/' + t, { hours: 9 })).status, 400);
+    assert.equal((await api.del('/time_entries/' + t)).status, 400);
+    await api.post(`/invoices/${bill.data.id}/status`, { status: 'void' });     // voiding frees the time
+    assert.equal((await api.put('/time_entries/' + t, { hours: 3 })).status, 200);
+  });
+  test('editing a draft built from time does not unbill the time', async () => {
+    const c = (await api.post('/contacts', { name: 'Edit Draft' })).data.id;
+    const p = (await api.post('/projects', { contact_id: c, name: 'P', rate: 10000 })).data.id;
+    await api.post('/time_entries', { project_id: p, hours: 1 });
+    const id = (await api.post(`/projects/${p}/bill-time`)).data.id;
+    await api.put('/invoices/' + id, { notes: 'edited' });
+    assert.equal((await api.post(`/projects/${p}/bill-time`)).status, 400, 'time must still be marked billed');
+  });
+});
+
+describe('Stripe webhook', () => {
+  const stripe = require('stripe')('sk_test_123');
+  const send = (event, secret = 'whsec_test') => {
+    const payload = JSON.stringify(event);
+    const sig = stripe.webhooks.generateTestHeaderString({ payload, secret });
+    return fetch(T.base + '/stripe/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': sig }, body: payload });
+  };
+  const ev = (id, amount, currency = 'usd', pi = 'pi_' + Math.random().toString(36).slice(2)) => ({ id: 'evt_' + pi, type: 'checkout.session.completed', data: { object: { id: 'cs_' + pi, payment_status: 'paid', amount_total: amount, currency, payment_intent: pi, metadata: { invoice_id: String(id) } } } });
+  test('forged signature is rejected', async () => assert.equal((await send(ev(1, 100), 'whsec_wrong')).status, 400));
+  test('valid event records payment once (idempotent on replay)', async () => {
+    const id = await mkInvoice({ status: 'sent', tax_rate: 0 });
+    const e = ev(id, 10000, 'usd', 'pi_replay');
+    assert.equal((await send(e)).status, 200); assert.equal((await send(e)).status, 200);
+    const d = await inv(id);
+    assert.equal(d.payments.length, 1); assert.equal(d.status, 'paid');
+  });
+  test('wrong-currency payment is flagged, not applied', async () => {
+    const id = await mkInvoice({ status: 'sent', tax_rate: 0 });
+    await send(ev(id, 10000, 'gbp'));
+    const d = await inv(id);
+    assert.equal(d.payments.length, 0); assert.ok(d.events.some(x => x.type === 'warning'));
+  });
+  test('unknown invoice id does not crash the webhook', async () => assert.equal((await send(ev(987654, 100))).status, 200));
+  test('pay page: draft invoices are hidden from the public', async () => {
+    const id = await mkInvoice(); const t = (await inv(id)).token;
+    assert.equal((await fetch(`${T.base}/pay/${t}`)).status, 404);
+    assert.equal((await fetch(`${T.base}/pay/${t}/pdf`)).status, 404);
+    assert.equal((await fetch(`${T.base}/pay/not-a-token`)).status, 404);
+  });
+});
+
+describe('quotes', () => {
+  test('create → send → client accepts on public page → convert to invoice', async () => {
+    const q = (await api.post('/quotes', { contact_id: GB, items: [{ description: 'Audit', qty: 2, unit_price: 50000 }] })).data.id;
+    let d = (await api.get('/quotes/' + q)).data;
+    assert.equal(d.currency, 'GBP'); assert.equal(d.total, 120000); assert.equal(d.status, 'draft');
+    assert.equal((await fetch(`${T.base}/quote/${d.token}`)).status, 404, 'drafts are not public');
+    const mails = T.smtp.messages.length;
+    assert.equal((await api.post(`/quotes/${q}/email`, { to: 'gordon@example.co.uk' })).status, 200);
+    assert.equal(T.smtp.messages.length, mails + 1);
+    assert.equal((await api.get('/quotes/' + q)).data.status, 'sent');
+    const page = await (await fetch(`${T.base}/quote/${d.token}`)).text();
+    assert.match(page, /Audit/); assert.match(page, /Accept quote/);
+    assert.ok((await api.get('/quotes/' + q)).data.viewed_at, 'viewing is recorded');
+    const r = await fetch(`${T.base}/quote/${d.token}/respond`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=accept&name=Gordon+GB&note=Go+ahead' });
+    assert.equal(r.status, 303);
+    d = (await api.get('/quotes/' + q)).data;
+    assert.equal(d.status, 'accepted'); assert.equal(d.response_name, 'Gordon GB');
+    const again = await fetch(`${T.base}/quote/${d.token}/respond`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=decline&name=X' });
+    assert.equal((await api.get('/quotes/' + q)).data.status, 'accepted', 'a second response cannot flip it');
+    const c = await api.post(`/quotes/${q}/convert`, { create_project: true });
+    assert.equal(c.status, 200);
+    const i = await inv(c.data.id);
+    assert.equal(i.status, 'draft'); assert.equal(i.total, 120000); assert.equal(i.tax_rate, 20); assert.ok(i.project_id);
+    const dup = await api.post(`/quotes/${q}/convert`);
+    assert.equal(dup.status, 409);
+    assert.equal((await api.del('/quotes/' + q)).status, 400);
+    assert.equal((await api.put('/quotes/' + q, { notes: 'x' })).status, 400);
+  });
+  test('expired quotes cannot be accepted', async () => {
+    const q = (await api.post('/quotes', { contact_id: US, issue_date: daysAgo(60), valid_until: daysAgo(30), items: [{ description: 'x', qty: 1, unit_price: 100 }] })).data.id;
+    await api.post(`/quotes/${q}/status`, { status: 'sent' });
+    const d = (await api.get('/quotes/' + q)).data; assert.equal(d.display_status, 'expired');
+    const r = await fetch(`${T.base}/quote/${d.token}/respond`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=accept&name=A' });
+    assert.equal(r.status, 409);
+    assert.equal((await api.get('/quotes/' + q)).data.status, 'sent');
+  });
+  test('quote PDF is a real PDF', async () => {
+    const q = (await api.post('/quotes', { contact_id: US, items: [{ description: 'x', qty: 1, unit_price: 100 }] })).data.id;
+    const r = await T.raw('GET', `/api/quotes/${q}/pdf`); const b = Buffer.from(await r.arrayBuffer());
+    assert.equal(b.slice(0, 4).toString(), '%PDF');
+  });
+  test('quote numbers are per company and sequential', async () => {
+    const a = (await api.get('/quotes/' + (await api.post('/quotes', { contact_id: US, items: [] })).data.id)).data.number;
+    const b = (await api.get('/quotes/' + (await api.post('/quotes', { contact_id: US, items: [] })).data.id)).data.number;
+    assert.equal(+b.replace(/\D/g, ''), +a.replace(/\D/g, '') + 1);
+  });
+});
+
+describe('automatic reminders', () => {
+  const overdue = async (over = {}) => mkInvoice({ issue_date: daysAgo(40), due_date: daysAgo(5), status: 'sent', ...over });
+  test('off by default; on → one email with PDF; not repeated within 3 days; pause respected', async () => {
+    const id = await overdue();
+    let before = T.smtp.messages.length;
+    assert.equal((await api.post('/reminders/run')).data.sent, 0, 'reminders are off until enabled');
+    await api.put('/companies/1', { reminders_on: 1, reminder_days: '3,10' });
+    await api.post('/reminders/run');
+    const msgs = T.smtp.messages.slice(before).filter(m => /Reminder/i.test(m.raw));
+    assert.ok(msgs.length >= 1, 'a reminder email was sent');
+    assert.ok(msgs.some(m => /application\/pdf/.test(m.raw)), 'with the PDF attached');
+    const d = await inv(id); assert.equal(d.events.filter(e => e.type === 'auto_reminder').length, 1);
+    before = T.smtp.messages.length;
+    assert.equal((await api.post('/reminders/run')).data.sent, 0, 'no second reminder within 3 days');
+    assert.equal(T.smtp.messages.length, before);
+    const paused = await overdue(); await api.put('/invoices/' + paused, { reminders_paused: 1 });
+    await api.post('/reminders/run');
+    assert.equal((await inv(paused)).events.filter(e => e.type === 'auto_reminder').length, 0);
+    await api.put('/companies/1', { reminders_on: 0 });
+  });
+  test('not sent for paid, draft, not-yet-due, or clients without an email', async () => {
+    await api.put('/companies/1', { reminders_on: 1, reminder_days: '1' });
+    const noEmail = (await api.post('/contacts', { name: 'No Email' })).data.id;
+    const ids = [await overdue({ status: 'draft' }), await mkInvoice({ issue_date: daysAgo(2), due_date: daysAgo(-10), status: 'sent' }), await overdue({ contact_id: noEmail })];
+    const paid = await overdue(); await api.post(`/invoices/${paid}/payments`, { amount: 10000 }); ids.push(paid);
+    await api.post('/reminders/run');
+    for (const id of ids) assert.equal((await inv(id)).events.filter(e => e.type === 'auto_reminder').length, 0, 'invoice ' + id);
+    await api.put('/companies/1', { reminders_on: 0 });
+  });
+});
+
+describe('recurring invoices', () => {
+  const lastDay = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  test('anchored to the start day (no month-end drift), capped catch-up, emails when auto-send', async () => {
+    const r = await api.post('/recurring', { contact_id: US, description: 'Retainer', amount: 100000, interval: 'monthly', next_date: '2024-01-31', terms_days: 14, auto_send: 1 });
+    assert.equal(r.status, 200);
+    const before = T.smtp.messages.length;
+    const run = await api.post('/recurring/run');
+    assert.equal(run.data.created, 3, 'only the 3 most recent are created after a long gap');
+    const mine = (await api.get('/invoices')).data.filter(i => i.contact_id === US && i.recurring_id === r.data.id).sort((a, b) => a.issue_date.localeCompare(b.issue_date));
+    assert.equal(mine.length, 3);
+    for (const i of mine) {
+      const [y, m, d] = i.issue_date.split('-').map(Number);
+      assert.equal(d, Math.min(31, lastDay(y, m - 1)), `${i.issue_date} must be the 31st or the month's last day`);
+      assert.equal(i.status, 'sent');
+    }
+    assert.equal(T.smtp.messages.length, before + 3, 'auto-send really emails');
+    assert.equal((await api.post('/recurring/run')).data.created, 0, 'second run creates nothing');
+  });
+  test('stray values cannot produce NaN dates', async () => {
+    assert.equal((await api.post('/recurring', { contact_id: US, description: 'x', amount: 1, next_date: '2030-01-01', terms_days: 'abc' })).status, 400);
+  });
+});
+
+describe('exports, backups, PDFs', () => {
+  test('CSV neutralises spreadsheet formulas', async () => {
+    await api.post('/contacts', { name: '=HYPERLINK("http://evil","x")', notes: '+1+1', company: '@SUM(A1)' });
+    const csv = await (await T.raw('GET', '/api/export/contacts.csv')).text();
+    assert.ok(!/(^|,|\n)=HYPERLINK/.test(csv)); assert.match(csv, /'=HYPERLINK/); assert.match(csv, /'@SUM/);
+  });
+  test('every export responds', async () => {
+    for (const t of ['contacts', 'projects', 'time', 'invoices', 'invoice_lines', 'payments', 'expenses', 'activities']) assert.equal((await T.raw('GET', `/api/export/${t}.csv`)).status, 200, t);
+    assert.equal((await T.raw('GET', '/api/export/nope.csv')).status, 404);
+  });
+  test('backup can be made, listed, downloaded; path traversal is refused', async () => {
+    const b = (await api.post('/backups')).data.file;
+    const dl = await T.raw('GET', '/api/backups/' + b); const buf = Buffer.from(await dl.arrayBuffer());
+    assert.equal(buf.slice(0, 15).toString(), 'SQLite format 3');
+    for (const evil of ['..%2Fserver.js', '..%2F..%2Fetc%2Fpasswd', 'crm-1.db']) assert.equal((await T.raw('GET', '/api/backups/' + evil)).status, 404, evil);
+  });
+  test('Unicode text switches the PDF to an embedded font; plain text keeps Helvetica', async () => {
+    const c = (await api.post('/contacts', { name: 'Zażółć Gęślą', company: 'Łódź Sp. z o.o.', email: 'z@example.pl' })).data.id;
+    const id = await mkInvoice({ contact_id: c, items: [{ description: 'Konsultacja — ₹ ελληνικά', qty: 1, unit_price: 100 }] });
+    const uni = Buffer.from(await (await T.raw('GET', `/api/invoices/${id}/pdf`)).arrayBuffer());
+    assert.equal(uni.slice(0, 4).toString(), '%PDF'); assert.ok(uni.includes('DejaVu'), 'embedded Unicode font');
+    const plain = Buffer.from(await (await T.raw('GET', `/api/invoices/${await mkInvoice()}/pdf`)).arrayBuffer());
+    assert.ok(!plain.includes('DejaVu'));
+  });
+  test('statement PDF and search work', async () => {
+    const r = await T.raw('GET', `/api/contacts/${US}/statement.pdf`); assert.equal(r.status, 200);
+    const s = await api.get('/search?q=' + encodeURIComponent("%'; DROP TABLE contacts;--")); assert.equal(s.status, 200);
+    assert.ok((await api.get('/contacts')).data.length > 0, 'contacts table survived');
+  });
+});
+
+describe('scoping & deletes', () => {
+  test('company switcher scopes lists; company delete is blocked while in use', async () => {
+    const co = (await api.post('/companies', { name: 'Scoped Co' })).data.id;
+    const c = (await api.post('/contacts', { name: 'Scoped Client', company_id: co })).data.id;
+    assert.ok((await api.get('/contacts?company=' + co)).data.every(x => x.company_id === co));
+    assert.ok(!(await api.get('/contacts?company=1')).data.some(x => x.id === c));
+    assert.equal((await api.del('/companies/' + co)).status, 400);
+    await api.post('/expenses', { company_id: co, vendor: 'v', amount: 100, currency: 'USD' });
+    await api.del('/contacts/' + c);
+    assert.equal((await api.del('/companies/' + co)).status, 400, 'expenses also block deletion');
+  });
+  test('client with invoices cannot be deleted; empty client can (with its notes)', async () => {
+    assert.equal((await api.del('/contacts/' + US)).status, 400);
+    const c = (await api.post('/contacts', { name: 'Disposable' })).data.id;
+    await api.post('/activities', { contact_id: c, text: 'n' });
+    assert.equal((await api.del('/contacts/' + c)).status, 200);
+  });
+  test('reports and dashboard respond and are consistent', async () => {
+    assert.equal((await api.get('/dashboard')).status, 200);
+    const r = await api.get('/reports'); assert.equal(r.status, 200); assert.equal(r.data.months.length, 12);
+  });
+});
+
+describe('smart line-item suggestions', () => {
+  test('saved items first, then this client, then everything else; prices come along', async () => {
+    const a = (await api.post('/contacts', { name: 'Sugg A' })).data.id, b = (await api.post('/contacts', { name: 'Sugg B' })).data.id;
+    await api.post('/invoices', { contact_id: a, items: [{ description: 'Zeta onsite visit', qty: 1, unit_price: 25000 }] });
+    await api.post('/invoices', { contact_id: b, items: [{ description: 'Alpha M365 admin', qty: 1, unit_price: 15000 }] });
+    await api.post('/catalog', { description: 'Saved retainer', unit_price: 90000 });
+    await api.post('/catalog', { description: 'saved RETAINER', unit_price: 95000 });      // same item (case-insensitive) just updates the price
+    const list = (await api.get('/item-suggestions?contact_id=' + a)).data;
+    const names = list.map(x => x.description);
+    assert.equal(names.filter(n => /saved retainer/i.test(n)).length, 1);
+    assert.equal(list.find(x => /saved retainer/i.test(x.description)).unit_price, 95000);
+    assert.ok(names.indexOf('Saved retainer') < names.indexOf('Zeta onsite visit'));
+    assert.ok(names.indexOf('Zeta onsite visit') < names.indexOf('Alpha M365 admin'), "this client's items rank above other clients'");
+    assert.equal(list.find(x => x.description === 'Alpha M365 admin').unit_price, 15000);
+    const id = (await api.get('/catalog')).data.find(x => /saved retainer/i.test(x.description)).id;
+    assert.equal((await api.del('/catalog/' + id)).status, 200);
+  });
+});
+
+describe('HTML emails', () => {
+  const qp = raw => raw.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
+  test('invoice email is multipart with text and styled HTML, escaped, with a pay button; company can opt out', async () => {
+    const co = (await api.get('/companies')).data[0].id;
+    const id = await mkInvoice({ status: 'sent', tax_rate: 0 }); const n0 = (T.smtp || { messages: [] }).messages.length;
+    const send = body => api.post(`/invoices/${id}/email`, { to: 'client@example.com', subject: 'Hi', body });
+    assert.equal((await send('Hello <script>alert(1)</script> & thanks\n\nSecond paragraph')).status, 200);
+    const m = T.smtp.messages.at(-1), raw = qp(m.raw);
+    assert.match(raw, /multipart\/alternative/); assert.match(raw, /text\/plain/); assert.match(raw, /text\/html/);
+    const html = raw.slice(raw.indexOf('<!doctype html>'), raw.indexOf('</html>'));
+    assert.ok(html.includes('&lt;script&gt;') && !html.includes('<script>'), 'user text is escaped');
+    assert.ok(html.includes('View and pay invoice') && html.includes('/pay/'), 'has the button'); assert.equal((html.match(/<p /g) || []).length, 2, 'blank line = new paragraph');
+    await api.put('/companies/' + co, { email_html: 0 });
+    assert.equal((await send('Plain only')).status, 200);
+    const raw2 = qp(T.smtp.messages.at(-1).raw); assert.doesNotMatch(raw2, /text\/html/); assert.match(raw2, /Plain only/);
+    await api.put('/companies/' + co, { email_html: 1 });
+  });
+});

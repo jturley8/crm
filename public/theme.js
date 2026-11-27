@@ -1,0 +1,1 @@
+(function(){try{var m=localStorage.getItem("theme")||"system",a=localStorage.getItem("accent")||"#0a7f55";var d=m==="dark"||(m==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";document.documentElement.style.setProperty("--accent",a)}catch(e){}})()

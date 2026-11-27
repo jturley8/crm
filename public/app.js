@@ -1,0 +1,1519 @@
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (m, cur = 'USD', loc = 'en-US') => { try { return new Intl.NumberFormat(loc, { style: 'currency', currency: cur }).format((m || 0) / 100); } catch { return ((m || 0) / 100).toFixed(2) + ' ' + cur; } };
+const rnd = x => { x = Math.round(x * 1e6) / 1e6; return Math.sign(x) * Math.round(Math.abs(x)); };   // same rounding as the server: half away from zero
+const lineAmt = (q, p) => rnd(q * p);
+const fdate = (iso, loc = 'en-US') => { if (!iso) return ''; try { return new Intl.DateTimeFormat(loc, { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso + 'T00:00:00Z')); } catch { return String(iso); } };
+const today = () => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: (typeof S !== 'undefined' && S.timezone) || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch { return new Date().toISOString().slice(0, 10); } };   // business timezone, not UTC
+const addDays = (iso, d) => { const t = new Date(iso + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); };
+const toMinor = v => Math.round(parseFloat(String(v).replace(/[^0-9.\-]/g, '')) * 100) || 0;
+const major = m => ((m || 0) / 100).toFixed(2);
+const name = c => c.contact_company || c.company || c.contact_name || c.name || '';
+const badge = s => `<span class="badge ${esc(s)}">${esc(String(s).replace('_', ' '))}</span>`;
+const curMap = (o, loc) => Object.entries(o || {}).map(([c, v]) => money(v, c, loc)).join(' · ') || '—';
+const CURRENCIES = ['USD', 'GBP', 'EUR'];
+const ACCENTS = [['#0a7f55', 'Green'], ['#2f62e8', 'Blue'], ['#5b4de0', 'Indigo'], ['#0a7f72', 'Teal'], ['#b85208', 'Orange'], ['#c2255c', 'Rose'], ['#475569', 'Slate']];
+const getPref = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
+function applyTheme() {
+  const m = getPref('theme', 'system'), dark = m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.style.setProperty('--accent', getPref('accent', '#0a7f55'));
+  document.querySelectorAll('#userPop [data-theme]').forEach(b => { b.classList.toggle('on', b.dataset.theme === m); b.setAttribute('aria-pressed', b.dataset.theme === m); });
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+document.querySelector('#userPop').addEventListener('click', e => { const b = e.target.closest('button[data-theme]'); if (!b) return; setPref('theme', b.dataset.theme); applyTheme(); if (location.hash.startsWith('#/settings')) settingsView(); });
+applyTheme();
+let S = {}, COS = [];
+const scopeId = () => { try { return +localStorage.getItem('co') || 0; } catch { return 0; } };
+const coOf = id => COS.find(c => c.id == id) || COS[0] || {};
+
+function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = '', 3000); }
+let routeSeq = 0;
+async function api(method, url, body, keepAlive) {
+  if (method === 'GET' && scopeId() && !/[?&]company=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'company=' + scopeId();
+  const seq = routeSeq;
+  const r = await fetch('/api' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { showLogin(); throw new Error('Signed out'); }
+  const j = await r.json().catch(() => ({}));
+  if (method === 'GET' && !keepAlive && seq !== routeSeq) throw new Error('');   // the user has navigated elsewhere: drop this stale response silently
+  if (!r.ok) { toast(j.error || r.statusText, true); throw new Error(j.error); }
+  return j;
+}
+const get = (u, keepAlive) => api('GET', u, undefined, keepAlive), post = (u, b) => api('POST', u, b || {}), put = (u, b) => api('PUT', u, b), del = u => api('DELETE', u);
+const guard = fn => {                    // swallow expected errors; a button or form being clicked twice runs once (no double-created invoices)
+  let busy = 0;                          // when it started; a stuck one (a dialog that was replaced) frees itself after 20 s
+  return async (...a) => {
+    const t = a[0] && a[0].type, once = t === 'click' || t === 'submit';
+    if (once) { if (busy && Date.now() - busy < 20000) return; busy = Date.now(); }
+    try { await fn(...a); } catch (e) { if (e.message) console.error(e); } finally { if (once) busy = 0; }
+  };
+};
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { const x = document.querySelector('#modalRoot [data-x]'); if (x) x.click(); } });   // Esc closes any dialog or the setup guide
+
+
+/* quick add: "+ New" menu and the N key */
+const QUICK = [['Contact', 'contacts', () => editContact()], ['Lead', 'contacts', () => editDeal()], ['Project', 'contacts', () => newProject()], ['Time entry', 'contacts', () => logTime()], ['Invoice', 'invoices', () => quickInvoice()], ['Expense', 'invoices', () => expenseForm()]];
+function buildQuick() {
+  const box = $('#quick'), pop = $('#quickPop'); if (!box || !ME) return;
+  const items = QUICK.filter(q => can(q[1], 'edit'));
+  box.classList.toggle('hidden', !items.length);
+  pop.innerHTML = items.map((q, i) => `<button type="button" data-q="${i}">${q[0]}</button>`).join('');
+  pop.onclick = guard(async e => { const b = e.target.closest('[data-q]'); if (!b) return; box.open = false; await items[+b.dataset.q][2](); });
+}
+document.addEventListener('keydown', e => {
+  if (e.key !== 'n' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || document.querySelector('#modalRoot .back')) return;
+  const box = $('#quick'); if (!box || box.classList.contains('hidden') || $('#shell').classList.contains('hidden')) return;
+  e.preventDefault(); box.open = true; box.querySelector('button')?.focus();
+});
+document.addEventListener('click', e => { const box = $('#quick'); if (box && box.open && !box.contains(e.target)) box.open = false; });
+document.addEventListener('click', e => { const m = $('#userMenu'); if (m && m.open && (!m.contains(e.target) || e.target.closest('#userPop a'))) m.open = false; });
+document.addEventListener('keydown', e => { const m = $('#userMenu'); if (e.key === 'Escape' && m?.open) { m.open = false; $('#userBtn').focus(); } });
+
+let COUNTRIES = [['US', 'United States'], ['GB', 'United Kingdom'], ['other', 'Other']];
+const cname = c => !c ? '' : c === 'other' ? 'Other' : (COUNTRIES.find(x => x[0] === c) || [c, c])[1];
+const telHref = v => { const s = String(v || ''), m = /ext\.?\s*(\d+)/i.exec(s); return esc(s.replace(/ext\.?.*$/i, '').replace(/[^\d+]/g, '') + (m ? ';ext=' + m[1] : '')); };
+const telA = v => v ? `<a href="tel:${telHref(v)}">${esc(v)}</a>` : '';
+const countryFor = c => c === 'GB' ? { currency: 'GBP', locale: 'en-GB' } : c === 'US' ? { currency: 'USD', locale: 'en-US' } : { currency: S.default_currency, locale: S.default_locale };
+
+/* ---------- modal form ---------- */
+function modal(title, fields, vals = {}, { onchange, submit = 'Save' } = {}) {
+  return new Promise(resolve => {
+    const root = $('#modalRoot');
+    const input = f => {
+      const v = vals[f.name] ?? f.default ?? '';
+      if (f.type === 'points') return `<div class="points" data-pts>${(Array.isArray(vals[f.name]) ? vals[f.name] : []).map(ptRow).join('')}<button type="button" class="btn sm" data-addpt>+ Add email or phone</button><datalist id="dl_ptlabel">${listOf('point_labels').map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>`;
+      if (f.type === 'select' && f.managed) return `<select name="${f.name}" data-managed="${f.managed}">${managedOptions(f.managed, v)}</select>`;
+      if (f.type === 'select') return `<select name="${f.name}">${f.options.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
+      if (f.type === 'textarea') return `<textarea name="${f.name}">${esc(v)}</textarea>`;
+      if (f.type === 'checkbox') return `<input type="checkbox" name="${f.name}" ${+v ? 'checked' : ''}>`;
+      if (f.type === 'money') return `<input name="${f.name}" inputmode="decimal" value="${v === '' ? '' : major(v)}">`;
+      return `<input name="${f.name}" type="${f.type || 'text'}" ${f.step ? `step="${f.step}"` : ''} ${f.list ? `list="dl_${f.name}" autocomplete="off"` : ''} value="${esc(v)}">${f.list ? `<datalist id="dl_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
+    };
+    root.innerHTML = `<div class="back"><form class="modal"><h3>${esc(title)}</h3>${fields.map(f => f.type === 'note' ? `<div class="field note">${f.html}</div>` : f.type === 'checkbox'
+      ? `<div class="field cb"><label>${input(f)} ${esc(f.label)}</label></div>`
+      : `<div class="field"><label>${esc(f.label)}</label>${input(f)}</div>`).join('')}
+      <div class="actions"><button type="button" class="btn" data-x>Cancel</button><button class="btn primary">${submit}</button></div></form></div>`;
+    const form = root.querySelector('form');
+    const close = v => { root.innerHTML = ''; resolve(v); };
+    form.querySelector('[data-x]').onclick = () => close(null);
+    root.querySelector('.back').onmousedown = e => { if (e.target.classList.contains('back')) close(null); };
+    wireManaged(form);
+    form.addEventListener('change', async e => {         // tidy phone numbers as soon as they are typed
+      const el = e.target, row = el.closest('.pt'), isPhone = row ? row.querySelector('select')?.value === 'phone' && el.classList.contains('ptv') : /phone$/.test(el.name || '');
+      if (!isPhone || !el.value.trim()) return;
+      try { const r = await get(`/phone/format?number=${encodeURIComponent(el.value)}&country=${encodeURIComponent(form.elements.country?.value || '')}`); el.value = r.value; el.classList.toggle('bad', !r.valid); el.title = r.valid ? '' : 'This number looks incomplete. Add the area code, or the country code starting with +'; } catch { }
+    });
+    if (onchange) form.addEventListener('change', e => onchange(e.target.name, form));
+    form.onsubmit = e => {
+      e.preventDefault();
+      const out = {};
+      for (const f of fields) {
+        if (f.type === 'note') continue;
+        if (f.type === 'points') { out[f.name] = [...form.querySelectorAll('[data-pts] .pt')].map(r => ({ kind: r.querySelector('select').value, label: r.querySelector('.ptl').value.trim(), value: r.querySelector('.ptv').value.trim() })).filter(x => x.value); continue; }
+        const el = form.elements[f.name];
+        if (f.managed && el.value === '__add__') { out[f.name] = ''; continue; }
+        out[f.name] = f.type === 'checkbox' ? (el.checked ? 1 : 0) : f.type === 'money' ? toMinor(el.value) : f.type === 'number' ? (el.value === '' ? 0 : +el.value) : el.value;
+      }
+      close(out);
+    };
+    form.querySelector('input,select,textarea')?.focus();
+  });
+}
+const clientLabel = c => c.company && c.company !== c.name ? `${c.company} — ${c.name}` : (c.company || c.name);
+const confirmBox = msg => modal(msg, [], {}, { submit: 'Confirm' });
+
+/* ---------- auth & routing ---------- */
+async function loginOptions() {
+  try { const m = await (await fetch('/api/me')).json(), s = m.sso || {};
+    $('#ssoGoogle').classList.toggle('hidden', !s.google); $('#ssoMicrosoft').classList.toggle('hidden', !s.microsoft); $('#ssoRow').classList.toggle('hidden', !(s.google || s.microsoft)); } catch { }
+  const e = new URLSearchParams(location.search).get('sso_error');
+  if (e) { $('#loginErr').textContent = e; history.replaceState(null, '', location.pathname + location.hash); }
+}
+function showLogin() { loginOptions(); ME = null; $('#shell').classList.add('hidden'); $('#login').classList.remove('hidden'); try { $('#email').value ||= localStorage.getItem('lastUser') || ''; } catch { } ($('#email').value ? $('#pw') : $('#email')).focus(); }
+$('#pwToggle').onclick = () => { const p = $('#pw'), show = p.type === 'password'; p.type = show ? 'text' : 'password'; $('#pwToggle').textContent = show ? 'Hide' : 'Show'; $('#pwToggle').setAttribute('aria-label', show ? 'Hide password' : 'Show password'); p.focus(); };
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault();
+  const btn = $('#loginBtn'), err = $('#loginErr'), card = $('#loginForm');
+  if (!$('#pw').value) { err.textContent = 'Enter your password.'; return $('#pw').focus(); }
+  btn.disabled = true; btn.textContent = 'Signing in…'; err.textContent = '';
+  try {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('#email').value, password: $('#pw').value, code: $('#code').value.trim() || undefined }) });
+    if (r.ok) {
+      try { localStorage.setItem('lastUser', $('#email').value.trim()); } catch { } $('#pw').value = ''; $('#code').value = ''; $('#codeRow').classList.add('hidden'); $('#pw').type = 'password'; $('#pwToggle').textContent = 'Show'; boot(); }
+    else { const j = await r.json().catch(() => ({})); if (j.needs_code) { $('#codeRow').classList.remove('hidden'); $('#code').focus(); err.textContent = ''; } else if ($('#codeRow').classList.contains('hidden') === false && j.error) err.textContent = j.error; else err.textContent = j.error || 'Sign in failed.'; card.classList.remove('shake'); void card.offsetWidth; if (!j.needs_code) { card.classList.add('shake'); ($('#codeRow').classList.contains('hidden') ? $('#pw') : $('#code')).select(); } }
+  } catch { err.textContent = 'Could not reach the server. Check your connection.'; }
+  btn.disabled = false; btn.textContent = 'Sign in';
+};
+$('#logout').onclick = async e => { e.preventDefault(); await post('/logout'); showLogin(); };
+// round initials badge with a colour taken from the name, so people and companies are quick to tell apart
+const avatar = (n, cls = '') => { const t = String(n || '?').trim(), w = t.split(/\s+/).filter(Boolean); let h = 0; for (const ch of t) h = (h * 31 + ch.charCodeAt(0)) % 360; return `<i class="av2 ${cls}" style="--h:${h}" aria-hidden="true">${esc(((w[0] || '?')[0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase())}</i>`; };
+// a one-line summary under a page title, e.g. "12 clients · 3 overdue"
+function subline(parts) {
+  const bar = $('#main .bar'); if (!bar) return; bar.parentNode.querySelector(':scope > .psub')?.remove();
+  const t = parts.filter(Boolean).join(' · '); if (!t) return;
+  const p = document.createElement('p'); p.className = 'psub'; p.textContent = t; bar.after(p);
+}
+const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
+const SIMPLE_HIDE = ['#/quotes', '#/expenses', '#/recurring', '#/reports'];
+function applyNav() {
+  const simple = S && S.simple_mode === '1';
+  document.querySelectorAll('#nav a[href^="#/"]').forEach(a => { const h = a.getAttribute('href'), ar = NAV_AREA[h]; a.classList.toggle('hidden', (!!ar && !can(ar)) || (simple && SIMPLE_HIDE.includes(h))); });
+  document.querySelectorAll('#nav .navgrp').forEach(g => { let n = g.nextElementSibling, any = false; while (n && !n.classList.contains('navgrp') && !n.classList.contains('spacer')) { if (n.tagName === 'A' && !n.classList.contains('hidden')) any = true; n = n.nextElementSibling; } g.classList.toggle('hidden', !any); });      // hide a group's label when none of its links show
+}
+async function boot() {
+  const me = await (await fetch('/api/me')).json();
+  if (!me.authed) return showLogin();
+  ME = me.user; buildQuick(); if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; }
+  const ini = esc(ME.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase());
+  $('#userBtn').innerHTML = `<i class="av">${ini}</i><span class="un">${esc(ME.name)}</span><span class="car" aria-hidden="true">▾</span>`;
+  $('#userBtn').setAttribute('aria-label', 'Account menu for ' + ME.name);
+  $('#userWho').innerHTML = `<b>${esc(ME.name)}</b><span>${esc(ME.email || '')}</span><span>${esc(ME.group || '')}</span>`;
+  $('#userUsers').classList.toggle('hidden', !can('users'));
+  S = await get('/settings', true); applyNav(); await refreshCompanies(); timerUi(); await loadLists(); refreshBadge();
+  const btz = Intl.DateTimeFormat().resolvedOptions().timeZone;       // first run: adopt this browser's timezone as the business timezone
+  if ((!S.timezone || S.timezone === 'UTC') && btz && btz !== 'UTC' && !getPref('tzAsked', '')) { setPref('tzAsked', '1'); try { await put('/settings', { timezone: btz }); S = await get('/settings', true); } catch { } }
+  $('#login').classList.add('hidden'); $('#shell').classList.remove('hidden');
+  route();
+}
+async function refreshCompanies() {
+  COS = await (await fetch('/api/companies')).json();
+  if (scopeId() && !COS.some(c => c.id === scopeId())) try { localStorage.removeItem('co'); } catch { }
+  const sw = $('#coSwitch');
+  sw.classList.toggle('hidden', COS.length < 2);
+  sw.innerHTML = `<option value="0">All companies</option>` + COS.map(c => `<option value="${c.id}" ${c.id === scopeId() ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  { const nm = scopeId() ? coOf(scopeId()).name : COS.length === 1 ? COS[0].name : 'CRM'; $('#brand').innerHTML = `<i class="mk">${esc((nm.trim()[0] || 'C').toUpperCase())}</i><span>${esc(nm)}</span>`; }
+}
+$('#coSwitch').onchange = async e => { try { localStorage.setItem('co', e.target.value); } catch { } await refreshCompanies(); route(); };
+window.onhashchange = () => { if (!$('#shell').classList.contains('hidden')) route(); };
+document.addEventListener('click', e => {
+  const tr = e.target.closest('[data-href]');
+  if (tr && !e.target.closest('a,button,input,select')) location.hash = tr.dataset.href;
+});
+
+const routes = [
+  [/^\/?$/, dashboard], [/^\/contacts$/, contactsView], [/^\/contact\/(\d+)$/, contactView], [/^\/organization\/(\d+)$/, organizationView],
+  [/^\/projects$/, projectsView], [/^\/project\/(\d+)$/, projectView], [/^\/time$/, timeView],
+  [/^\/invoices$/, invoicesView], [/^\/expenses$/, expensesView], [/^\/products$/, productsView], [/^\/credit\/(\d+)$/, creditView], [/^\/credits$/, creditsView], [/^\/duplicates$/, duplicatesView], [/^\/emails$/, emailsView], [/^\/invoice\/(new|\d+)$/, invoiceEditor], [/^\/recurring$/, recurringView],
+  [/^\/quotes$/, quotesView], [/^\/quote\/(new|\d+)$/, quoteEditor], [/^\/reports$/, reportsView], [/^\/users$/, usersView], [/^\/account$/, accountView], [/^\/companies$/, companiesView], [/^\/company\/(new|\d+)(?:\/(\w+))?$/, companyView], [/^\/settings(?:\/(\w+))?$/, settingsView],
+];   // leads.js adds the leads, lead and follow-up screens
+function route() {
+  routeSeq++; crumbMore = '';
+  if (ME && typeof refreshBadge === 'function') refreshBadge();
+  const path = location.hash.slice(1).split('?')[0] || '/';
+  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/account': '/settings' };
+  const area = PATH_AREA[path.split('/')[1] || ''];
+  if (area && !can(area) && !(area === 'companies' || area === 'settings')) {      // not allowed here: go to the first screen this person can use
+    const first = Object.entries(NAV_AREA).find(([, a]) => can(a));
+    if (first && location.hash !== first[0]) { location.hash = first[0]; return; }
+    return view('<div class="empty">You don\'t have access to any screens yet. Ask an administrator to add you to a group.</div>');
+  }
+  document.body.dataset.area = (alias[base] || base).slice(1) || 'dashboard';         // each part of the app has its own colour
+  document.body.classList.toggle('readonly', !!area && !can(area, 'edit'));         // hides save/create buttons on view-only screens
+  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + (path === '/' ? '/' : alias[base] || base)));
+  for (const [re, fn] of routes) { const m = path.match(re); if (m) { guard(fn)(...m.slice(1)); return; } }
+  $('#main').innerHTML = '<div class="empty">Not found</div>';
+}
+const qs = () => new URLSearchParams(location.hash.split('?')[1] || '');
+let ITEMS = [], viewAbort = null, ME = null, setTab = 'general', VERSION = null;
+const SET_TABS = () => [['general', 'General'], ['business', 'Business defaults'], ['email', 'Email & payments'], ...(ME.is_admin ? [['website', 'Website form']] : []), ['data', 'Data & backups'], ...(can('users') ? [['users', 'Users & groups']] : [])];
+const tabsHtml = (list, active, label) => `<div class="setnav" role="tablist" aria-label="${label}">${list.map(([k, l]) => `<button type="button" role="tab" id="t-${k}" aria-controls="s-${k}" data-tab="${k}" aria-selected="${k === active}" tabindex="${k === active ? 0 : -1}">${l}<i class="tdot" hidden></i></button>`).join('')}</div>`;
+const settingsTabs = active => tabsHtml(SET_TABS(), active, 'Settings sections');
+// arrow-key and click handling shared by every tab strip
+const wireTabNav = show => { const nav = $('#main').querySelector('.setnav'); nav.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); }; nav.onkeydown = e => { const bs = [...nav.querySelectorAll('[data-tab]')], i = bs.indexOf(document.activeElement); if (i < 0 || !/^Arrow(Left|Right)$|^(Home|End)$/.test(e.key)) return; e.preventDefault(); const n = e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + bs.length) % bs.length; bs[n].focus(); show(bs[n].dataset.tab); }; };
+const showCoTab = (id, k) => { coTab = k; history.replaceState(null, '', '#/company/' + id + '/' + k); $('#main').querySelectorAll('.setnav [data-tab]').forEach(b => { const on = b.dataset.tab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }); $('#main').querySelectorAll('.sset').forEach(x => x.hidden = x.id !== 'c-' + k); };
+const can = (area, level = 'view') => !!ME && area.split('|').some(a => ({ none: 0, view: 1, edit: 2 })[ME.perms[a] || 'none'] >= ({ view: 1, edit: 2 })[level]);
+const NAV_AREA = { '#/': 'invoices|reports|projects|expenses', '#/contacts': 'contacts', '#/leads': 'contacts', '#/tasks': 'contacts', '#/emails': 'contacts', '#/projects': 'projects', '#/time': 'time', '#/quotes': 'quotes', '#/invoices': 'invoices', '#/expenses': 'expenses', '#/products': 'invoices|quotes', '#/credits': 'invoices', '#/recurring': 'recurring', '#/reports': 'reports', '#/users': 'users' };
+const PATH_AREA = { leads: 'contacts', deal: 'contacts', tasks: 'contacts', emails: 'contacts', organization: 'contacts', contact: 'contacts', contacts: 'contacts', project: 'projects', projects: 'projects', time: 'time', quote: 'quotes', quotes: 'quotes', invoice: 'invoices', invoices: 'invoices', expenses: 'expenses', products: 'invoices|quotes', credit: 'invoices', credits: 'invoices', duplicates: 'contacts', recurring: 'recurring', reports: 'reports', company: 'companies', companies: 'companies', settings: 'settings', users: 'users', '': 'invoices|reports|projects|expenses' };
+const loadItems = async cid => { try { ITEMS = await get('/item-suggestions?contact_id=' + (cid || 0), true); } catch { ITEMS = []; } };
+let crumbMore = '';                      // extra trail pieces a screen may add, e.g. the organization above a person
+const CRUMB_ROOT = { deal: ['Leads', '#/leads'], contact: ['Contacts', '#/contacts?tab=people'], organization: ['Contacts', '#/contacts?tab=orgs'], project: ['Projects', '#/projects'], invoice: ['Invoices', '#/invoices'], quote: ['Quotes', '#/quotes'], company: ['Companies', '#/companies'] };
+const crumbs = () => {                   // "Contacts › Acme › Pat": always a way back from a detail or editor screen
+  const m = location.hash.match(/^#\/(contact|organization|project|invoice|quote|company|deal)\/(\w+)/), r = m && CRUMB_ROOT[m[1]];
+  return r ? `<nav class="crumbs" aria-label="Breadcrumb"><a href="${r[1]}">${r[0]}</a>${crumbMore}<span aria-current="page">${m[2] === 'new' ? 'New' : ''}</span></nav>` : '';
+};
+
+/* ---------- file attachments ---------- */
+const fsize = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+const filesCard = (type, id, o = {}) => can(({ contact: 'contacts', organization: 'contacts', deal: 'contacts', project: 'projects', expense: 'expenses', invoice: 'invoices', quote: 'quotes' })[type]) ? `<div class="card filesCard" data-ft="${type}" data-fid="${id}" data-mail="${o.mail ? 1 : 0}"><h3>Files</h3><div class="flist muted">Loading…</div><div class="fadd"><label class="btn sm">+ Add files<input type="file" multiple hidden></label> <span class="muted">Up to 15 MB each. ${o.mail ? 'Tick "Email" to attach a file whenever this is emailed.' : ''}</span></div></div>` : '';
+async function loadFiles(card) {
+  const list = card.querySelector('.flist'), mail = card.dataset.mail === '1', can2 = can(({ contact: 'contacts', organization: 'contacts', deal: 'contacts', project: 'projects', expense: 'expenses', invoice: 'invoices', quote: 'quotes' })[card.dataset.ft], 'edit');
+  try {
+    const rows = await get(`/files?type=${card.dataset.ft}&id=${card.dataset.fid}`, true);
+    list.className = 'flist'; card.querySelector('.fadd').classList.toggle('hidden', !can2);
+    list.innerHTML = rows.length ? rows.map(f => `<div class="frow" data-f="${f.id}"><a href="/api/files/${f.id}" download>${esc(f.name)}</a><span class="muted">${fsize(f.size)} · ${esc(fdate(f.created_at.slice(0, 10)))}${f.by ? ' · ' + esc(f.by) : ''}</span>${mail && can2 ? `<label class="muted"><input type="checkbox" data-mail ${f.attach_to_email ? 'checked' : ''}> Email</label>` : ''}${can2 ? '<span class="link" data-delf>Remove</span>' : ''}</div>`).join('') : '<span class="muted">No files yet.</span>';
+  } catch (e) { list.textContent = 'Could not load files.'; }
+}
+function mountFiles(root = document) {
+  root.querySelectorAll('.filesCard:not([data-ready])').forEach(card => {
+    card.dataset.ready = '1'; loadFiles(card);
+    card.addEventListener('change', guard(async e => {
+      if (e.target.matches('input[type=file]')) {
+        const files = [...e.target.files]; e.target.value = ''; let ok = 0;
+        for (const f of files) {
+          if (f.size > 15 * 1048576) { toast(`${f.name} is over 15 MB`, true); continue; }
+          try {
+            const r = await fetch(`/api/files?type=${card.dataset.ft}&id=${card.dataset.fid}&name=${encodeURIComponent(f.name)}&mime=${encodeURIComponent(f.type || '')}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-CRM-Import': '1' }, body: f });
+            if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Upload failed'); ok++;
+          } catch (er) { toast(`${f.name}: ${er.message}`, true); }
+        }
+        if (ok) toast(ok === 1 ? 'File added' : ok + ' files added'); loadFiles(card);
+      }
+      if (e.target.matches('[data-mail]')) { await put('/files/' + e.target.closest('.frow').dataset.f, { attach_to_email: e.target.checked ? 1 : 0 }); toast(e.target.checked ? 'Will be attached to emails' : 'Will not be attached'); }
+    }));
+    card.addEventListener('click', guard(async e => {
+      if (e.target.matches('[data-delf]') && await confirmBox('Remove this file?')) { await del('/files/' + e.target.closest('.frow').dataset.f); loadFiles(card); }
+    }));
+  });
+}
+const view = html => {
+  const m = $('#main'); m.onclick = m.onchange = m.oninput = null; m.innerHTML = crumbs() + html;   // drop the previous screen's handlers
+  viewAbort?.abort(); viewAbort = new AbortController(); mountFiles(m);
+  if (!can('data')) { m.querySelectorAll('a[href^="/api/export"]').forEach(a => a.remove()); m.querySelectorAll('.card').forEach(c => { if (c.querySelector('#bnow') || c.querySelector('h3')?.textContent.startsWith('Export data')) c.remove(); }); }
+  if (!can('invoices|quotes')) m.querySelectorAll('.listed').forEach(c => { if (c.querySelector('.prodlink')) c.remove(); });
+  if (m.querySelector('.d')) {                                                          // line-item screens: smart suggestions
+    const cur = () => (document.querySelector('#f_cur') || {}).value || 'USD';
+    m.insertAdjacentHTML('beforeend', `<datalist id="itemList">${ITEMS.map(x => `<option value="${esc(x.description)}" label="${esc(money(x.unit_price, cur()))}${x.source === 'saved' ? ' ★' : ''}"></option>`).join('')}</datalist>`);
+    m.querySelectorAll('input.d').forEach(i => i.setAttribute('list', 'itemList'));
+    m.addEventListener('change', e => {                                                 // picking a known item fills the price if it's still empty
+      if (!e.target.matches('input.d')) return;
+      const hit = ITEMS.find(x => x.description.toLowerCase() === e.target.value.trim().toLowerCase()), p = e.target.closest('tr').querySelector('input.p');
+      if (hit && p && !(toMinor(p.value) > 0)) { p.value = major(hit.unit_price); p.dispatchEvent(new Event('input', { bubbles: true })); }
+    }, { signal: viewAbort.signal });
+    m.addEventListener('click', async e => {                                            // ★ saves a line to your saved items
+      const star = e.target.closest('[data-star]'); if (!star) return;
+      const tr = star.closest('tr'), description = tr.querySelector('input.d').value.trim();
+      if (!description) return toast('Type a description first', true);
+      try { await post('/catalog', { description, unit_price: toMinor(tr.querySelector('input.p').value) }); await loadItems(); toast('Saved to your items — it will now be suggested everywhere'); } catch (er) { toast(er.message, true); }
+    }, { signal: viewAbort.signal });
+  }
+};
+
+/* ---------- guided setup ---------- */
+async function setupWizard() {
+  const root = $('#modalRoot'), co = COS[0];
+  let cur = {}; try { cur = (await get('/companies')).find(x => x.id === co.id) || co; } catch { cur = co; }
+  const st = await get('/setup-status', true), ok = k => st.steps.find(x => x.key === k)?.done;
+  let mail = {}; try { mail = await get('/integrations', true); } catch { }
+  let i = 0, made = null;
+  const field = (n, label, v = '', t = 'input') => `<div class="field"><label>${label}</label>${t === 'textarea' ? `<textarea name="${n}">${esc(v)}</textarea>` : `<input name="${n}" value="${esc(v)}">`}</div>`;
+  const STEPS = [
+    { t: 'Your business', sub: 'This appears on every invoice and quote.', html: () => field('name', 'Business name', cur.name === 'My Company' ? '' : cur.name) + field('email', 'Email for replies', cur.email) + field('address', 'Address', cur.address, 'textarea') + field('default_terms_days', 'Days clients have to pay', cur.default_terms_days ?? 30) + field('invoice_prefix', 'Invoice number prefix', cur.invoice_prefix || 'INV-'),
+      save: async f => { if (!f.name.trim()) throw new Error('Enter your business name'); const d = { name: f.name.trim(), email: f.email.trim(), address: f.address, default_terms_days: Math.max(0, +f.default_terms_days || 0), invoice_prefix: f.invoice_prefix.trim() || 'INV-' }; await put('/companies/' + co.id, d); Object.assign(cur, d); Object.assign(co, d); } },
+    { t: 'Getting paid', sub: 'Bank details print on invoices in each currency. Leave blank what you do not use.', html: () => field('bank_USD', 'Bank details for US dollar invoices', cur.bank_USD, 'textarea') + field('bank_GBP', 'Bank details for pound invoices', cur.bank_GBP, 'textarea') + field('payment_url', 'Payment link (optional)', cur.payment_url) + '<p class="muted">Card payments with Stripe are set up under Settings → Online payments.</p>',
+      save: async f => { const d = { bank_USD: f.bank_USD, bank_GBP: f.bank_GBP, payment_url: f.payment_url.trim() }; await put('/companies/' + co.id, d); Object.assign(cur, d); } },
+    { t: 'Send email from the app', sub: 'Invoices, quotes and reminders go out from your own mailbox.', html: () => mail.mail_mode ? `<div class="mailstat ok"><b>Ready</b> — sending as <b>${esc(mail.mail_from)}</b></div><p class="muted">Nothing more to do here.</p>` : '<p>Choose where your email lives. You will sign in once with that account; no password is stored.</p><div class="wizpick"><button type="button" class="btn" data-go="settings">Google Workspace</button><button type="button" class="btn" data-go="settings">Microsoft 365</button><button type="button" class="btn" data-go="settings">Other email (SMTP)</button></div><p class="muted">Each opens Settings → Email, where you pick the provider. You can also skip this and do it later.</p>',
+      save: null },
+    { t: 'Your first client', sub: 'An organization and one person at it. You can add more later.', html: () => ok('client') ? '<p>You already have clients. Continue to finish.</p>' : field('org', 'Organization (the company you work for)') + field('first', 'First name') + field('last', 'Last name') + field('email', 'Their email'),
+      save: async f => { if (ok('client') || !(f.org.trim() || f.first.trim() || f.last.trim())) return; made = (await post('/contacts', { ...(f.first.trim() || f.last.trim() ? { first_name: f.first.trim(), last_name: f.last.trim() } : { name: f.org.trim() }), company: f.org.trim(), email: f.email.trim(), company_id: co.id, country: S.default_country, currency: S.default_currency, locale: S.default_locale, rate: Math.round(+S.default_rate || 0), status: 'client' })).id; } },
+    { t: 'All set', sub: '', html: () => '<div id="wizSum">Checking…</div>', save: null, last: true },
+  ];
+  const paint = async () => {
+    const S_ = STEPS[i];
+    root.innerHTML = `<div class="back"><form class="modal wiz" aria-label="Guided setup"><div class="wizhead"><span class="wizdots" aria-label="Step ${i + 1} of ${STEPS.length}">${STEPS.map((_, k) => `<i class="${k < i ? 'done' : k === i ? 'on' : ''}"></i>`).join('')}</span><button type="button" class="btn sm" data-x>Close</button></div><h3>${esc(S_.t)}</h3>${S_.sub ? `<p class="muted">${esc(S_.sub)}</p>` : ''}${S_.html()}<div class="actions">${i > 0 && !S_.last ? '<button type="button" class="btn" data-back>Back</button>' : ''}${S_.last ? '' : '<button type="button" class="btn" data-skip>Skip</button>'}<button class="btn primary">${S_.last ? 'Done' : 'Save and continue'}</button></div></form></div>`;
+    const form = root.querySelector('form'); form.querySelector('input,textarea')?.focus();
+    form.querySelector('[data-x]').onclick = () => { root.innerHTML = ''; guard(dashboard)(); };
+    form.querySelector('[data-back]') && (form.querySelector('[data-back]').onclick = () => { i--; paint(); });
+    form.querySelector('[data-skip]') && (form.querySelector('[data-skip]').onclick = () => { i++; paint(); });
+    form.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { root.innerHTML = ''; toast('Pick your email provider in the Email card'); location.hash = '#/' + b.dataset.go; });
+    if (S_.last) { try { const n = await get('/setup-status', true); form.querySelector('#wizSum').innerHTML = n.steps.map(x => `<div class="step ${x.done ? 'done' : ''}"><span class="tick">${x.done ? '✓' : ''}</span><span>${esc(x.label)}</span></div>`).join('') + (made || n.steps.find(x => x.key === 'client').done ? '<p><a class="btn primary" id="wizInv" href="#/invoice/new' + (made ? '?contact=' + made : '') + '">Create your first invoice</a></p>' : ''); form.querySelector('#wizInv') && (form.querySelector('#wizInv').onclick = () => { root.innerHTML = ''; }); } catch { } }
+    form.onsubmit = guard(async e => {
+      e.preventDefault(); if (S_.last) { root.innerHTML = ''; return dashboard(); }
+      const f = Object.fromEntries(new FormData(form).entries());
+      try { if (S_.save) await S_.save(f); } catch (err) { return toast(err.message, true); }
+      if (i === 1 || i === 0 || i === 3) { try { const n = await get('/setup-status', true); st.steps = n.steps; } catch { } }
+      i++; paint();
+    });
+  };
+  paint();
+}
+/* ---------- dashboard ---------- */
+async function dashboard() {
+  const [d, setup] = await Promise.all([get('/dashboard'), ME.is_admin ? get('/setup-status', true).catch(() => null) : null]);
+  const todo = setup && !setup.dismissed && setup.steps.some(x => !x.done) ? setup : null;
+  const hr=new Date().getHours(), hi=(hr<12?'Good morning':hr<18?'Good afternoon':'Good evening')+(ME.first_name?', '+esc(ME.first_name):'');
+  const dsub=([d.overdue_invoices.length?plural(d.overdue_invoices.length,'overdue invoice','overdue invoices'):'', (d.tasks||[]).length?plural(d.tasks.length,'follow-up','follow-ups')+' to do':'', d.active_projects?plural(d.active_projects,'active project','active projects'):'']).filter(Boolean).join(' · ') || 'Nothing urgent right now.';
+  view(`<div class="bar"><div class="grow"><h1>${hi}</h1><div class="psub">${dsub}</div></div></div>
+  <div class="owed">
+    <div class="card"><h3>Money owed to you</h3>${Object.keys(d.outstanding).length ? Object.entries(d.outstanding).map(([c, tot]) => { const late = Math.min(tot, d.overdue[c] || 0), pct = tot > 0 ? Math.round(late / tot * 100) : 0; return `<div class="cur"><div class="fig">${money(tot, c)}</div><div class="agebar" role="img" aria-label="${pct}% overdue"><i class="due" style="width:${100 - pct}%"></i><i class="late" style="width:${pct}%"></i></div><div class="legend">${tot - late > 0 ? `<span>Not yet due <b>${money(tot - late, c)}</b></span>` : ''}${late ? `<span class="neg">Overdue <b>${money(late, c)}</b></span>` : ''}</div></div>`; }).join('') : '<div class="cur"><div class="fig muted">Nothing owed</div><div class="legend">Invoices you send will appear here.</div></div>'}</div>
+    <div class="card"><h3>This month</h3>
+      <div class="stat"><span>Paid</span><b>${curMap(d.paid_this_month)}</b></div>
+      <div class="stat"><span>Unbilled hours</span><b>${+d.unbilled_hours.toFixed(2)}</b></div>
+      <div class="stat"><span>Active projects</span><b>${d.active_projects}</b></div>
+      <div class="stat"><span>Draft invoices</span><b>${d.drafts}</b></div></div>
+  </div>
+  ${todo ? `<div class="card setup"><div class="bar"><h3 class="grow">Get set up <small class="muted">${todo.steps.filter(x => x.done).length} of ${todo.steps.length} done</small></h3><button class="btn sm primary" id="setupGo">Start guided setup</button> <span class="link" id="setupX">Hide</span></div>${todo.steps.map(x => `<div class="step ${x.done ? 'done' : ''}"><span class="tick">${x.done ? '✓' : ''}</span>${x.done ? `<span>${esc(x.label)}</span>` : `<a href="${x.href}">${esc(x.label)}</a>`}</div>`).join('')}</div>` : ''}
+  ${pipelineStrip(d.pipeline)}
+  <div class="two wide"><div><h2>Overdue invoices</h2>${invTable(d.overdue_invoices, 'No overdue invoices.')}</div>
+  <div>${followupsPanel(d.tasks)}</div></div>
+  <h2>Recent invoices</h2>${invTable(d.recent)}`);
+  if ($('#setupGo')) { $('#setupGo').onclick = guard(setupWizard); if (!todo.steps.some(x => x.done) && !getPref('wizardSeen', '')) { setPref('wizardSeen', '1'); guard(setupWizard)(); } }
+  if ($('#setupX')) $('#setupX').onclick = guard(async () => { await post('/setup-status/dismiss'); dashboard(); });
+  $('#main').onchange = guard(async e => { if (e.target.dataset.done) { await put('/activities/' + e.target.dataset.done, { done: 1 }); dashboard(); } });
+  refreshBadge();
+}
+function invTable(rows, emptyMsg = 'No invoices yet', pick = false) {
+  if (!rows.length) return `<div class="empty">${emptyMsg}</div>`;
+  return `<table><thead><tr>${pick ? '<th style="width:34px"><input type="checkbox" id="pickAll" aria-label="Select all"></th>' : ''}<th>Number</th><th>Client</th><th>Issued</th><th>Due</th><th>Status</th><th class="r">Total</th><th class="r">Balance</th></tr></thead><tbody>${rows.map(i =>
+    `<tr data-href="#/invoice/${i.id}">${pick ? `<td><input type="checkbox" class="pick" value="${i.id}" aria-label="Select ${esc(i.number)}"></td>` : ''}<td><b>${esc(i.number)}</b></td><td>${esc(name(i))}</td><td data-sort="${esc(i.issue_date)}">${esc(fdate(i.issue_date, i.locale))}</td><td data-sort="${esc(i.due_date)}">${esc(fdate(i.due_date, i.locale))}</td><td>${badge(i.display_status)}</td><td class="r">${money(i.total, i.currency, i.locale)}</td><td class="r">${money(i.balance, i.currency, i.locale)}</td></tr>`).join('')}</tbody></table>`;
+}
+
+/* ---------- contacts ---------- */
+const ADDR_FIELDS = [{ name: 'street', label: 'Street address' }, { name: 'address2', label: 'Apartment, suite, etc.' }, { name: 'city', label: 'City / town' }, { name: 'region', label: 'State / county' }, { name: 'postcode', label: 'ZIP / postcode' }];
+// every person in the CRM (contacts, leads, staff) is entered as first name + last name
+const NAME_FIELDS = (p = '') => [{ name: p + 'first_name', label: 'First name' }, { name: p + 'last_name', label: 'Last name' }];
+const ADDR_KEYS = ['street', 'address2', 'city', 'region', 'postcode'];
+const contactFields = (orgs = [], titles = [], termsNow = 0) => { const terms = [[0, 'Use the system default'], ...[7, 14, 30, 45, 60, 90].map(d => [d, `${d} days`])]; if (termsNow && !terms.some(t => t[0] == termsNow)) terms.push([termsNow, `${termsNow} days`]); return [
+  ...(COS.length > 1 ? [{ name: 'company_id', label: 'Billed by (your company)', type: 'select', options: COS.map(c => [c.id, c.name]) }] : []),
+  ...NAME_FIELDS(), { name: 'job_title', label: 'Job title', list: titles },
+  { name: 'organization_id', label: 'Organization', type: 'select', options: [['', '— None —'], ...orgs.map(o => [o.id, o.name])] },
+  { name: 'new_org', label: '…or add a new organization (type its name)' },
+  { name: 'email', label: 'Email', type: 'email' }, { name: 'phone', label: 'Phone' }, { name: 'points', label: 'More emails and phone numbers', type: 'points' },
+  { name: 'country', label: 'Country', type: 'select', get options() { return COUNTRIES; } },
+  { name: 'currency', label: 'Invoice currency', type: 'select', options: CURRENCIES },
+  { name: 'locale', label: 'Date format', type: 'select', options: [['en-US', 'MM/DD/YYYY (US)'], ['en-GB', 'DD/MM/YYYY (UK)']] },
+  { name: 'rate', label: 'Default hourly rate (client currency)', type: 'money' }, { name: 'terms_days', label: 'Payment terms', type: 'select', options: terms },
+  { name: 'tax_id', label: 'Tax / VAT ID' }, { name: 'status', label: 'Status', type: 'select', options: ['lead', 'client', 'inactive'] },
+  ...ADDR_FIELDS, { name: 'tags', label: 'Tags (separate with commas)' }, ...cfFields(), { name: 'notes', label: 'Notes', type: 'textarea' },
+]; };
+const countryDefaults = (n, f) => { if (n !== 'country') return; const v = f.elements.country.value; const d = countryFor(v); f.elements.currency.value = d.currency; f.elements.locale.value = d.locale; };
+async function editContact(c = {}) {
+  const orgs = can('contacts') ? await get('/organizations') : [];
+  const fresh = !c.id, titles = can('contacts') ? [...new Set([...(LISTS.job_titles || []), ...(await get('/contacts').catch(() => [])).map(x => x.job_title).filter(Boolean)])].sort() : [];
+  const v = await modal(c.id ? 'Edit person' : 'New person', contactFields(orgs, titles, c.terms_days), { ...(c.id ? c : { company_id: scopeId() || COS[0].id, country: S.default_country, currency: S.default_currency, locale: S.default_locale, rate: Math.round(+S.default_rate || 0), status: 'client', ...c }), ...cfVals(c) },
+    { onchange: (n, f) => {
+      countryDefaults(n, f);
+      if (n === 'new_org') { const m = orgs.find(o => o.name.toLowerCase() === f.elements.new_org.value.trim().toLowerCase()); if (m) { f.elements.organization_id.value = m.id; f.elements.new_org.value = ''; toast('That organization already exists, so it was selected'); f.elements.organization_id.dispatchEvent(new Event('change', { bubbles: true })); } }
+      if (n === 'organization_id' && fresh) {          // a new person joining an organization starts with its address and tax ID
+        const o = orgs.find(x => x.id == f.elements.organization_id.value); if (!o) return;
+        if (!ADDR_KEYS.some(k => f.elements[k].value)) for (const k of ADDR_KEYS) f.elements[k].value = o[k] || '';
+        if (!f.elements.tax_id.value && o.tax_id) f.elements.tax_id.value = o.tax_id;
+        if (!f.elements.phone.value && o.phone) f.elements.phone.value = o.phone;
+        if (o.country && o.country !== 'other') { f.elements.country.value = o.country; countryDefaults('country', f); }
+      }
+    } });
+  if (!v) return;
+  cfPack(v); v.terms_days = +v.terms_days > 0 ? +v.terms_days : null;
+  if (!v.company_id) v.company_id = scopeId() || COS[0].id;
+  const newOrg = (v.new_org || '').trim(); delete v.new_org;
+  if (newOrg) { v.company = newOrg; delete v.organization_id; } else v.organization_id = v.organization_id ? +v.organization_id : null;
+  if (!v.first_name.trim() && !v.last_name.trim()) { const fallback = newOrg || orgs.find(o => o.id == v.organization_id)?.name; if (!fallback) return toast('Add a name or an organization', true); v.first_name = fallback; }
+  if (c.id) await put('/contacts/' + c.id, v); else c.id = (await post('/contacts', v)).id;
+  learnList('job_titles', v.job_title); for (const x of v.points || []) learnList('point_labels', x.label);
+  return c.id;
+}
+const orgFields = () => [
+  { name: 'name', label: 'Organization name' }, { name: 'website', label: 'Website' }, { name: 'phone', label: 'Phone' },
+  { name: 'country', label: 'Country', type: 'select', get options() { return COUNTRIES; } },
+  { name: 'points', label: 'More emails and phone numbers', type: 'points' },
+  { name: 'tax_id', label: 'Tax / VAT ID' }, ...ADDR_FIELDS, { name: 'notes', label: 'Notes', type: 'textarea' },
+];
+async function editOrg(o = {}) {
+  const v = await modal(o.id ? 'Edit organization' : 'New organization', orgFields(), o.id ? o : { country: S.default_country });
+  if (!v) return;
+  if (!v.name.trim()) return toast('Organization name is required', true);
+  if (o.id) await put('/organizations/' + o.id, v); else o.id = (await post('/organizations', v)).id;
+  for (const x of v.points || []) learnList('point_labels', x.label);
+  return o.id;
+}
+const tagSelect = rows => allTags(rows).length ? `<select id="tagf" aria-label="Tag"><option value="">All tags</option>${allTags(rows).map(t => `<option>${esc(t)}</option>`).join('')}</select>` : '';
+async function contactsView() {
+  const [rows, orgs] = await Promise.all([get('/contacts'), get('/organizations')]);
+  const q = qs().get('q') || '', st = qs().get('status') || '', tg = qs().get('tag') || '', tab = qs().get('tab') || getPref('contactsTab', orgs.length ? 'orgs' : 'people'), has = (...t) => t.join(' ').toLowerCase().includes(q.toLowerCase());
+  setPref('contactsTab', tab);
+  const f = rows.filter(c => (!st || c.status === st) && hasTag(c, tg) && has(c.name, c.company, c.email, c.job_title, c.tags, cfText(c))), fo = orgs.filter(o => has(o.name, o.people_names, o.phone, o.website));
+  const seg = `<div class="seg" role="group" aria-label="Show">${[['orgs', 'Organizations'], ['people', 'People']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div>`;
+  const body = tab === 'orgs'
+    ? (fo.length ? `<table><thead><tr><th>Organization</th><th>People</th><th>Phone</th><th>Country</th><th class="r">Open projects</th></tr></thead><tbody>${fo.map(o => `<tr data-href="#/organization/${o.id}"><td><div class="nmc">${avatar(o.name, 'sq')}<span><b>${esc(o.name)}</b></span></div></td><td>${o.people ? `${o.people} · <span class="muted">${esc(o.people_names)}${o.people > 3 ? '…' : ''}</span>` : '<span class="muted">nobody yet</span>'}</td><td>${telA(o.phone)}</td><td>${esc(cname(o.country))}</td><td class="r">${o.open_projects}</td></tr>`).join('')}</tbody></table>`
+      : `<div class="empty">${q ? 'No matches' : 'No organizations yet. Add the companies you work for, then the people at each.'}</div>`)
+    : (f.length ? `<table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Country</th>${COS.length > 1 ? '<th>Billed by</th>' : ''}<th>Status</th><th class="r">Open projects</th></tr></thead><tbody>${f.map(c => `<tr data-href="#/contact/${c.id}"><td><div class="nmc">${avatar(c.name)}<span><b>${esc(c.name)}</b>${c.company || c.job_title ? `<br><span class="muted">${esc([c.job_title, c.company].filter(Boolean).join(' · '))}</span>` : ''}${tagList(c).length ? `<br>${tagChips(c)}` : ''}</span></div></td><td>${esc(c.email)}</td><td>${telA(c.phone)}</td><td>${esc(cname(c.country))} · ${esc(c.currency)}</td>${COS.length > 1 ? `<td>${esc(coOf(c.company_id).name)}</td>` : ''}<td>${badge(c.status)}</td><td class="r">${c.open_projects}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${q || st ? 'No matches' : 'No people yet'}</div>`);
+  view(`<div class="bar"><h1 class="grow">Contacts</h1>${seg}<input id="q" placeholder="Search…" value="${esc(q)}">${tab === 'people' ? `<select id="st"><option value="">All</option>${['lead', 'client', 'inactive'].map(s => `<option ${s === st ? 'selected' : ''}>${s}</option>`).join('')}</select>${tagSelect(rows).replace(`<option>${esc(tg)}</option>`, `<option selected>${esc(tg)}</option>`)}<a class="btn" href="#/duplicates">Find duplicates</a><a class="btn" href="/api/export/contacts.csv">Export CSV</a>` : ''}${tab === 'orgs' ? '<button class="btn primary" id="newOrg">+ New organization</button>' : ''}<button class="btn ${tab === 'orgs' ? '' : 'primary'}" id="new">+ New person</button></div>${body}`);
+  subline([plural(orgs.length, 'organization'), plural(rows.length, 'person', 'people'), rows.filter(c => c.status === 'lead').length && plural(rows.filter(c => c.status === 'lead').length, 'lead')]);
+  const go = (t = tab) => location.hash = `#/contacts?tab=${t}&q=${encodeURIComponent($('#q').value)}&status=${$('#st')?.value || ''}&tag=${encodeURIComponent($('#tagf')?.value || '')}`;
+  $('#q').onchange = () => go(); $('#st') && ($('#st').onchange = () => go()); $('#tagf') && ($('#tagf').onchange = () => go());
+  document.querySelectorAll('#main .seg button').forEach(b => b.onclick = () => { setPref('contactsTab', b.dataset.tab); go(b.dataset.tab); });
+  $('#new').onclick = guard(async () => { const id = await editContact(); if (id) location.hash = '#/contact/' + id; });
+  $('#newOrg') && ($('#newOrg').onclick = guard(async () => { const id = await editOrg(); if (id) location.hash = '#/organization/' + id; }));
+}
+async function organizationView(id) {
+  const o = await get('/organizations/' + id);
+  o.activities = can('contacts') ? await get('/activities?organization_id=' + id) : [];
+  const byCur = {}; for (const i of o.invoices) if (i.balance > 0 && i.status === 'sent') byCur[i.currency] = (byCur[i.currency] || 0) + i.balance;
+  view(`<div class="bar"><h1 class="grow">${esc(o.name)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="addPerson">+ Person</button><button class="btn" id="newDeal">+ Lead</button></div>
+  <div class="two"><div class="card"><div class="kv"><div>Website</div><div>${o.website ? `<a href="${/^https?:\/\//i.test(o.website) ? esc(o.website) : '#'}" target="_blank" rel="noopener">${esc(o.website)}</a>` : ''}</div><div>Phone</div><div>${o.phone ? `<a href="tel:${telHref(o.phone)}">${esc(o.phone)}</a>` : ''}</div>${pointRows(o.points)}<div>Country</div><div>${esc(cname(o.country))}</div><div>Tax ID</div><div>${esc(o.tax_id)}</div><div>Address</div><div style="white-space:pre-line">${esc(o.address)}</div><div>Notes</div><div style="white-space:pre-line">${esc(o.notes)}</div></div></div>
+  <div class="card"><b>Owes you</b><p style="font-size:1.4em;margin:.3em 0">${Object.keys(byCur).length ? Object.entries(byCur).map(([c, v]) => money(v, c)).join(' · ') : '<span class="muted">Nothing outstanding</span>'}</p><span class="muted">${o.people.length} ${o.people.length === 1 ? 'person' : 'people'} · ${o.projects.length} project${o.projects.length === 1 ? '' : 's'} · ${o.invoices.length} invoice${o.invoices.length === 1 ? '' : 's'}</span></div></div>
+  ${notesCard({ organization_id: o.id }, o.activities, { showAbout: true })}${filesCard('organization', o.id)}
+  ${dealsBlock(o.deals, { organization_id: o.id })}
+  <h2>People</h2>${o.people.length ? `<table><thead><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Status</th></tr></thead><tbody>${o.people.map(p => `<tr data-href="#/contact/${p.id}"><td><div class="nmc">${avatar(p.name)}<span><b>${esc(p.name)}</b></span></div></td><td>${esc(p.job_title)}</td><td>${esc(p.email)}</td><td>${telA(p.phone)}</td><td>${badge(p.status)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No people yet. Add the first one with “+ Person”.</div>'}
+  ${can('projects') ? `<h2>Projects</h2>${o.projects.length ? `<table><thead><tr><th>Project</th><th>Person</th><th>Status</th></tr></thead><tbody>${o.projects.map(p => `<tr data-href="#/project/${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(p.contact_name)}</td><td>${badge(p.status)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No projects</div>'}` : ''}
+  ${can('invoices') ? `<h2>Invoices</h2>${invTable(o.invoices)}` : ''}
+  <p><button class="btn danger sm" id="delo">Delete organization</button></p>`);
+  wireNotes(() => organizationView(id)); wireDeals(() => organizationView(id));
+  $('#newDeal').onclick = guard(async () => { const d = await editDeal({ organization_id: o.id, lead_company: o.name }); if (d) location.hash = '#/deal/' + d; });
+  $('#edit').onclick = guard(async () => { if (await editOrg(o)) organizationView(id); });
+  $('#addPerson').onclick = guard(async () => { const cid = await editContact({ organization_id: o.id, company: o.name, ...Object.fromEntries(ADDR_KEYS.map(k => [k, o[k] || ''])), tax_id: o.tax_id, phone: o.phone, ...(o.country && o.country !== 'other' ? { country: o.country, ...countryFor(o.country) } : {}) }); if (cid) organizationView(id); });
+  $('#delo').onclick = guard(async () => { if (await confirmBox('Delete this organization? (Only possible when it has no people.)')) { await del('/organizations/' + id); location.hash = '#/contacts?tab=orgs'; } });
+}
+async function contactView(id) {
+  const c = await get('/contacts/' + id), L = c.locale;
+  crumbMore = c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : '';
+  view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1><button class="btn" id="edit">Edit</button><a class="btn" href="/api/contacts/${c.id}/statement.pdf" target="_blank">Statement PDF</a>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}<button class="btn" id="quickC">Quick invoice</button><button class="btn" id="newDeal">+ Lead</button><a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a></div>
+  <div class="two"><div class="card"><div class="kv"><div>Person</div><div>${esc(c.name)}${c.job_title ? ' · ' + esc(c.job_title) : ''}</div><div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div><div>Email</div><div>${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}</div><div>Phone</div><div>${c.phone ? `<a href="tel:${telHref(c.phone)}">${esc(c.phone)}</a>` : ''}</div>${pointRows(c.points)}${detailRows(c)}
+  <div>Billing</div><div>${esc(c.currency)} · dates ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}${c.rate ? ' · ' + money(c.rate, c.currency, L) + '/h' : ''} · terms ${termsFor(c)} days</div><div>Tax ID</div><div>${esc(c.tax_id)}</div><div>Address</div><div style="white-space:pre-line">${esc(c.address)}</div><div>Notes</div><div style="white-space:pre-line">${esc(c.notes)}</div></div></div>
+  ${notesCard({ contact_id: c.id }, c.activities, { showAbout: true, locale: L })}${filesCard('contact', c.id)}</div>
+  ${dealsBlock(c.deals, { contact_id: c.id })}
+  <div class="bar"><h2 class="grow">Projects</h2><button class="btn sm" id="addProj">+ Project</button></div>
+  ${c.projects.length ? `<table><thead><tr><th>Project</th><th>Status</th><th>Rate</th><th>Due</th></tr></thead><tbody>${c.projects.map(p => `<tr data-href="#/project/${p.id}"><td><b>${esc(p.name)}</b></td><td>${badge(p.status)}</td><td>${p.rate ? money(p.rate, c.currency, L) + '/h' : ''}</td><td>${esc(fdate(p.due_date, L))}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No projects</div>'}
+  <h2>Invoices</h2>${invTable(c.invoices)}
+  ${c.recurring.length ? `<h2>Recurring billing</h2><table><tbody>${c.recurring.map(r => `<tr><td>${esc(r.description)}</td><td>${money(r.amount, c.currency, L)} ${esc(r.interval)}</td><td>next ${esc(fdate(r.next_date, L))}</td><td>${r.active ? badge('active') : badge('inactive')}</td></tr>`).join('')}</tbody></table>` : ''}
+  <p><button class="btn danger sm" id="delc">Delete person</button></p>`);
+  $('#quickC').onclick = guard(() => quickInvoice(c.id));
+  $('#edit').onclick = guard(async () => { if (await editContact(c)) contactView(id); });
+  $('#addProj').onclick = guard(async () => { await newProject(c); contactView(id); });
+  $('#portal') && ($('#portal').onclick = guard(async () => {
+    let p = await get(`/contacts/${id}/portal`);
+    if (!p.enabled) { if (!await modal('Turn on the client portal?', [{ type: 'note', html: 'Gives this client one private link where they can see their open and paid invoices, quotes and statement, and pay online. Anyone with the link can view it.' }], {}, { submit: 'Turn on' })) return; p = await post(`/contacts/${id}/portal`); }
+    const v = await modal('Client portal', [{ type: 'note', html: `<input readonly value="${esc(p.url)}" style="width:100%">` }, { name: 'act', label: 'What next?', type: 'select', options: [['copy', 'Copy the link'], ['reset', 'Create a new link (the old one stops working)'], ['off', 'Turn the portal off']] }], { act: 'copy' }, { submit: 'Go' });
+    if (!v) return;
+    if (v.act === 'copy') { await navigator.clipboard.writeText(p.url).catch(() => { }); toast('Portal link copied'); }
+    else if (v.act === 'reset') { p = await post(`/contacts/${id}/portal/reset`); await navigator.clipboard.writeText(p.url).catch(() => { }); toast('New link created and copied'); }
+    else { await del(`/contacts/${id}/portal`); toast('Portal turned off'); }
+  }));
+  wireNotes(() => contactView(id)); wireDeals(() => contactView(id));
+  $('#newDeal').onclick = guard(async () => { const d = await editDeal({ contact_id: c.id }); if (d) location.hash = '#/deal/' + d; });
+  $('#delc').onclick = guard(async () => { if (await confirmBox('Delete this person and all their projects, time and notes?')) { await del('/contacts/' + id); location.hash = '#/contacts'; } });
+}
+
+/* ---------- projects & time ---------- */
+async function newProject(contact) {
+  let contacts = contact ? [contact] : await get('/contacts');
+  if (!contacts.length) { toast('Add the client first, then the project'); if (!await editContact()) return; contacts = await get('/contacts'); }
+  const v = await modal('New project', [
+    { name: 'contact_id', label: 'Client', type: 'select', options: contacts.map(c => [c.id, clientLabel(c)]) },
+    { name: 'name', label: 'Project name' }, { name: 'status', label: 'Status', type: 'select', options: ['proposed', 'active', 'on_hold', 'done'] },
+    { name: 'rate', label: 'Hourly rate (defaults to the client rate)', type: 'money' }, { name: 'budget', label: 'Budget (optional)', type: 'money' },
+    { name: 'start_date', label: 'Start', type: 'date' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'notes', label: 'Notes', type: 'textarea' }],
+    { status: 'active', start_date: today(), rate: contacts[0]?.rate || 0 },
+    { onchange: (n, f) => { if (n === 'contact_id') f.elements.rate.value = major(contacts.find(c => c.id == f.elements.contact_id.value)?.rate); } });
+  if (v && v.name) return (await post('/projects', v)).id;
+}
+async function projectsView() {
+  const all = await get('/projects'), pq = qs().get('q') || '', pst = qs().get('status') || '', pub = qs().get('unbilled') === '1';
+  const rows = all.filter(p => (!pst || p.status === pst) && (!pub || p.unbilled_hours > 0) && [p.name, name(p), p.notes].join(' ').toLowerCase().includes(pq.toLowerCase()));
+  view(`<div class="bar"><h1 class="grow">Projects</h1><input id="pq" placeholder="Search…" aria-label="Search projects" value="${esc(pq)}"><select id="pst" aria-label="Status"><option value="">All statuses</option>${COLS.map(([k, l]) => `<option value="${k}" ${k === pst ? 'selected' : ''}>${l}</option>`).join('')}</select><label class="chk"><input type="checkbox" id="pub" ${pub ? 'checked' : ''}> Has unbilled time</label><a class="btn" href="/api/export/projects.csv">Export CSV</a><button class="btn primary" id="new">+ New project</button></div>
+  ${rows.length ? `<table><thead><tr><th>Project</th><th>Client</th><th>Status</th><th class="r">Hours</th><th class="r">Unbilled</th><th>Due</th></tr></thead><tbody>${rows.map(p => `<tr data-href="#/project/${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(name(p))}</td><td>${badge(p.status)}</td><td class="r">${+p.hours.toFixed(2)}</td><td class="r">${+p.unbilled_hours.toFixed(2)}</td><td>${esc(p.due_date)}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${all.length ? 'No projects match' : 'No projects yet'}</div>`}`);
+  { const act = rows.filter(p => p.status === 'active').length, ub = rows.reduce((n, p) => n + (+p.unbilled_hours || 0), 0); subline([plural(rows.length, 'project'), act && act + ' active', ub > 0 && (Math.round(ub * 10) / 10) + ' unbilled hours']); }
+  { const go = () => location.hash = `#/projects?q=${encodeURIComponent($('#pq').value)}&status=${$('#pst').value}&unbilled=${$('#pub').checked ? 1 : 0}`; $('#pq').onchange = go; $('#pst').onchange = go; $('#pub').onchange = go; }
+  $('#new').onclick = guard(async () => { const id = await newProject(); if (id) location.hash = '#/project/' + id; });
+  if (rows.length) projectsBoard(rows);
+}
+const COLS = [['proposed', 'Proposed'], ['active', 'Active'], ['on_hold', 'On hold'], ['done', 'Done']];
+function projectsBoard(rows) {          // list/board toggle; cards move between columns by drag or with ← → keys
+  const mode = vwMode('projView'), tbl = $('#main table'), edit = can('projects', 'edit');
+  const bar = $('#main .bar'); bar.querySelector('h1').insertAdjacentHTML('afterend', '<div class="seg" role="group" aria-label="View"><button data-v="list">List</button><button data-v="board">Board</button><button data-v="cards">Cards</button></div>'.replace('data-v="' + mode + '"', 'data-v="' + mode + '" class="on" aria-pressed="true"'));
+  bar.querySelectorAll('.seg button').forEach(b => b.onclick = guard(async () => { setPref('projView', b.dataset.v); await projectsView(); }));
+  if (mode !== 'board') return;
+  const colOf = p => COLS.some(c => c[0] === p.status) ? p.status : 'active';
+  tbl.outerHTML = `<div class="board">${COLS.map(([k, label]) => `<section class="col" data-col="${k}" aria-label="${label}"><h3>${label} <span class="muted">${rows.filter(p => colOf(p) === k).length}</span></h3>${rows.filter(p => colOf(p) === k).map(p => `<a class="pcard" ${edit ? 'draggable="true"' : ''} data-id="${p.id}" href="#/project/${p.id}"><b>${esc(p.name)}</b><span class="muted">${esc(name(p))}</span>${+p.unbilled_hours ? `<span class="muted">${+(+p.unbilled_hours).toFixed(2)} h unbilled</span>` : ''}</a>`).join('') || '<p class="muted empty-col">Nothing here</p>'}</section>`).join('')}</div>${edit ? '<p class="muted">Drag a card to another column, or focus it and press ← or →.</p>' : ''}`;
+  if (!edit) return;
+  const move = async (id, to) => { const p = rows.find(x => x.id == id); if (!p || colOf(p) === to) return; await put('/projects/' + id, { status: to }); toast(`Moved to ${COLS.find(c => c[0] === to)[1]}`); projectsView(); };
+  let dragId = null; const board = $('.board');
+  board.ondragstart = e => { const a = e.target.closest('.pcard'); if (a) { dragId = a.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); a.classList.add('drag'); } };
+  board.ondragend = e => { e.target.classList?.remove('drag'); board.querySelectorAll('.over').forEach(x => x.classList.remove('over')); };
+  board.ondragover = e => { const c = e.target.closest('.col'); if (c && dragId) { e.preventDefault(); board.querySelectorAll('.over').forEach(x => x !== c && x.classList.remove('over')); c.classList.add('over'); } };
+  board.ondrop = guard(async e => { const c = e.target.closest('.col'); if (c && dragId) { e.preventDefault(); const id = dragId; dragId = null; await move(id, c.dataset.col); } });
+  board.onkeydown = guard(async e => { const a = e.target.closest('.pcard'); if (!a || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return; e.preventDefault(); const i = COLS.findIndex(c => c[0] === a.closest('.col').dataset.col), j = i + (e.key === 'ArrowRight' ? 1 : -1); if (COLS[j]) await move(a.dataset.id, COLS[j][0]); });
+}
+async function logTime(project) {
+  const v = await modal('Log time', [{ name: 'date', label: 'Date', type: 'date' }, { name: 'hours', label: 'Hours', type: 'number', step: '0.05' }, { name: 'description', label: 'What did you do?' }, { name: 'rate', label: 'Rate override (blank = project rate)', type: 'money' }], { date: today(), rate: '' });
+  if (v && v.hours > 0) { await post('/time_entries', { ...v, project_id: project.id, rate: v.rate || project.rate }); return true; }
+}
+async function projectView(id) {
+  const p = await get('/projects/' + id), L = p.locale, un = p.time.filter(t => !t.billed_invoice_id), notes = can('contacts') ? await get('/activities?project_id=' + id) : null;
+  crumbMore = `<a href="#/contact/${p.contact_id}">${esc(name(p))}</a>`;
+  view(`<div class="bar"><h1 class="grow">${esc(p.name)} ${badge(p.status)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="log">+ Log time</button><button class="btn primary" id="bill" ${un.length ? '' : 'disabled'}>Bill ${+un.reduce((a, t) => a + t.hours, 0).toFixed(2)}h unbilled</button></div>
+  <p><a href="#/contact/${p.contact_id}">${esc(name(p))}</a> · ${p.rate ? money(p.rate, p.currency, L) + '/hour' : 'no hourly rate'}${p.budget ? ' · budget ' + money(p.budget, p.currency, L) : ''}${p.due_date ? ' · due ' + esc(fdate(p.due_date, L)) : ''}</p>
+  ${p.notes ? `<div class="card" style="white-space:pre-line">${esc(p.notes)}</div>` : ''}
+  ${notes ? notesCard({ project_id: id }, notes, { locale: L }) : ''}${filesCard('project', +id)}
+  <h2>Time</h2>${p.time.length ? `<table><thead><tr><th>Date</th><th>Description</th><th class="r">Hours</th><th class="r">Rate</th><th>Billed</th><th></th></tr></thead><tbody>${p.time.map(t => `<tr><td>${esc(fdate(t.date, L))}</td><td>${esc(t.description)}</td><td class="r">${t.hours}</td><td class="r">${money(t.rate, p.currency, L)}</td><td>${t.billed_invoice_id ? `<a href="#/invoice/${t.billed_invoice_id}">invoiced</a>` : '—'}</td><td class="r">${t.billed_invoice_id ? '' : `<span class="link" data-del="${t.id}">✕</span>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No time logged</div>'}
+  <h2>Invoices</h2>${invTable(p.invoices)}
+  <p><button class="btn danger sm" id="delp">Delete project</button></p>`);
+  $('#edit').onclick = guard(async () => {
+    const v = await modal('Edit project', [{ name: 'name', label: 'Name' }, { name: 'status', label: 'Status', type: 'select', options: ['proposed', 'active', 'on_hold', 'done'] }, { name: 'rate', label: 'Hourly rate', type: 'money' }, { name: 'budget', label: 'Budget', type: 'money' }, { name: 'start_date', label: 'Start', type: 'date' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'notes', label: 'Notes', type: 'textarea' }], p);
+    if (v) { await put('/projects/' + id, v); projectView(id); }
+  });
+  if (notes) wireNotes(() => projectView(id));
+  $('#log').onclick = guard(async () => { if (await logTime(p)) projectView(id); });
+  $('#bill').onclick = guard(async () => { const r = await post(`/projects/${id}/bill-time`); location.hash = '#/invoice/' + r.id; });
+  $('#main').onclick = guard(async e => { if (e.target.dataset.del) { await del('/time_entries/' + e.target.dataset.del); projectView(id); } });
+  $('#delp').onclick = guard(async () => { if (await confirmBox('Delete this project and its time entries?')) { await del('/projects/' + id); location.hash = '#/projects'; } });
+}
+async function timeView() {
+  const [all, projects] = await Promise.all([get('/time'), get('/projects')]);
+  const tq = qs().get('q') || '', tp = qs().get('project') || '', tb = qs().get('billed') || '', tf = qs().get('from') || '', tt = qs().get('to') || '';
+  const rows = all.filter(t => (!tp || t.project_id == tp) && (!tb || (tb === 'yes') === !!t.billed_invoice_id) && (!tf || t.date >= tf) && (!tt || t.date <= tt) && [t.description, t.project_name, name(t)].join(' ').toLowerCase().includes(tq.toLowerCase()));
+  const hrs = rows.reduce((n, t) => n + t.hours, 0);
+  view(`<div class="bar"><h1 class="grow">Time</h1><a class="btn" href="/api/export/time.csv">Export CSV</a><button class="btn primary" id="log">+ Log time</button></div>
+  <form class="filt" id="timeFilt"><input name="q" placeholder="Search description, client, project…" aria-label="Search time" value="${esc(tq)}"><select name="project" aria-label="Project"><option value="">All projects</option>${projects.map(p => `<option value="${p.id}" ${p.id == tp ? 'selected' : ''}>${esc(name(p))} — ${esc(p.name)}</option>`).join('')}</select><select name="billed" aria-label="Billed"><option value="">Billed and unbilled</option><option value="no" ${tb === 'no' ? 'selected' : ''}>Unbilled only</option><option value="yes" ${tb === 'yes' ? 'selected' : ''}>Billed only</option></select><input type="date" name="from" aria-label="From date" value="${esc(tf)}"><input type="date" name="to" aria-label="To date" value="${esc(tt)}"><button class="btn sm" type="button" id="timeClear">Clear</button></form>
+  ${rows.length ? `<p class="muted">${plural(rows.length, 'entry', 'entries')} · ${Math.round(hrs * 100) / 100} hours${rows.length !== all.length ? ' (filtered)' : ''}</p><table><thead><tr><th>Date</th><th>Client / project</th><th>Description</th><th class="r">Hours</th><th>Billed</th></tr></thead><tbody>${rows.map(t => `<tr><td>${esc(t.date)}</td><td>${esc(name(t))} / <a href="#/project/${t.project_id}">${esc(t.project_name)}</a></td><td>${esc(t.description)}</td><td class="r">${t.hours}</td><td>${t.billed_invoice_id ? 'yes' : '—'}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${all.length ? 'No time entries match' : 'No time logged yet'}</div>`}`);
+  { const mk = today().slice(0, 7), mh = rows.filter(t => t.date.startsWith(mk)).reduce((n, t) => n + t.hours, 0), ub = rows.filter(t => !t.billed_invoice_id).reduce((n, t) => n + t.hours, 0), r1 = n => Math.round(n * 10) / 10; subline([rows.length && r1(mh) + ' hours this month', ub > 0 && r1(ub) + ' not yet billed']); }
+  { const f = $('#timeFilt'), go = () => { const p = new URLSearchParams(new FormData(f)); for (const [k, v] of [...p]) if (!v) p.delete(k); location.hash = '#/time' + (p.toString() ? '?' + p : ''); }; f.onsubmit = e => { e.preventDefault(); go(); }; f.onchange = go; $('#timeClear').onclick = () => location.hash = '#/time'; }
+  $('#log').onclick = guard(async () => {
+    const act = projects.filter(p => p.status === 'active'); if (!act.length) return toast('Create an active project first', true);
+    const v = await modal('Choose project', [{ name: 'p', label: 'Project', type: 'select', options: act.map(p => [p.id, `${name(p)} — ${p.name}`]) }], {}, { submit: 'Next' });
+    if (v && await logTime(projects.find(p => p.id == v.p))) timeView();
+  });
+}
+
+/* ---------- invoices ---------- */
+/* ---------- quick invoice (guided) ---------- */
+async function quickInvoice(preContact) {
+  const [clients, projects] = await Promise.all([get('/contacts?company=0'), can('projects') ? get('/projects?company=0').catch(() => []) : []]);
+  const one = await modal('New invoice · 1 of 2 · Who is it for?', [
+    { name: 'contact_id', label: 'Client', type: 'select', options: [['', '— choose a client —'], ...clients.map(c => [c.id, clientLabel(c)])] },
+    { name: 'new_client', label: '…or a new client (type the name)' }], { contact_id: preContact || '' }, { submit: 'Next' });
+  if (!one) return;
+  let cid = +one.contact_id;
+  const nn = (one.new_client || '').trim();
+  if (!cid && nn) { const m = clients.find(c => clientLabel(c).toLowerCase() === nn.toLowerCase() || c.name.toLowerCase() === nn.toLowerCase()); cid = m ? m.id : (await post('/contacts', { name: nn, company_id: scopeId() || COS[0].id, country: S.default_country, currency: S.default_currency, locale: S.default_locale, rate: Math.round(+S.default_rate || 0), status: 'client' })).id; }
+  if (!cid) return toast('Choose a client or type a new one', true);
+  const c = clients.find(x => x.id === cid) || await get('/contacts/' + cid);
+  const billable = projects.filter(p => p.contact_id === cid && p.unbilled_hours > 0);
+  const opts = [...billable.map(p => ['time:' + p.id, `Unbilled time — ${p.name} (${+p.unbilled_hours.toFixed(2)} h)`]), ['line', 'One line item (fill in below)']];
+  const two = await modal(`New invoice · 2 of 2 · What are you billing ${clientLabel(c)} for?`, [
+    { name: 'what', label: 'Bill', type: 'select', options: opts },
+    { name: 'description', label: 'Description (for a single line item)' },
+    { name: 'amount', label: `Amount in ${c.currency || 'USD'} (for a single line item)`, type: 'money' }], { what: opts[0][0] }, { submit: 'Create draft invoice' });
+  if (!two) return;
+  let id;
+  if (two.what.startsWith('time:')) id = (await post(`/projects/${two.what.slice(5)}/bill-time`)).id;
+  else {
+    if (!two.description.trim() || !(two.amount > 0)) return toast('Add a description and an amount', true);
+    id = (await post('/invoices', { contact_id: cid, items: [{ description: two.description.trim(), qty: 1, unit_price: two.amount }] })).id;
+  }
+  toast('Draft invoice created. Review it, then send.');
+  location.hash = '#/invoice/' + id;
+}
+async function invoicesView() {
+  const Q = qs(), st = Q.get('status') || '', FK = ['q', 'from', 'to', 'min', 'max', 'company_id', 'currency'];
+  const fp = new URLSearchParams(); if (st) fp.set('status', st); for (const k of FK) if (Q.get(k)) fp.set(k, Q.get(k));
+  const rows = await get('/invoices' + (fp.toString() ? '?' + fp : ''));
+  const filtered = FK.some(k => Q.get(k)), tot = {};
+  for (const i of rows) if (i.status !== 'void') { const t = tot[i.currency] ??= { total: 0, paid: 0, balance: 0, loc: i.locale }; t.total += i.total; t.paid += i.paid; t.balance += i.balance; }
+  const sums = Object.entries(tot).map(([c, t]) => `<div class="stat"><span>${c}</span><b>${money(t.total, c, t.loc)}</b> <span class="muted">billed · ${money(t.paid, c, t.loc)} paid · ${money(t.balance, c, t.loc)} owing</span></div>`).join('');
+  view(`<div class="bar"><h1 class="grow">Invoices</h1><div class="seg" id="stSeg" role="group" aria-label="Show invoices">${[['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button data-st="${k}" class="${k === st ? 'on' : ''}" aria-pressed="${k === st}">${l}</button>`).join('')}</div><a class="btn" href="#/credits">Credit notes</a><a class="btn" href="/api/export/invoices.csv${fp.toString() ? '?' + fp : ''}" title="${filtered || st ? 'Exports only what is shown' : 'Exports every invoice'}">Export CSV</a><button class="btn" id="quickInv">Quick invoice</button><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>
+  <form class="invfilt" id="invFilt" role="search" aria-label="Search and filter invoices"><input type="search" name="q" placeholder="Search number, client, notes or line items…" value="${esc(Q.get('q') || '')}" aria-label="Search invoices">
+    ${COS.length > 1 ? `<select name="company_id" aria-label="Issued by"><option value="">All companies</option>${COS.map(c => `<option value="${c.id}" ${Q.get('company_id') == c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
+    <select name="currency" aria-label="Currency"><option value="">Any currency</option>${CURRENCIES.map(c => `<option ${Q.get('currency') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+    <label>Issued <input type="date" name="from" value="${esc(Q.get('from') || '')}" aria-label="Issued from"></label><label>to <input type="date" name="to" value="${esc(Q.get('to') || '')}" aria-label="Issued to"></label>
+    <label>Total <input type="number" name="min" min="0" step="0.01" placeholder="min" value="${esc(Q.get('min') || '')}" aria-label="Minimum total"></label><label>– <input type="number" name="max" min="0" step="0.01" placeholder="max" value="${esc(Q.get('max') || '')}" aria-label="Maximum total"></label>
+    <button class="btn sm primary" type="submit">Search</button>${filtered ? '<button class="btn sm" type="button" id="invClr">Clear</button>' : ''}</form>
+  ${rows.length ? `<div class="invsum">${sums}</div>` : ''}<div class="bulk hidden" id="bulk"><b id="bulkN"></b><button class="btn sm" id="bulkMail">Email selected</button><button class="btn sm" id="bulkSent">Mark as sent</button><button class="btn sm" id="bulkClr">Clear</button></div>${invTable(rows, filtered || st ? 'No invoices match. Try clearing a filter.' : 'No invoices yet', can('invoices', 'edit'))}`);
+  { const od = rows.filter(i => i.display_status === 'overdue').length, dr = rows.filter(i => i.display_status === 'draft').length, op = rows.filter(i => ['sent', 'overdue'].includes(i.display_status) && i.balance > 0).length; subline([plural(rows.length, 'invoice'), od && od + ' overdue', op && op + ' awaiting payment', dr && plural(dr, 'draft')]); }
+  document.querySelectorAll('#stSeg button').forEach(b => b.onclick = () => { const p = new URLSearchParams(location.hash.split('?')[1] || ''); p.delete('status'); if (b.dataset.st) p.set('status', b.dataset.st); location.hash = '#/invoices' + ([...p].length ? '?' + p : ''); });
+  $('#invFilt').onsubmit = e => { e.preventDefault(); const p = new URLSearchParams(); if (st) p.set('status', st); new FormData(e.target).forEach((v, k) => { if (String(v).trim()) p.set(k, String(v).trim()); }); location.hash = '#/invoices' + ([...p].length ? '?' + p : ''); };
+  if ($('#invClr')) $('#invClr').onclick = () => { location.hash = '#/invoices' + (st ? '?status=' + st : ''); };
+  $('#quickInv').onclick = guard(() => quickInvoice());
+  const picks = () => [...document.querySelectorAll('.pick:checked')].map(x => +x.value);
+  const upd = () => { const n = picks().length; $('#bulk').classList.toggle('hidden', !n); $('#bulkN').textContent = n + ' selected'; };
+  $('#main').addEventListener('change', e => { if (e.target.id === 'pickAll') document.querySelectorAll('.pick').forEach(x => x.checked = e.target.checked); if (e.target.id === 'pickAll' || e.target.classList.contains('pick')) upd(); });
+  $('#bulkClr').onclick = () => { document.querySelectorAll('.pick,#pickAll').forEach(x => x.checked = false); upd(); };
+  const bulk = action => guard(async () => {
+    const ids = picks(); if (!ids.length) return;
+    if (!await modal(action === 'email' ? `Email ${ids.length} invoice${ids.length > 1 ? 's' : ''} to their clients?` : `Mark ${ids.length} as sent?`, [{ type: 'note', html: action === 'email' ? 'Each client gets their invoice (PDF attached) using your normal email template. Paid, void and clients without an email address are skipped.' : 'Only drafts are changed. Nothing is emailed.' }], {}, { submit: action === 'email' ? 'Send' : 'Mark as sent' })) return;
+    const r = await post('/invoices/bulk', { action, ids });
+    toast(`${r.sent} ${action === 'email' ? 'emailed' : 'marked as sent'}${r.skipped.length ? `, ${r.skipped.length} skipped` : ''}`, !r.sent && !!r.skipped.length);
+    if (r.skipped.length) await modal('Skipped', [{ type: 'note', html: r.skipped.map(k => `<div><b>${esc(k.number)}</b> — ${esc(k.reason)}</div>`).join('') }], {}, { submit: 'OK' });
+    invoicesView();
+  });
+  $('#bulkMail').onclick = bulk('email'); $('#bulkSent').onclick = bulk('mark_sent');
+}
+document.addEventListener('input', e => { const t = e.target; if (t.matches && t.matches('textarea.n')) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 200) + 'px'; } });
+// optional notes under a line item: what was done, dates, references
+const lineNote = it => `<textarea class="n" rows="${Math.min(6, Math.max(1, String(it.details || '').split('\n').length))}" maxlength="2000" placeholder="Notes for this line (optional): what was done" aria-label="Notes for this line">${esc(it.details || '')}</textarea>`;
+const cOf0 = (list, id) => list.find(c => c.id == id);
+const termsFor = (c, co) => c.terms_days ?? (co || coOf(c.company_id)).default_terms_days ?? 30;
+async function invoiceEditor(id) {
+  const isNew = id === 'new';
+  const [contacts, projects] = await Promise.all([get('/contacts?company=0'), get('/projects?company=0')]);   // all companies, so any invoice can be opened
+  await loadItems(+qs().get('contact') || (isNew ? 0 : (await get('/invoices/' + id)).contact_id));
+  let inv = isNew ? { contact_id: +qs().get('contact') || contacts[0]?.id, project_id: null, issue_date: today(), items: [{ description: '', qty: 1, unit_price: cOf0(contacts, +qs().get('contact') || contacts[0]?.id)?.rate || 0 }], notes: '', status: 'draft', payments: [], balance: 0 } : await get('/invoices/' + id);
+  if (!contacts.length) { view('<div class="empty">Add a contact first.</div>'); return; }
+  const cOf = cid => contacts.find(c => c.id == cid);
+  const taxDefaults = (c, co) => c.country === 'GB' ? { label: co.gb_tax_label, rate: +co.gb_tax_rate } : c.country === 'US' ? { label: co.us_tax_label, rate: +co.us_tax_rate } : { label: 'Tax', rate: 0 };
+  if (isNew) {
+    const c = cOf(inv.contact_id); inv.company_id = c.company_id || COS[0].id; const co = coOf(inv.company_id), t = taxDefaults(c, co);
+    Object.assign(inv, { currency: c.currency, tax_label: t.label, tax_rate: t.rate, due_date: addDays(inv.issue_date, termsFor(c, co)), fx_rate: JSON.parse(S.fx)[c.currency] || 1, locale: c.locale });
+  }
+  const render = () => {
+    const c = cOf(inv.contact_id), L = c.locale, locked = inv.status === 'void';
+    const st = inv.display_status, draft = isNew || inv.status === 'draft', voided = inv.status === 'void', paidUp = st === 'paid', late = st === 'overdue', open = !isNew && !draft && !voided && inv.balance > 0;
+    const daysLate = late ? Math.max(1, Math.round((Date.parse(today()) - Date.parse(inv.due_date)) / 864e5)) : 0;
+    const at = voided ? -1 : draft ? 0 : paidUp ? 2 : 1;
+    const hint = isNew ? 'Fill in the lines, then save. You can send it from the next screen.' : voided ? 'This invoice is void and no longer counts as owed.' : draft ? 'Check the lines, then send it to your client.' : paidUp ? 'Paid in full. Nothing more to do.' : late ? `Overdue by ${daysLate} day${daysLate === 1 ? '' : 's'}. Send a reminder or record a payment.` : inv.paid > 0 ? 'Part paid. Record the rest when it arrives.' : 'Sent. Record the payment when it arrives.';
+    const payBtn = primary => `<button class="btn ${primary ? 'primary' : ''}" id="pay">Record payment</button>`;
+    const emailed = (inv.events || []).some(e => e.type === 'emailed');
+    const main = isNew ? '' : draft ? '<button class="btn primary" id="sendNow">Send invoice</button>' : voided ? '' : late && open ? '<button class="btn primary" id="remind">Send reminder</button>' + payBtn(false) : open ? payBtn(true) + `<button class="btn" id="mailInv">${emailed ? 'Email again' : 'Email invoice'}</button>` : `<button class="btn" id="mailInv">Email invoice</button>`;
+    const share = isNew ? '' : `<details class="menu"><summary class="btn">Share</summary><div class="pop"><a href="/pay/${inv.token}" target="_blank">View as your client sees it</a><button type="button" id="copy">Copy pay link</button><a href="/api/invoices/${inv.id}/pdf" target="_blank">Download PDF</a></div></details>`;
+    const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop"><button type="button" id="dup">Duplicate as new draft</button>${['sent', 'paid'].includes(inv.status) ? '<button type="button" id="credit">Issue credit note</button>' : ''}${inv.status !== 'draft' && !voided ? '<button type="button" id="unsend">Move back to draft</button>' : ''}${draft ? '<button type="button" class="dangerItem" id="delinv">Delete draft</button>' : ''}${!draft && !voided ? '<button type="button" class="dangerItem" id="void">Void invoice</button>' : ''}</div></details>`;
+    view(`<div class="bar"><h1 class="grow">${isNew ? 'New invoice' : esc(inv.number)} ${isNew ? '' : badge(inv.display_status)}</h1>${main}${share}${more}</div>
+    <div class="flowrow">${voided ? '' : `<ol class="stepper" aria-label="Invoice progress">${[['Draft'], ['Sent'], ['Paid']].map(([l], i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">${l}</li>`).join('')}</ol>`}<span class="muted">${esc(hint)}</span></div>
+    ${isNew || voided ? '' : `<div class="sumstrip"><div><span>Total</span><b>${money(inv.total, inv.currency, L)}</b></div><div><span>Paid</span><b>${money(inv.paid, inv.currency, L)}</b></div>${inv.credited ? `<div><span>Credited</span><b>${money(inv.credited, inv.currency, L)}</b></div>` : ''}<div class="${open || inv.balance < 0 ? 'due' : ''}"><span>${inv.balance < 0 ? 'Refund due to client' : 'Balance due'}</span><b>${money(inv.balance, inv.currency, L)}</b></div><div class="${late ? 'late' : ''}"><span>${paidUp ? 'Was due' : 'Due'}</span><b>${esc(fdate(inv.due_date, L))}${late ? ' · ' + daysLate + ' days late' : ''}</b></div></div>`}
+    <div class="card"><div class="two">
+      <div>${COS.length > 1 ? `<div class="field"><label>From (your company)</label><select id="f_company" ${isNew ? '' : 'disabled'}>${COS.map(x => `<option value="${x.id}" ${x.id == inv.company_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}<div class="field"><label>Client</label><select id="f_contact" ${isNew ? '' : 'disabled'}>${contacts.map(x => `<option value="${x.id}" ${x.id == inv.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
+        <div class="field"><label>Project (optional)</label><select id="f_project"><option value="">—</option>${projects.filter(p => p.contact_id == inv.contact_id).map(p => `<option value="${p.id}" ${p.id == inv.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>Currency</label><select id="f_cur">${CURRENCIES.map(x => `<option ${x === inv.currency ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+        ${inv.currency !== S.base_currency ? `<div class="field"><label>Exchange rate: 1 ${inv.currency} = ? ${S.base_currency} (for reporting)</label><input id="f_fx" type="number" step="0.0001" value="${inv.fx_rate}"></div>` : ''}</div>
+      <div><div class="field"><label>Issue date (shown ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'} to client)</label><input id="f_issue" type="date" value="${inv.issue_date}"></div>
+        <div class="field"><label>Due date</label><input id="f_due" type="date" value="${inv.due_date}"></div>
+        <div class="field"><label>Tax label</label><input id="f_taxl" list="dl_taxl" autocomplete="off" value="${esc(inv.tax_label)}"><datalist id="dl_taxl">${listOf('tax_labels').map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+        <div class="field"><label>Tax rate %</label><input id="f_tax" type="number" step="0.01" value="${inv.tax_rate}"></div>
+        ${locked ? '' : `<div class="field"><label>Deposit requested (${esc(inv.currency)}, optional)</label><input id="f_dep" inputmode="decimal" value="${inv.deposit ? major(inv.deposit) : ''}" placeholder="None"></div>`}
+        ${coOf(inv.company_id).late_fee_on && !locked ? `<div class="field cb"><label><input type="checkbox" id="f_nolate" ${+inv.late_fee_off ? 'checked' : ''}> Don't add an automatic late fee to this invoice${+inv.late_fee_applied ? ' (already applied)' : ''}</label></div>` : ''}</div></div></div>
+    <table class="items"><thead><tr><th>Description</th><th style="width:80px">Qty</th><th style="width:120px">Unit price</th><th class="r" style="width:120px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="rows">
+      ${inv.items.map((it, i) => `<tr data-i="${i}" data-exp="${it.expense_id || ''}"><td><input class="d" value="${esc(it.description)}">${lineNote(it)}</td><td><input class="q" type="number" step="0.01" value="${it.qty}"></td><td><input class="p" value="${major(it.unit_price)}"></td><td class="r a"></td><td><span class="link" data-star title="Save this line to your saved items">★</span> <span class="link" data-rm="${i}">✕</span></td></tr>`).join('')}</tbody></table>
+    <p><button class="btn sm" id="addrow">+ Add line</button> ${!isNew && inv.status === 'draft' && can('expenses') ? '<button class="btn sm" id="addexp">+ Billable expenses</button>' : ''}</p>
+    <div class="two"><div class="field"><label>Notes (shown on invoice)</label><textarea id="f_notes">${esc(inv.notes)}</textarea></div><div class="totals" id="totals"></div></div>
+    <div class="field internal"><label>Private notes <span class="muted">(only you see these — never shown to the client)</span></label><textarea id="f_inotes" placeholder="e.g. client disputes line 3, waiting on PO">${esc(inv.internal_notes || '')}</textarea></div>
+    ${locked ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button>' : ''}<span class="muted">${draft ? '' : 'Changes to a sent invoice update what the client sees.'}</span></div>`}
+    ${!isNew ? `<h2>Payments</h2>${inv.payments.length ? `<table><tbody>${inv.payments.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc(p.method)}</td><td>${esc(p.method === 'stripe' ? 'card/bank via Stripe' : p.reference.startsWith('manual-') ? '' : p.reference)}</td><td class="r">${money(p.amount, inv.currency, L)}</td><td class="r"><span class="link" data-delpay="${p.id}">✕</span></td></tr>`).join('')}</tbody></table>` : '<div class="muted">No payments yet</div>'}
+      ${inv.balance > 0 && inv.status !== 'draft' ? '<p><button class="btn" id="pay2">Record payment</button></p>' : ''}
+      ${inv.status === 'sent' ? `<p><label><input type="checkbox" id="pauseRem" ${inv.reminders_paused ? 'checked' : ''}> Pause automatic reminders for this invoice</label></p>` : ''}
+      ${(inv.plan || []).length > 1 ? `<h2>Payment plan</h2><div class="card">${inv.plan.map(p => `<div class="frow"><a href="#/invoice/${p.id}"><b>${esc(p.number)}</b></a><span class="muted">Part ${p.plan_part} of ${p.plan_parts} · dated ${esc(fdate(p.issue_date, L))}${p.id === inv.id ? ' · this invoice' : ''}</span><span class="grow"></span>${badge(p.status)} <b>${money(p.total, inv.currency, L)}</b></div>`).join('')}</div>` : ''}
+      ${(inv.credit_notes || []).length ? `<h2>Credit notes</h2><div class="card">${inv.credit_notes.map(c => `<div class="frow"><a href="#/credit/${c.id}"><b>${esc(c.number)}</b></a><span class="muted">${esc(fdate(c.date, L))}${c.reason ? ' · ' + esc(c.reason) : ''}</span><span class="grow"></span><b>${money(c.total, inv.currency, L)}</b></div>`).join('')}${inv.balance < 0 ? `<p>The client has paid ${money(-inv.balance, inv.currency, L)} more than is now owed. <button class="btn sm" id="refund" data-cn="${inv.credit_notes.at(-1).id}">Record a refund</button></p>` : ''}</div>` : ''}
+      ${isNew ? '' : filesCard('invoice', +id, { mail: true })}<h2>Activity</h2>${isNew ? '' : `<p class="muted"><a href="#/emails?contact_id=${inv.contact_id}">See every email sent to this client</a></p>`}<ul class="timeline">${(inv.events || []).map(e => `<li>${esc({ created: 'Created', sent: 'Marked as sent', draft: 'Moved back to draft', emailed: 'Emailed', viewed: 'Viewed by client', payment: 'Payment', payment_removed: 'Payment removed', paid: 'Fully paid', reopened: 'Reopened (balance due again)', auto_reminder: 'Automatic reminder', late_fee: 'Late fee added', expenses: 'Expenses added', terms: 'Client agreed to the terms', warning: '⚠ Warning', void: 'Voided' }[e.type] || e.type)}${e.detail ? ' — ' + esc(e.detail) : ''}<br><small>${esc(new Date(e.at.replace(' ', 'T') + 'Z').toLocaleString())}${e.by ? ' · ' + esc(e.by) : ''}</small></li>`).join('') || '<li class="muted">No activity</li>'}</ul>
+      <p class="muted">Client pay link: <a href="${inv.pay_url}" target="_blank">${esc(inv.pay_url)}</a>${S.stripe_enabled ? '' : ' — card payment is off, so the page shows bank transfer details and any payment link set on the company.'}</p>` : ''}`);
+    wire(); recalc();
+  };
+  const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value), ...(tr.dataset.exp ? { expense_id: +tr.dataset.exp } : {}) }));
+  const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: +($('#f_company')?.value || inv.company_id) } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, due_date: $('#f_due').value,
+    tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, ...($('#f_dep') ? { deposit: toMinor($('#f_dep').value) } : {}), ...($('#f_nolate') ? { late_fee_off: $('#f_nolate').checked ? 1 : 0 } : {}), ...($('#f_fx') ? { fx_rate: +$('#f_fx').value || 1 } : {}), items: readItems() });
+  const sync = () => { Object.assign(inv, readForm()); };
+  function recalc() {
+    const items = readItems(); let sub = 0;
+    document.querySelectorAll('#rows tr').forEach((tr, i) => { const a = lineAmt(items[i].qty, items[i].unit_price); sub += a; tr.querySelector('.a').textContent = money(a, $('#f_cur').value, cOf(inv.contact_id).locale); });
+    const rate = +$('#f_tax').value || 0, tax = rnd(sub * rate / 100), cur = $('#f_cur').value, L = cOf(inv.contact_id).locale;
+    $('#totals').innerHTML = `<div><span>Subtotal</span><span>${money(sub, cur, L)}</span></div>${rate ? `<div><span>${esc($('#f_taxl').value)} (${rate}%)</span><span>${money(tax, cur, L)}</span></div>` : ''}<div class="big"><span>Total</span><span>${money(sub + tax, cur, L)}</span></div>`;
+  }
+  async function save(send, quiet) {
+    const body = readForm();
+    if (!body.items.some(i => i.description || i.unit_price)) { toast('Add at least one line', true); return false; }
+    let iid = id;
+    if (isNew) { iid = (await post('/invoices', body)).id; } else await put('/invoices/' + id, body);
+    if (quiet) return true;
+    toast('Saved');
+    if (isNew) location.hash = '#/invoice/' + iid + (send ? '?send=1' : ''); else invoiceEditor(id);
+    return true;
+  }
+  function wire() {
+    const m = $('#main');
+    m.oninput = recalc;
+    const applyDefaults = (c, co) => { const t = taxDefaults(c, co); Object.assign(inv, { company_id: co.id, currency: c.currency, tax_label: t.label, tax_rate: t.rate, due_date: addDays(inv.issue_date, termsFor(c, co)), fx_rate: JSON.parse(S.fx)[c.currency] || 1 }); };
+    if ($('#f_company')) $('#f_company').onchange = () => { sync(); applyDefaults(cOf(inv.contact_id), coOf(+$('#f_company').value)); render(); };
+    $('#f_contact').onchange = () => { sync(); const c = cOf(inv.contact_id); inv.project_id = null; applyDefaults(c, coOf(c.company_id)); render(); };
+    $('#f_cur').onchange = () => { sync(); inv.fx_rate = JSON.parse(S.fx)[inv.currency] || 1; render(); };
+    $('#f_issue').onchange = () => { if (isNew || inv.status === 'draft') $('#f_due').value = addDays($('#f_issue').value, termsFor(cOf(inv.contact_id), coOf(inv.company_id))); };
+    $('#addexp') && ($('#addexp').onclick = guard(async () => {
+      sync(); const list = await get(`/invoices/${id}/billable-expenses`);
+      if (!list.length) return toast(`No unbilled ${inv.currency} expenses are marked billable for this client yet`, true);
+      const v = await modal('Add billable expenses', list.map(e => ({ name: 'e' + e.id, label: `${fdate(e.date, cOf(inv.contact_id).locale)} · ${e.vendor || e.category} · ${money(e.amount, inv.currency, cOf(inv.contact_id).locale)}`, type: 'checkbox' })), Object.fromEntries(list.map(e => ['e' + e.id, 1])), { submit: 'Add to invoice' });
+      const ids = v ? list.filter(e => v['e' + e.id]).map(e => e.id) : [];
+      if (ids.length) { await save(false, true); await post(`/invoices/${id}/expenses`, { ids }); toast('Expenses added'); invoiceEditor(id); }
+    }));
+    $('#addrow').onclick = () => { sync(); inv.items.push({ description: '', details: '', qty: 1, unit_price: inv.items.at(-1)?.unit_price || 0 }); render(); };
+    m.onclick = guard(async e => {
+      const t = e.target;
+      if (t.dataset.rm !== undefined) { sync(); inv.items.splice(+t.dataset.rm, 1); if (!inv.items.length) inv.items.push({ description: '', qty: 1, unit_price: 0 }); render(); }
+      if (t.dataset.delpay) { await del('/payments/' + t.dataset.delpay); invoiceEditor(id); }
+      document.querySelectorAll('details.menu[open]').forEach(d => { if (!(d.contains(t) && t.closest('summary'))) d.open = false; });
+    });
+    $('#save') && ($('#save').onclick = guard(() => save(false)));
+    $('#saveSend') && ($('#saveSend').onclick = guard(() => save(true)));
+    $('#sendNow') && ($('#sendNow').onclick = guard(sendFlow));
+    $('#unsend') && ($('#unsend').onclick = guard(async () => { await post(`/invoices/${id}/status`, { status: 'draft' }); invoiceEditor(id); }));
+    $('#void') && ($('#void').onclick = guard(async () => { if (await confirmBox('Void this invoice? It will no longer count as owed.')) { await post(`/invoices/${id}/status`, { status: 'void' }); invoiceEditor(id); } }));
+    $('#delinv') && ($('#delinv').onclick = guard(async () => { if (await confirmBox('Delete this draft?')) { await del('/invoices/' + id); location.hash = '#/invoices'; } }));
+    const mailFlow = guard(async kind => {
+      if (!S.smtp_enabled) return toast('Email isn\'t set up yet — connect an account under Settings → Email', true);
+      const d = await get(`/invoices/${id}/email-draft?kind=${kind}`);
+      const v = await modal(kind === 'reminder' ? 'Send payment reminder' : 'Email invoice', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea' }], d, { submit: 'Send' });
+      if (v) { await post(`/invoices/${id}/email`, { ...v, kind }); toast('Email sent'); invoiceEditor(id); }
+    });
+    mailFlowRef = k => mailFlow(k);
+    $('#mailInv') && ($('#mailInv').onclick = () => mailFlow('invoice'));
+    $('#remind') && ($('#remind').onclick = () => mailFlow('reminder'));
+    $('#dup') && ($('#dup').onclick = guard(async () => { const r = await post(`/invoices/${id}/duplicate`); toast('Duplicated as a new draft'); location.hash = '#/invoice/' + r.id; }));
+    $('#pauseRem') && ($('#pauseRem').onchange = guard(async e => { await put('/invoices/' + id, { reminders_paused: e.target.checked ? 1 : 0 }); toast(e.target.checked ? 'Automatic reminders paused' : 'Automatic reminders resumed'); }));
+    $('#copy') && ($('#copy').onclick = () => navigator.clipboard.writeText(inv.pay_url).then(() => toast('Pay link copied')));
+    const recordPay = guard(async () => {
+      const v = await modal('Record payment', [{ name: 'amount', label: `Amount (${inv.currency})`, type: 'money' }, { name: 'date', label: 'Date received', type: 'date' }, { name: 'method', label: 'Method', type: 'select', managed: 'payment_methods' }, { name: 'reference', label: 'Reference' }], { amount: inv.balance, date: today(), method: 'bank' });
+      if (v && v.amount > 0) { await post(`/invoices/${id}/payments`, v); toast(v.amount >= inv.balance ? 'Paid in full' : 'Payment recorded'); invoiceEditor(id); }
+    });
+    $('#credit') && ($('#credit').onclick = guard(async () => { document.querySelector('details.menu[open]')?.removeAttribute('open');
+      const v = await modal('Issue a credit note', [{ type: 'note', html: `Against ${esc(inv.number)} (total ${money(inv.total, inv.currency, inv.locale)}). Credit notes reduce what the client owes. If they have already paid, you can record a refund afterwards.` },
+        { name: 'mode', label: 'Credit', type: 'select', options: [['full', 'Everything on the invoice'], ['amount', 'Just one amount']] },
+        { name: 'description', label: 'Description (for one amount)' }, { name: 'amount', label: `Amount before tax (${inv.currency}, for one amount)`, type: 'money' },
+        { name: 'reason', label: 'Reason (shown on the credit note)' }, { name: 'date', label: 'Date', type: 'date' }], { mode: 'full', date: today() }, { submit: 'Create credit note' });
+      if (!v) return;
+      const items = v.mode === 'full' ? inv.items.map(i => ({ description: i.description, details: i.details, qty: i.qty, unit_price: i.unit_price })) : [{ description: v.description || 'Credit', qty: 1, unit_price: v.amount || 0 }];
+      const r = await post(`/invoices/${id}/credit-notes`, { items, reason: v.reason, date: v.date }); toast('Credit note ' + r.number + ' created'); location.hash = '#/credit/' + r.id; }));
+    $('#refund') && ($('#refund').onclick = guard(async () => {
+      const v = await modal('Record a refund', [{ name: 'amount', label: `Amount refunded (${inv.currency})`, type: 'money' }, { name: 'date', label: 'Date refunded', type: 'date' }], { amount: -inv.balance, date: today() }, { submit: 'Record refund' });
+      if (v && v.amount > 0) { await post(`/credit-notes/${$('#refund').dataset.cn}/refund`, v); toast('Refund recorded'); invoiceEditor(id); } }));
+    $('#pay') && ($('#pay').onclick = recordPay); $('#pay2') && ($('#pay2').onclick = recordPay);
+  }
+  async function sendFlow() {            // draft -> saved -> emailed (or marked sent with the link copied when email is not set up)
+    if (!(await save(false, true))) return;
+    if (S.smtp_enabled) return mailFlowRef('invoice');
+    const v = await modal('Send this invoice', [{ type: 'note', html: "Email isn't connected yet, so the app can't send it for you. You can mark it as sent and share the client link yourself (it is copied for you), or connect email under Settings → Email." }], {}, { submit: 'Mark as sent and copy link' });
+    if (!v) return;
+    await post(`/invoices/${id}/status`, { status: 'sent' }); await navigator.clipboard.writeText(inv.pay_url).catch(() => { }); toast('Marked as sent. The client link is copied.'); invoiceEditor(id);
+  }
+  let mailFlowRef = () => { };
+  render();
+  if (!isNew && inv.status === 'draft' && qs().get('send') === '1') { history.replaceState(null, '', '#/invoice/' + id); guard(sendFlow)(); }
+}
+
+/* ---------- quotes ---------- */
+async function quotesView() {
+  const rows = await get('/quotes');
+  view(`<div class="bar"><h1 class="grow">Quotes</h1><a class="btn primary" href="#/quote/new">+ New quote</a></div>
+  ${rows.length ? `<table><thead><tr><th>Number</th><th>Client</th><th>Issued</th><th>Valid until</th><th>Status</th><th class="r">Total</th></tr></thead><tbody>${rows.map(q =>
+    `<tr data-href="#/quote/${q.id}"><td><b>${esc(q.number)}</b></td><td>${esc(name(q))}</td><td data-sort="${esc(q.issue_date)}">${esc(fdate(q.issue_date, q.locale))}</td><td data-sort="${esc(q.valid_until)}">${esc(fdate(q.valid_until, q.locale))}</td><td>${badge(q.display_status)}${q.invoice_number ? ` <small class="muted">→ ${esc(q.invoice_number)}</small>` : ''}</td><td class="r">${money(q.total, q.currency, q.locale)}</td></tr>`).join('')}</tbody></table>`
+    : '<div class="empty">No quotes yet. Create one and convert it to an invoice once the client accepts.</div>'}`);
+  { const op = rows.filter(q => ['sent', 'viewed'].includes(q.display_status)).length, ac = rows.filter(q => q.display_status === 'accepted').length; subline([plural(rows.length, 'quote'), op && op + ' waiting for an answer', ac && ac + ' accepted']); }
+}
+async function quoteEditor(id) {
+  const isNew = id === 'new';
+  const [contacts, projects] = await Promise.all([get('/contacts?company=0'), get('/projects?company=0')]);
+  if (!contacts.length) return view('<div class="empty">Add a contact first.</div>');
+  await loadItems(+qs().get('contact') || (isNew ? 0 : (await get('/quotes/' + id)).contact_id));
+  const cOf = cid => contacts.find(c => c.id == cid);
+  const taxDefaults = (c, co) => c.country === 'GB' ? { label: co.gb_tax_label, rate: +co.gb_tax_rate } : c.country === 'US' ? { label: co.us_tax_label, rate: +co.us_tax_rate } : { label: 'Tax', rate: 0 };
+  let q;
+  if (isNew) {
+    const c = cOf(+qs().get('contact')) || contacts[0], co = coOf(c.company_id), t = taxDefaults(c, co), issue = today();
+    q = { contact_id: c.id, company_id: co.id, project_id: null, issue_date: issue, valid_until: addDays(issue, 30), currency: c.currency, tax_label: t.label, tax_rate: t.rate, status: 'draft', display_status: 'draft', notes: '', items: [{ description: '', qty: 1, unit_price: c.rate || 0 }] };
+    const dl = qs().get('deal') && can('contacts') ? await get('/deals/' + qs().get('deal')).catch(() => null) : null;      // a quote started from a lead begins with that lead's title and value
+    if (dl) { q.items = [{ description: dl.title, qty: 1, unit_price: dl.value || 0 }]; if (CURRENCIES.includes(dl.currency)) q.currency = dl.currency; }
+  } else q = await get('/quotes/' + id);
+  const frozen = !isNew && (q.converted_invoice_id || ['accepted', 'declined'].includes(q.status));
+  const render = () => {
+    const c = cOf(q.contact_id), L = c.locale;
+    const stt = q.status, draft = isNew || stt === 'draft', conv = !!q.converted_invoice_id, declined = stt === 'declined', accepted = stt === 'accepted';
+    const at = conv ? 3 : accepted ? 2 : declined ? -1 : draft ? 0 : 1;
+    const hint = isNew ? 'Fill in the lines, then save. You can send it from the next screen.' : conv ? `Converted to invoice ${q.invoice_number || ''}.` : declined ? 'The client declined. Reopen it if they change their mind.' : accepted ? 'Accepted. Turn it into an invoice when you are ready to bill.' : draft ? 'Check the lines, then send it to your client.' : q.display_status === 'expired' ? 'This quote has expired. Update the date and send it again, or reopen it.' : 'Sent. Mark it accepted when the client agrees.';
+    const emailed = !draft && stt === 'sent';
+    const main = isNew ? '' : conv ? `<a class="btn primary" href="#/invoice/${q.converted_invoice_id}">Open invoice ${esc(q.invoice_number || '')}</a>` : draft ? '<button class="btn primary" id="sendQuote">Send quote</button>' : accepted ? '<button class="btn primary" id="convert">Convert to invoice</button>' : declined ? '<button class="btn primary" id="reopen">Reopen</button>' : '<button class="btn primary" id="markAcc">Mark accepted</button><button class="btn" id="mailQuote">Email again</button>';
+    const share = isNew ? '' : `<details class="menu"><summary class="btn">Share</summary><div class="pop"><a href="/quote/${q.token}" target="_blank">View as your client sees it</a><button type="button" id="copy">Copy quote link</button><a href="/api/quotes/${q.id}/pdf" target="_blank">Download PDF</a></div></details>`;
+    const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop">${!draft && !conv && !declined && !accepted ? '<button type="button" id="markDec">Mark declined</button>' : ''}${!conv && (accepted || stt === 'sent') ? '<button type="button" id="reopen2">Move back to sent</button>' : ''}${!conv && !accepted ? '<button type="button" id="convert2">Convert to invoice now</button>' : ''}${!conv ? '<button type="button" class="dangerItem" id="delq">Delete quote</button>' : ''}</div></details>`;
+    view(`<div class="bar"><h1 class="grow">${isNew ? 'New quote' : esc(q.number)} ${isNew ? '' : badge(q.display_status)}</h1>${main}${share}${more}</div>
+    <div class="flowrow">${declined ? '' : `<ol class="stepper" aria-label="Quote progress">${['Draft', 'Sent', 'Accepted', 'Invoiced'].map((l, i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">${l}</li>`).join('')}</ol>`}<span class="muted">${esc(hint)}</span></div>
+    ${!isNew && q.response_name ? `<div class="card">${q.status === 'accepted' ? 'Accepted' : 'Declined'} by <b>${esc(q.response_name)}</b>${q.response_note ? ` — “${esc(q.response_note)}”` : ''}</div>` : ''}
+    ${!isNew && q.viewed_at && q.status === 'sent' ? `<p class="muted">Viewed by the client on ${esc(new Date(q.viewed_at.replace(' ', 'T') + 'Z').toLocaleString())}.</p>` : ''}
+    <div class="card"><div class="two"><div>
+      <div class="field"><label>Client</label><select id="f_contact" ${isNew ? '' : 'disabled'}>${contacts.map(x => `<option value="${x.id}" ${x.id == q.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
+      <div class="field"><label>Project (optional)</label><select id="f_project"><option value="">—</option>${projects.filter(p => p.contact_id == q.contact_id).map(p => `<option value="${p.id}" ${p.id == q.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+      <div class="field"><label>Currency</label><select id="f_cur">${CURRENCIES.map(x => `<option ${x === q.currency ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
+      <div><div class="field"><label>Issue date</label><input id="f_issue" type="date" value="${q.issue_date}"></div><div class="field"><label>Valid until</label><input id="f_until" type="date" value="${q.valid_until}"></div>
+      <div class="field"><label>Tax label</label><input id="f_taxl" list="dl_taxl" autocomplete="off" value="${esc(q.tax_label)}"><datalist id="dl_taxl">${listOf('tax_labels').map(x => `<option value="${esc(x)}">`).join('')}</datalist></div><div class="field"><label>Tax rate %</label><input id="f_tax" type="number" step="0.01" value="${q.tax_rate}"></div></div></div></div>
+    <table class="items"><thead><tr><th>Description</th><th style="width:80px">Qty</th><th style="width:120px">Unit price</th><th class="r" style="width:120px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="rows">
+      ${q.items.map((it, i) => `<tr><td><input class="d" value="${esc(it.description)}">${lineNote(it)}</td><td><input class="q" type="number" step="0.01" value="${it.qty}"></td><td><input class="p" value="${major(it.unit_price)}"></td><td class="r a"></td><td><span class="link" data-star title="Save this line to your saved items">★</span> <span class="link" data-rm="${i}">✕</span></td></tr>`).join('')}</tbody></table>
+    ${frozen ? '' : '<p><button class="btn sm" id="addrow">+ Add line</button></p>'}
+    <div class="two"><div class="field"><label>Notes / scope (shown on the quote)</label><textarea id="f_notes">${esc(q.notes)}</textarea></div><div class="totals" id="totals"></div></div>
+    <div class="field internal"><label>Private notes <span class="muted">(only you see these — never shown to the client)</span></label><textarea id="f_inotes" placeholder="e.g. they also asked about backups">${esc(q.internal_notes || '')}</textarea></div>
+    ${isNew ? '' : filesCard('quote', +id, { mail: true })}
+    ${frozen ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button>' : ''}</div>`}`);
+    if (frozen) document.querySelectorAll('#rows input,#rows textarea,#f_project,#f_cur,#f_issue,#f_until,#f_taxl,#f_tax,#f_notes').forEach(el => el.disabled = true);
+    wire(); recalc();
+  };
+  const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value) }));
+  const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: q.company_id } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, valid_until: $('#f_until').value,
+    tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, items: readItems(), ...(isNew && qs().get('deal') ? { deal_id: +qs().get('deal') } : {}) });
+  const sync = () => Object.assign(q, readForm());
+  function recalc() {
+    const items = readItems(), L = cOf(q.contact_id).locale, cur = $('#f_cur').value; let sub = 0;
+    document.querySelectorAll('#rows tr').forEach((tr, i) => { const a = lineAmt(items[i].qty, items[i].unit_price); sub += a; tr.querySelector('.a').textContent = money(a, cur, L); });
+    const rate = +$('#f_tax').value || 0, tax = rnd(sub * rate / 100);
+    $('#totals').innerHTML = `<div><span>Subtotal</span><span>${money(sub, cur, L)}</span></div>${rate ? `<div><span>${esc($('#f_taxl').value)} (${rate}%)</span><span>${money(tax, cur, L)}</span></div>` : ''}<div class="big"><span>Total</span><span>${money(sub + tax, cur, L)}</span></div>`;
+  }
+  async function save(send, quiet) {
+    const body = readForm();
+    if (!body.items.some(i => i.description || i.unit_price)) { toast('Add at least one line', true); return false; }
+    if (isNew) { const r = await post('/quotes', body); toast('Quote created'); location.hash = '#/quote/' + r.id + (send === true ? '?send=1' : ''); return true; }
+    await put('/quotes/' + id, body); if (quiet) return true; toast('Saved'); quoteEditor(id); return true;
+  }
+  async function sendFlow() {            // draft -> saved -> emailed, or marked sent with the link copied when email is not set up
+    if (!(await save(false, true))) return;
+    if (S.smtp_enabled) return mailQuoteFlow();
+    const v = await modal('Send this quote', [{ type: 'note', html: "Email isn't connected yet, so the app can't send it for you. You can mark it as sent and share the client link yourself (it is copied for you), or connect email under Settings → Email." }], {}, { submit: 'Mark as sent and copy link' });
+    if (!v) return;
+    await post(`/quotes/${id}/status`, { status: 'sent' }); await navigator.clipboard.writeText(q.view_url).catch(() => { }); toast('Marked as sent. The client link is copied.'); quoteEditor(id);
+  }
+  let mailQuoteFlow = () => { };
+  function wire() {
+    const m = $('#main');
+    m.oninput = recalc;
+    $('#f_contact').onchange = () => { sync(); const c = cOf(q.contact_id), co = coOf(c.company_id), t = taxDefaults(c, co); Object.assign(q, { company_id: co.id, project_id: null, currency: c.currency, tax_label: t.label, tax_rate: t.rate }); render(); };
+    $('#addrow') && ($('#addrow').onclick = () => { sync(); q.items.push({ description: '', details: '', qty: 1, unit_price: q.items.at(-1)?.unit_price || 0 }); render(); });
+    m.onclick = e => { const t = e.target; if (t.dataset.rm !== undefined && !frozen) { sync(); q.items.splice(+t.dataset.rm, 1); if (!q.items.length) q.items.push({ description: '', qty: 1, unit_price: 0 }); render(); } document.querySelectorAll('details.menu[open]').forEach(d => { if (!(d.contains(t) && t.closest('summary'))) d.open = false; }); };
+    $('#save') && ($('#save').onclick = guard(() => save(false)));
+    $('#saveSend') && ($('#saveSend').onclick = guard(() => save(true)));
+    $('#sendQuote') && ($('#sendQuote').onclick = guard(sendFlow));
+    const setStatus = guard(async st => { await post(`/quotes/${id}/status`, { status: st }); quoteEditor(id); });
+    $('#markAcc') && ($('#markAcc').onclick = () => setStatus('accepted'));
+    $('#markDec') && ($('#markDec').onclick = () => setStatus('declined'));
+    $('#reopen') && ($('#reopen').onclick = () => setStatus('sent')); $('#reopen2') && ($('#reopen2').onclick = () => setStatus('sent'));
+    $('#delq') && ($('#delq').onclick = guard(async () => { if (await confirmBox('Delete this quote?')) { await del('/quotes/' + id); location.hash = '#/quotes'; } }));
+    $('#copy') && ($('#copy').onclick = () => navigator.clipboard.writeText(q.view_url).then(() => toast('Link copied')));
+    const convertFlow = guard(async () => {
+      if (!isNew && !frozen) await put('/quotes/' + id, readForm());
+      const fields = [{ name: 'plan', label: 'How should it be billed?', type: 'select', options: [['single', 'One invoice for the full amount'], ['deposit', 'A deposit now and the balance later'], ['installments', 'Equal instalments']] },
+        { name: 'pct', label: 'Deposit % (deposit plan)', type: 'text' }, { name: 'balance_days', label: 'Days until the balance invoice is dated (deposit plan)', type: 'text' },
+        { name: 'count', label: 'Number of instalments (2 to 12)', type: 'text' }, { name: 'every_days', label: 'Days between instalments', type: 'text' },
+        { type: 'note', html: 'Each part becomes its own draft invoice, dated on its schedule, so you can send them one at a time. The amounts add up to the quote, with any rounding on the last one.' },
+        ...(q.project_id ? [] : [{ name: 'create_project', label: 'Also create a project for this work', type: 'checkbox' }])];
+      const v = await modal('Convert to invoice', fields, { create_project: 1, plan: 'single', pct: 30, balance_days: 30, count: 3, every_days: 30 }, { submit: 'Create invoice' });
+      if (!v) return;
+      const plan = v.plan === 'deposit' ? { type: 'deposit', pct: v.pct, balance_days: v.balance_days } : v.plan === 'installments' ? { type: 'installments', count: v.count, every_days: v.every_days } : null;
+      const r = await post(`/quotes/${id}/convert`, { create_project: !!v.create_project, plan }); toast(r.ids.length > 1 ? `${r.ids.length} draft invoices created` : 'Invoice created (draft)'); location.hash = '#/invoice/' + r.id;
+    });
+    $('#convert') && ($('#convert').onclick = convertFlow); $('#convert2') && ($('#convert2').onclick = convertFlow);
+    const mailQ = guard(async () => {
+      if (!S.smtp_enabled) return toast('Email isn\'t set up yet — connect an account under Settings → Email', true);
+      const d = await get(`/quotes/${id}/email-draft`);
+      const v = await modal('Email quote', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea' }], d, { submit: 'Send' });
+      if (v) { await post(`/quotes/${id}/email`, v); toast('Email sent'); quoteEditor(id); }
+    });
+    mailQuoteFlow = mailQ; $('#mailQuote') && ($('#mailQuote').onclick = mailQ);
+  }
+  render();
+  if (!isNew && q.status === 'draft' && qs().get('send') === '1') { history.replaceState(null, '', '#/quote/' + id); guard(sendFlow)(); }
+}
+
+/* ---------- users & groups ---------- */
+const AREA_LABELS = { contacts: 'Contacts & notes', projects: 'Projects', time: 'Time tracking', quotes: 'Quotes', invoices: 'Invoices & payments', expenses: 'Expenses', recurring: 'Recurring invoices', reports: 'Reports', companies: 'Companies (edit)', settings: 'Settings (edit)', data: 'Backups & CSV export', users: 'Users (non-admins)' };
+async function usersView() {
+  const [users, g] = await Promise.all([get('/users', true), get('/groups', true)]);
+  const groups = g.groups, ago = d => d ? new Date(d.replace(' ', 'T') + 'Z').toLocaleString() : 'never';
+  view(`<h1>Settings</h1>${settingsTabs('users')}<section class="sset"><h2>Users &amp; groups</h2><p class="muted sd">Who can sign in, and what each group can see and change.</p>
+  <div class="card"><div class="bar"><h3 class="grow">Users</h3><button class="btn primary" id="addUser">+ Add user</button></div>
+  <table><thead><tr><th>Name</th><th>Sign-in</th><th>Group</th><th>Last sign-in</th><th></th></tr></thead><tbody>${users.map(u => `<tr data-u="${u.id}" class="${u.active ? '' : 'muted'}"><td><b>${esc(u.name)}</b>${u.id === ME.id ? ' <small class="muted">(you)</small>' : ''}${u.owner ? ' <small class="muted">owner</small>' : ''}${u.totp_enabled ? ' <span class="badge" title="Two-factor sign-in is on">2FA</span>' : ''}</td><td>${esc(u.email)}</td><td>${esc(u.group_name)}</td><td>${u.active ? esc(ago(u.last_login)) : '<span class="badge">disabled</span>'}</td><td class="r"><span class="link" data-edit-u="${u.id}">Edit</span>${u.totp_enabled && u.id !== ME.id ? ` · <span class="link" data-reset-u="${u.id}">Reset 2FA</span>` : ''}${u.id !== ME.id && !u.owner ? ` · <span class="link" data-del-u="${u.id}">Remove</span>` : ''}</td></tr>`).join('')}</tbody></table></div>
+  <div class="card"><div class="bar"><h3 class="grow">Groups & permissions</h3>${ME.is_admin ? '<button class="btn" id="addGroup">+ New group</button>' : ''}</div>
+  <p class="muted">A group decides what its members can see (<b>view</b>) and change (<b>edit</b>). Everyone can see company names and tax defaults; changing them needs the Companies permission.</p>
+  <table><thead><tr><th>Group</th><th>Members</th><th>Access</th><th></th></tr></thead><tbody>${groups.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${x.members}</td><td class="muted">${x.is_admin ? 'Everything, including users and groups' : esc(AREAS_ORDER.filter(a => x.perms[a] !== 'none').map(a => `${AREA_LABELS[a].split(' (')[0]}: ${x.perms[a]}`).join(' · ') || 'No access')}</td><td class="r">${ME.is_admin && !x.is_admin ? `<span class="link" data-edit-g="${x.id}">Edit</span>${x.members ? '' : ` · <span class="link" data-del-g="${x.id}">Delete</span>`}` : ''}</td></tr>`).join('')}</tbody></table></div>
+  ${ME.is_admin ? `<div class="card"><div class="bar"><h3 class="grow">Activity log</h3><input id="auditQ" placeholder="Search user, action or path" style="max-width:260px"></div><p class="muted">Every change and every refused attempt, with who, when and from where. Contents of records are never logged. Kept 400 days.</p><div id="auditBody"></div><p><button class="btn sm hidden" id="auditMore">Load more</button></p></div>` : ''}</section>`);
+  if (ME.is_admin) {
+    let rows = [], seq = 0;
+    const draw = () => { $('#auditBody').innerHTML = rows.length ? `<table><thead><tr><th>When</th><th>User</th><th>Action</th><th>Detail</th><th>Result</th><th>IP</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.status >= 400 || r.action === 'login_failed' ? 'bad' : ''}"><td>${esc(new Date(r.at.replace(' ', 'T') + (/Z|\+/.test(r.at) ? '' : 'Z')).toLocaleString())}</td><td>${esc(r.user_name || '—')}</td><td>${esc(r.action)}</td><td>${esc(r.detail || '')}</td><td>${r.status || ''}</td><td class="muted">${esc(r.ip || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nothing found.</p>'; };
+    const load = guard(async more => {
+      const me = ++seq, q = encodeURIComponent($('#auditQ').value.trim()), page = await get(`/audit?limit=100&q=${q}${more && rows.length ? '&before=' + rows[rows.length - 1].id : ''}`, true);
+      if (me !== seq) return; rows = more ? rows.concat(page) : page; draw(); $('#auditMore').classList.toggle('hidden', page.length < 100);
+    });
+    let t; $('#auditQ').oninput = () => { clearTimeout(t); t = setTimeout(() => load(false), 250); };
+    $('#auditMore').onclick = () => load(true);
+    load(false);
+  }
+  const groupOpts = groups.filter(x => ME.is_admin || !x.is_admin).map(x => [x.id, x.name]);
+  const userForm = (u = {}) => modal(u.id ? 'Edit user' : 'Add user', [
+    ...NAME_FIELDS(), { name: 'email', label: 'Sign-in (email or username)' }, { name: 'group_id', label: 'Group', type: 'select', options: groupOpts },
+    { name: 'password', label: u.id ? 'New password (leave blank to keep the current one)' : 'Password (10+ characters)', type: 'password' },
+    ...(u.id ? [{ name: 'active', label: 'Account is active (untick to block sign-in)', type: 'checkbox' }] : [])], u.id ? { ...u, password: '' } : { group_id: groups.find(x => x.name === 'Staff')?.id }, { submit: u.id ? 'Save' : 'Create user' });
+  $('#main').querySelector('.setnav').onclick = e => { const b = e.target.closest('[data-tab]'); if (b && b.dataset.tab !== 'users') { setTab = b.dataset.tab; location.hash = '#/settings/' + b.dataset.tab; } };
+  $('#addUser').onclick = guard(async () => { const v = await userForm(); if (v) { await post('/users', v); toast('User created'); usersView(); } });
+  const m = $('#main');
+  m.onclick = guard(async e => {
+    const eu = e.target.dataset.editU, eg = e.target.dataset.editG;
+    if (eu) {
+      const u = users.find(x => x.id == eu), v = await userForm(u); if (!v) return;
+      if (!v.password) delete v.password; v.active = v.active ? 1 : 0;
+      await put('/users/' + eu, v); toast('Saved'); if (+eu === ME.id) location.reload(); else usersView();
+    }
+    if (eg) groupForm(groups.find(x => x.id == eg));
+    if (e.target.dataset.resetU && await confirmBox('Turn off two-factor for this user? They will sign in with just their password until they set it up again.')) { await post(`/users/${e.target.dataset.resetU}/reset-2fa`); toast('Two-factor reset'); usersView(); }
+    const du = e.target.dataset.delU, dg = e.target.dataset.delG;
+    if (du && await confirmBox(`Remove ${users.find(x => x.id == du).name}? They will no longer be able to sign in. (To keep the account but block sign-in, untick "active" instead.)`)) { await del('/users/' + du); toast('User removed'); usersView(); }
+    if (dg && await confirmBox('Delete this group?')) { await del('/groups/' + dg); toast('Group deleted'); usersView(); }
+  });
+  async function groupForm(x) {
+    const fields = [{ name: 'name', label: 'Group name' }, ...AREAS_ORDER.map(a => ({ name: 'p_' + a, label: AREA_LABELS[a], type: 'select', options: [['none', 'No access'], ['view', 'View only'], ['edit', 'View & edit']] }))];
+    const vals = { name: x?.name || '', ...Object.fromEntries(AREAS_ORDER.map(a => ['p_' + a, x?.perms[a] || 'none'])) };
+    const v = await modal(x ? 'Edit group' : 'New group', fields, vals, { submit: 'Save' }); if (!v) return;
+    const body = { name: v.name, perms: Object.fromEntries(AREAS_ORDER.map(a => [a, v['p_' + a]])) };
+    if (x) await put('/groups/' + x.id, body); else await post('/groups', body);
+    toast('Group saved'); usersView();
+  }
+  $('#addGroup') && ($('#addGroup').onclick = guard(() => groupForm(null)));
+  if (!ME.is_admin) { m.querySelector('#addGroup')?.remove(); }
+}
+const AREAS_ORDER = ['contacts', 'projects', 'time', 'quotes', 'invoices', 'expenses', 'recurring', 'reports', 'companies', 'settings', 'data', 'users'];
+
+/* ---------- recurring ---------- */
+async function recurringView() {
+  const [rows, contacts] = await Promise.all([get('/recurring'), get('/contacts')]);
+  view(`<div class="bar"><h1 class="grow">Recurring invoices</h1><button class="btn" id="run">Run due now</button><button class="btn primary" id="new">+ New</button></div>
+  <p class="muted">Invoices are created automatically when the next date arrives (checked at startup and every 6 hours), as drafts unless auto-send is on.</p>
+  ${rows.length ? `<table><thead><tr><th>Client</th><th>Description</th><th class="r">Amount</th><th>Every</th><th>Next</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(name(r))}</td><td>${esc(r.description)}</td><td class="r">${money(r.amount, r.currency, r.locale)}</td><td>${esc(r.interval)}</td><td>${esc(fdate(r.next_date, r.locale))}</td><td>${r.active ? badge('active') : badge('inactive')}${r.auto_send ? ' auto-send' : ''}</td><td class="r"><span class="link" data-tg="${r.id}" data-a="${r.active}">${r.active ? 'pause' : 'resume'}</span> · <span class="link" data-del="${r.id}">delete</span></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No recurring invoices</div>'}`);
+  $('#run').onclick = guard(async () => { const r = await post('/recurring/run'); toast(`${r.created} invoice(s) created`); recurringView(); });
+  $('#new').onclick = guard(async () => {
+    const v = await modal('New recurring invoice', [{ name: 'contact_id', label: 'Client', type: 'select', options: contacts.map(c => [c.id, clientLabel(c)]) }, { name: 'description', label: 'Line description (e.g. Managed IT retainer)' }, { name: 'amount', label: 'Amount (client currency, before tax)', type: 'money' }, { name: 'interval', label: 'Repeat', type: 'select', options: ['monthly', 'quarterly', 'yearly'] }, { name: 'next_date', label: 'First / next invoice date', type: 'date' }, { name: 'terms_days', label: 'Payment terms (days)', type: 'number' }, { name: 'auto_send', label: 'Mark as sent automatically (otherwise created as draft)', type: 'checkbox' }], { next_date: today(), terms_days: 30, interval: 'monthly' });
+    if (v && v.description && v.amount) { await post('/recurring', { ...v, active: 1 }); recurringView(); }
+  });
+  $('#main').onclick = guard(async e => {
+    if (e.target.dataset.tg) { await put('/recurring/' + e.target.dataset.tg, { active: +e.target.dataset.a ? 0 : 1 }); recurringView(); }
+    if (e.target.dataset.del && await confirmBox('Delete this recurring invoice? Existing invoices are kept.')) { await del('/recurring/' + e.target.dataset.del); recurringView(); }
+  });
+}
+
+/* ---------- reports ---------- */
+async function reportsView() {
+  const year = qs().get('year') || new Date().getFullYear();
+  const [r, pl] = await Promise.all([get('/reports?year=' + year), can('contacts') ? get('/reports/pipeline').catch(() => null) : null]), max = Math.max(1, ...r.months.map(m => m.base));
+  const yrs = [0, 1, 2, 3].map(i => new Date().getFullYear() - i);
+  view(`<div class="bar"><h1 class="grow">Reports</h1><select id="yr">${yrs.map(y => `<option ${y == year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+  <h2>Payments received by month (${esc(r.base)} equivalent, at each invoice's exchange rate)</h2>
+  <div class="card"><div class="bars">${r.months.map(m => `<div title="${esc(curMap(m.by_currency))}"><i style="height:${m.base / max * 120}px"></i>${m.month.slice(5)}</div>`).join('')}</div>
+  <p><b>Total ${money(Math.round(r.months.reduce((a, m) => a + m.base, 0)), r.base)}</b> · hover a bar for the original-currency breakdown</p></div>
+  <h2>Profit & loss — cash basis (${esc(r.year)})</h2>${Object.keys(r.pnl).length ? `<table><thead><tr><th>Currency</th><th class="r">Payments received</th><th class="r">Expenses</th><th class="r">Net</th></tr></thead><tbody>${Object.entries(r.pnl).map(([c, v]) => `<tr><td>${c}</td><td class="r">${money(v.income, c)}</td><td class="r">${money(v.expenses, c)}</td><td class="r"><b>${money(v.income - v.expenses, c)}</b></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No income or expenses yet</div>'}
+  <div class="two"><div><h2>By client</h2>${r.clients.length ? `<table><tbody>${r.clients.map(c => `<tr><td>${esc(c.name)}</td><td class="r">${money(Math.round(c.amount), r.base)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No payments this year</div>'}</div>
+  <div><h2>Receivables ageing</h2>${Object.keys(r.aging).length ? `<table><thead><tr><th>Currency</th><th class="r">Current</th><th class="r">1–30</th><th class="r">31–60</th><th class="r">60+</th></tr></thead><tbody>${Object.entries(r.aging).map(([c, b]) => `<tr><td>${c}</td>${['current', '1-30', '31-60', '60+'].map(k => `<td class="r">${money(b[k], c)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div class="empty">Nothing outstanding</div>'}
+  <h2>Tax on invoices issued in ${esc(r.year)}</h2>${Object.keys(r.tax).length ? `<table><tbody>${Object.entries(r.tax).map(([k, v]) => { const [c, l] = k.split('|'); return `<tr><td>${esc(l)} (${c})</td><td class="r">${money(v, c)}</td></tr>`; }).join('')}</tbody></table>` : '<div class="empty">No tax charged</div>'}</div></div>
+  ${can('invoices|quotes') ? `<h2>Sales by product &amp; service (${esc(r.year)})</h2>${r.items && r.items.length ? `<table><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Invoices</th><th class="r">Billed (before tax)</th></tr></thead><tbody>${r.items.map(x => `<tr><td>${esc(x.name)}${x.saved ? '' : ' <span class="tag" title="Not on your Products &amp; services list yet">not saved</span>'}</td><td class="r">${+(+x.qty).toFixed(2)}</td><td class="r">${x.invoices}</td><td class="r">${money(x.amount, x.currency)}</td></tr>`).join('')}</tbody></table><p class="muted">Sent and paid invoices issued in ${esc(r.year)}, grouped by line description. Drafts and void invoices are left out. <a href="#/products">Manage products &amp; services</a></p>` : '<div class="empty">No invoiced items this year.</div>'}` : ''}`);
+  $('#main').insertAdjacentHTML('beforeend', pipelineReport(pl));
+  $('#yr').onchange = () => location.hash = '#/reports?year=' + $('#yr').value;
+}
+
+/* ---------- settings ---------- */
+async function loadAbout() {
+  const box = $('#aboutKv'); if (!box) return;
+  const a = await get('/about', true), mb = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB', up = s => s < 3600 ? Math.round(s / 60) + ' min' : s < 86400 ? (s / 3600).toFixed(1) + ' h' : (s / 86400).toFixed(1) + ' days';
+  const rows = [['Version', a.version], ['Build', '#' + a.build + (a.date ? ' (' + a.date + ')' : '')], ['Server', 'Node ' + a.node + ', running for ' + up(a.uptime_s)], ...(a.data_dir ? [['Data folder', a.data_dir], ['Database size', mb(a.db_bytes || 0)], ['Web address', a.base_url]] : [])];
+  box.innerHTML = rows.map(([k, v]) => `<div>${esc(k)}</div><div>${esc(v)}</div>`).join('');
+  $('#aboutCopy').onclick = async () => { try { await navigator.clipboard.writeText(rows.map(([k, v]) => k + ': ' + v).join('\n')); toast('Copied'); } catch { toast('Could not copy', true); } };
+}
+async function settingsView(tab) {
+  if (tab === 'users') { location.hash = '#/users'; return; }
+  if (typeof tab === 'string' && SET_TABS().some(t => t[0] === tab)) setTab = tab;
+  else if (qs().get('drive') || qs().get('drive_error')) setTab = 'data';
+  else if (qs().get('mail') || qs().get('mail_error')) setTab = 'email';
+  if (!SET_TABS().some(t => t[0] === setTab)) setTab = 'general';
+  S = await get('/settings'); const fx = JSON.parse(S.fx);
+  const F = (k, label, type = 'text') => `<div class="field"><label>${label}</label>${type === 'textarea' ? `<textarea data-k="${k}">${esc(S[k])}</textarea>` : `<input data-k="${k}" type="${type}" value="${esc(S[k])}">`}</div>`;
+  const mode = getPref('theme', 'system'), acc = getPref('accent', '#0a7f55');
+  view(`<h1>Settings</h1><p class="muted">Company details, logos, bank accounts, tax defaults, invoice numbering and invoice colour are on the <a href="#/companies">Companies</a> page.</p>${settingsTabs(setTab)}
+  <div class="setcol">
+  ${true ? `<section class="sset" id="s-general" role="tabpanel" aria-labelledby="t-general" ${setTab==='general'?'':'hidden'}><h2>General</h2><p class="muted sd">How the app looks for you, and your own account.</p>
+  <div class="card"><h3>Appearance</h3><div class="field"><label>Theme</label><div class="seg" id="modeSeg">${[['light', 'Light'], ['dark', 'Dark'], ['system', 'Match system']].map(([v, l]) => `<button data-mode="${v}" class="${v === mode ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="field"><label>Accent colour</label><div class="swatches" id="swatches">${ACCENTS.map(([c, n]) => `<button class="sw ${c === acc ? 'on' : ''}" data-accent="${c}" title="${n}" style="background:${c}"></button>`).join('')}<input type="color" id="customAccent" value="${acc}" title="Custom colour"></div></div>
+    <p class="muted">Saved in this browser only. This changes the app, not your invoices.</p></div>
+  <div class="card" id="aboutCard"><h3>About this CRM</h3><div class="kv" id="aboutKv"><div>Version</div><div>Loading…</div></div><p><button type="button" class="btn sm" id="aboutCopy">Copy details</button></p></div>
+  <div class="card"><h3>Simple mode</h3><div class="field cb"><label><input type="checkbox" id="simpleMode" ${S.simple_mode === '1' ? 'checked' : ''}> Show only the essentials</label></div><p class="muted">Hides Quotes, Expenses, Recurring and Reports from the menu so you see just the essentials. Nothing is deleted, and you can switch it off any time.</p></div>
+  ${ME.is_admin ? calendarCard() : ''}
+  <div class="card"><h3>Your account</h3><p class="muted">Password, two-factor sign-in and signed-in devices are now under your name at the top right. <a href="#/account">Open your account</a></p></div>
+  </section>` : ''}
+  ${true ? `<section class="sset" id="s-business" role="tabpanel" aria-labelledby="t-business" ${setTab==='business'?'':'hidden'}><h2>Business defaults</h2><p class="muted sd">Defaults for new clients, currencies, saved invoice items and the dropdown lists used across the CRM.</p>
+  <div class="card"><h3>System defaults (used for new clients)</h3><div class="two">
+    <div class="field"><label>Country</label><select data-k="default_country">${COUNTRIES.map(([v, l]) => `<option value="${v}" ${v === S.default_country ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="field"><label>Currency</label><select data-k="default_currency">${CURRENCIES.map(c => `<option ${c === S.default_currency ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+    <div class="field"><label>Date format</label><select data-k="default_locale"><option value="en-US" ${S.default_locale === 'en-US' ? 'selected' : ''}>MM/DD/YYYY (US)</option><option value="en-GB" ${S.default_locale === 'en-GB' ? 'selected' : ''}>DD/MM/YYYY (UK)</option></select></div>
+    <div class="field"><label>Hourly rate (major units, e.g. 150)</label><input data-k="default_rate" type="number" step="0.01" value="${((+S.default_rate || 0) / 100)}"></div></div>
+    <div class="field"><label>Business timezone (decides what "today" is for due dates and overdue)</label><input data-k="timezone" list="tzlist" value="${esc(S.timezone || '')}" placeholder="e.g. America/Los_Angeles"><datalist id="tzlist">${(Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : []).map(z => `<option>${z}</option>`).join('')}</datalist><div class="muted">This browser is in ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}.</div></div>
+    <p class="muted">Each client can override country, currency, date format, hourly rate and payment terms on its own record. Rate cascade: time entry → project → client → system default.</p></div>
+  <div class="card"><h3>Currencies</h3><div class="field"><label>Reporting (base) currency</label><select data-k="base_currency">${CURRENCIES.map(c => `<option ${c === S.base_currency ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+  <label class="muted">Exchange rates: 1 unit = ? base currency (stamped on each invoice when created; used for reports only)</label><div class="two">${CURRENCIES.map(c => `<div class="field"><label>${c}</label><input data-fx="${c}" type="number" step="0.0001" value="${fx[c] ?? 1}"></div>`).join('')}</div></div>
+  ${can('contacts|settings') ? listsCard() + cfCard() : ''}
+  <div class="card" id="mileCard"><h3>Mileage</h3><div class="two"><div class="field"><label>Rate per distance unit (e.g. 0.70)</label><input id="mileRate" type="number" step="0.001" min="0" value="${((+S.mileage_rate || 0) / 100).toFixed(3).replace(/0$/, '')}"></div><div class="field"><label>Unit</label><select id="mileUnit"><option value="mi" ${S.mileage_unit !== 'km' ? 'selected' : ''}>Miles</option><option value="km" ${S.mileage_unit === 'km' ? 'selected' : ''}>Kilometres</option></select></div></div><p class="muted">Used to prefill the rate when you add an expense with a distance. The amount is distance × rate, in the expense currency.</p></div>
+  <div class="card" id="qaCard"><h3>When a client accepts a quote</h3><div class="field cb"><label><input type="checkbox" id="qaOn" ${S.quote_accept_invoice === '1' ? 'checked' : ''}> Create a draft invoice automatically</label></div>
+  <div class="two"><div class="field"><label>Deposit % (0 = one invoice for the full amount)</label><input id="qaDep" type="number" min="0" max="99" value="${esc(S.quote_accept_deposit || '0')}"></div><div class="field"><label>Days until the balance invoice is dated</label><input id="qaDays" type="number" min="0" max="365" value="${esc(S.quote_accept_balance_days || '30')}"></div></div>
+  <p class="muted">Invoices are always created as drafts. Nothing is sent to the client until you send it.</p></div>
+
+  </section>` : ''}
+  ${true ? `<section class="sset" id="s-email" role="tabpanel" aria-labelledby="t-email" ${setTab==='email'?'':'hidden'}><h2>Email &amp; payments</h2><p class="muted sd">Connect email and payments, and choose how email to clients behaves.</p>
+  ${ME.is_admin ? '<div id="intBox"><div class="card muted">Loading connections…</div></div>' : `<div class="card"><h3>Email &amp; payments</h3><p>${S.smtp_enabled ? '✅ Email is connected.' : '⚠️ Email is not connected.'} ${S.stripe_enabled ? '✅ Card payments are on.' : '⚠️ Card payments are off.'}</p><p class="muted">An administrator manages these connections.</p></div>`}
+  ${can('contacts|settings') ? emailCard() : ''}
+  </section>` : ''}
+  ${ME.is_admin ? `<section class="sset" id="s-website" role="tabpanel" aria-labelledby="t-website" ${setTab==='website'?'':'hidden'}><h2>Website enquiry form</h2><p class="muted sd">A public form that turns website visitors into leads.</p>
+  ${enquiryCard()}
+  </section>` : ''}
+  ${true ? `<section class="sset" id="s-data" role="tabpanel" aria-labelledby="t-data" ${setTab==='data'?'':'hidden'}><h2>Data &amp; backups</h2><p class="muted sd">Back up, export, or move data in from an older version.</p>
+  ${csvCard()}${apiCard()}
+  <div class="card"><h3>Backups</h3><p class="muted">A snapshot is taken automatically once a day and the newest ${esc(S.backup_keep)} are kept. Stored on the server at <code id="bdir"></code> — also download copies regularly or point BACKUP_DIR at a synced/off-server folder.</p>
+    ${F('backup_keep', 'Snapshots to keep', 'number')}<button class="btn" id="bnow">Back up now</button><div id="blist" style="margin-top:10px"></div></div>
+  ${ME.is_admin ? driveCard() : ''}
+  <div class="card"><h3>Export data (CSV)</h3><p>${['organizations', 'contacts', 'deals', 'projects', 'time', 'invoices', 'invoice_lines', 'payments', 'expenses', 'activities'].map(t => `<a class="btn sm" href="/api/export/${t}.csv">${t.replace('_', ' ')}</a>`).join(' ')}</p><p class="muted">Invoice PDFs: open any invoice and click PDF.</p></div>
+  ${ME.is_admin ? `<div class="card" id="impCard"><h3>Move data from an older version</h3><p class="muted">Bring your clients, projects, time, invoices and settings from an older copy of this app into this one. Choose the old <code>crm.db</code> file (inside the old app's <code>data</code> folder). If the old app is still running, stop it first or use one of its backups so nothing recent is missed.</p>
+    <div class="field"><label>Old database file (crm.db)</label><input type="file" id="impFile"></div>
+    <div class="field"><label>Old <code>.secret</code> file <span class="muted">(optional — keeps saved email and Stripe settings; it is in the same folder, and may be hidden)</span></label><input type="file" id="impSecret"></div>
+    <button class="btn" id="impGo">Check the file</button>
+    <p class="muted">Nothing changes until you confirm. This copy is backed up first, and that backup can be restored from the Backups list above.</p></div>` : ''}
+  </section>` : ''}
+  </div>
+  <div class="savebar"><button class="btn primary" id="save">Save settings</button><span class="muted">Applies to the defaults, currency and backup fields on this page. Switches and lists save as you change them.</span></div>`);
+  wireSettingsExtras();
+  loadAbout();
+  const showTab = k => { if (k === 'users') { location.hash = '#/users'; return; } setTab = k; location.hash.startsWith('#/settings') && history.replaceState(null, '', '#/settings/' + k); $('#main').querySelectorAll('.setnav [data-tab]').forEach(b => { const on = b.dataset.tab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }); $('#main').querySelectorAll('.sset').forEach(x => x.hidden = x.id !== 's-' + k); };
+  wireTabNav(showTab);
+  const dot = (k, msg) => { const d = $('#main').querySelector(`[data-tab="${k}"] .tdot`); if (d) { d.hidden = false; d.title = msg; } };
+  if (!S.smtp_enabled) dot('email', 'Email is not connected yet');
+  if (ME.is_admin) get('/backups/drive', true).then(d => { if (d.targets.some(t => t.last_ok === false)) dot('data', 'A Google Drive backup failed'); }).catch(() => { });
+  $('#modeSeg').onclick = e => { if (e.target.dataset.mode) { setPref('theme', e.target.dataset.mode); applyTheme(); settingsView(); } };
+  $('#swatches').onclick = e => { if (e.target.dataset.accent) { setPref('accent', e.target.dataset.accent); applyTheme(); settingsView(); } };
+  $('#customAccent').oninput = e => { setPref('accent', e.target.value); applyTheme(); };
+  if ($('#mileCard')) $('#mileCard').onchange = guard(async () => { await put('/settings', { mileage_rate: Math.round((parseFloat($('#mileRate').value) || 0) * 100), mileage_unit: $('#mileUnit').value }); S = await get('/settings'); toast('Saved'); });
+  if ($('#qaCard')) $('#qaCard').onchange = guard(async () => { await put('/settings', { quote_accept_invoice: $('#qaOn').checked ? 1 : 0, quote_accept_deposit: +$('#qaDep').value || 0, quote_accept_balance_days: +$('#qaDays').value || 0 }); S = await get('/settings'); toast('Saved'); });
+  if ($('#simpleMode')) $('#simpleMode').onchange = guard(async e => { await put('/settings', { simple_mode: e.target.checked ? 1 : 0 }); S = await get('/settings'); applyNav(); toast(e.target.checked ? 'Simple mode on' : 'Simple mode off'); settingsView(); });
+  if ($('#intBox')) integrationsUi();
+  const loadBackups = guard(async () => {
+    const b = await get('/backups'); $('#bdir').textContent = b.dir;
+    $('#blist').innerHTML = b.backups.length ? `<table><tbody>${b.backups.slice(0, 8).map(x => `<tr><td>${esc(new Date(x.created).toLocaleString())}</td><td>${(x.size / 1024).toFixed(0)} KB</td><td class="r"><a href="/api/backups/${esc(x.name)}">download</a>${ME.is_admin ? ` · <span class="link" data-restore="${esc(x.name)}">restore</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '<span class="muted">No backups yet</span>';
+  });
+  if ($('#blist')) loadBackups();
+  const pc = $('.prodlink .muted'); if (pc) get('/catalog', true).then(r => { pc.textContent = `${r.length} saved · open the page to add or edit`; }).catch(() => { });
+  const IMP_LABEL = { users: 'Users', companies: 'Companies', contacts: 'Contacts', projects: 'Projects', time_entries: 'Time entries', quotes: 'Quotes', invoices: 'Invoices', payments: 'Payments', expenses: 'Expenses', recurring: 'Recurring', activities: 'Notes', deals: 'Leads', contact_points: 'Extra phones & emails' };
+  const importFlow = guard(async ({ file, secret, backup }) => {
+    const send = async (dry, pw) => {
+      const h = { 'Content-Type': 'application/octet-stream', 'x-crm-import': '1' }; if (secret) h['x-old-secret'] = secret; if (pw) h['x-confirm-password'] = pw;
+      const r = await fetch('/api/data/import?' + (dry ? 'dry=1&' : '') + (backup ? 'backup=' + encodeURIComponent(backup) : ''), { method: 'POST', headers: h, body: backup ? undefined : file });
+      const j = await r.json().catch(() => ({})); if (!r.ok) { toast(j.error || 'Import failed', true); throw new Error(j.error); } return j;
+    };
+    const p = await send(true);
+    const rows = Object.keys(IMP_LABEL).filter(k => p.old[k] !== null).map(k => `<tr><td>${IMP_LABEL[k]}</td><td class="r">${p.old[k]}</td><td class="r muted">${p.current[k] ?? 0}</td></tr>`).join('');
+    const v = await modal(backup ? 'Restore this backup?' : 'Replace the data here?', [
+      { type: 'note', html: `<table><thead><tr><th></th><th class="r">Will be loaded</th><th class="r">Here now</th></tr></thead><tbody>${rows}</tbody></table><p>This <b>replaces</b> everything shown above with the loaded data, and you will be signed out. People sign in again with the passwords from the loaded data. A backup of what is here now is made first.</p>` },
+      { name: 'pw', label: 'Your current password', type: 'password' }, { name: 'sure', label: 'Type REPLACE to confirm' }], {}, { submit: 'Replace the data' });
+    if (!v) return; if (v.sure.trim().toUpperCase() !== 'REPLACE') return toast('Type REPLACE to confirm', true); if (!v.pw) return toast('Enter your password', true);
+    const r = await send(false, v.pw);
+    await modal('Done', [{ type: 'note', html: `<p>The data has been loaded. Your previous data was saved as <b>${esc(r.safety_backup)}</b> in the Backups list.</p>${r.secrets_dropped.length ? `<p>These saved settings could not be carried over and need entering again: <b>${esc(r.secrets_dropped.join(', '))}</b>.</p>` : ''}<p>You will now sign in again.</p>` }], {}, { submit: 'Sign in again' });
+    location.reload();
+  });
+  if ($('#impGo')) $('#impGo').onclick = async () => {
+    const f = $('#impFile').files[0]; if (!f) return toast('Choose the old crm.db file first', true);
+    const sf = $('#impSecret').files[0]; let secret = ''; if (sf) { if (sf.size > 1000) return toast('That does not look like a .secret file', true); secret = (await sf.text()).trim(); }
+    importFlow({ file: f, secret });
+  };
+  if ($('#blist')) $('#blist').addEventListener('click', e => { const n = e.target.dataset.restore; if (n) importFlow({ backup: n }); });
+  if ($('#bnow')) $('#bnow').onclick = guard(async () => { await post('/backups'); toast('Backup created'); loadBackups(); });
+  $('#save').onclick = guard(async () => {
+    const body = {}; document.querySelectorAll('[data-k]').forEach(el => body[el.dataset.k] = el.value);
+    body.default_rate = Math.round((+body.default_rate || 0) * 100); body.fx = {}; document.querySelectorAll('[data-fx]').forEach(el => body.fx[el.dataset.fx] = +el.value || 1);
+    await put('/settings', body); S = await get('/settings'); toast('Settings saved');
+  });
+}
+
+async function accountView() {      // password, two-factor and signed-in devices; opened from the user menu in the header
+  view(`<div class="bar"><h1 class="grow">Your account</h1></div><div class="card" id="acct"><div id="acctBody" class="muted">Loading…</div></div>`);
+  const loadAcct = guard(async () => {
+    const a = await get('/account', true), ago = t => new Date(t).toLocaleString();
+    $('#acctBody').className = '';
+    $('#acctBody').innerHTML = `<p><b>${esc(a.name)}</b> <span class="muted">${esc(a.email)}</span></p>
+    <p><button class="btn" id="pwb">Change password</button></p>
+    <h4>Two-factor sign-in</h4>
+    ${a.totp_enabled ? `<p>✅ On. You need a code from your authenticator app each time you sign in. <span class="muted">${a.recovery_left} recovery code${a.recovery_left === 1 ? '' : 's'} left.</span></p><button class="btn" id="tfaOff">Turn off</button>`
+      : `<p class="muted">Add a second step at sign-in using an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy…).</p><button class="btn primary" id="tfaOn">Set up two-factor</button>`}
+    <h4>Signed-in devices</h4>
+    <table><tbody>${a.sessions.map(x => `<tr><td>${esc((x.ua || 'Unknown device').slice(0, 60))}${x.current ? ' <span class="badge">this device</span>' : ''}</td><td class="muted">${esc(x.ip || '')}</td><td class="muted">${esc(ago(x.created))}</td></tr>`).join('')}</tbody></table>
+    ${a.sessions.length > 1 ? '<p><button class="btn sm" id="revoke">Sign out other devices</button></p>' : ''}`;
+    $('#pwb').onclick = guard(async () => {
+      const v = await modal('Change password', [{ name: 'current', label: 'Current password', type: 'password' }, { name: 'next', label: 'New password (10+ characters)', type: 'password' }]);
+      if (v) { await post('/password', v); toast('Password changed'); loadAcct(); }
+    });
+    if ($('#revoke')) $('#revoke').onclick = guard(async () => { await post('/account/sessions/revoke-others'); toast('Other devices signed out'); loadAcct(); });
+    if ($('#tfaOn')) $('#tfaOn').onclick = guard(async () => {
+      const s = await post('/account/2fa/setup'), grp = s.secret.match(/.{1,4}/g).join(' ');
+      const v = await modal('Set up two-factor', [
+        { type: 'note', html: `<p>1. In your authenticator app choose <b>Add account → Enter a setup key</b> and type this key (or <a href="${esc(s.otpauth)}">open it in an app on this device</a>):</p><p><code style="font-size:15px;user-select:all">${esc(grp)}</code></p><p>2. Enter the 6-digit code the app shows:</p>` },
+        { name: 'code', label: 'Code' }], {}, { submit: 'Turn on' });
+      if (!v) return;
+      const r = await post('/account/2fa/enable', { code: v.code });
+      await modal('Save your recovery codes', [{ type: 'note', html: `<p>Each code works <b>once</b> if you lose your phone. They will not be shown again — store them somewhere safe.</p><pre style="font-size:15px;line-height:1.6;user-select:all">${r.recovery_codes.map(esc).join('\n')}</pre>` }], {}, { submit: 'I have saved them' });
+      loadAcct();
+    });
+    if ($('#tfaOff')) $('#tfaOff').onclick = guard(async () => {
+      const v = await modal('Turn off two-factor', [{ name: 'password', label: 'Password', type: 'password' }, { name: 'code', label: 'Authenticator code or recovery code' }], {}, { submit: 'Turn off' });
+      if (v) { await post('/account/2fa/disable', v); toast('Two-factor turned off'); loadAcct(); }
+    });
+  });
+  loadAcct();
+}
+
+const SMTP_PRESETS = { '': ['Choose a provider…', '', '', ''],
+  m365: ['Microsoft 365', 'smtp.office365.com', '587', 'The mailbox needs "Authenticated SMTP" turned on (Microsoft 365 admin centre → user → Mail → Manage email apps). If it uses MFA, create an app password.'],
+  google: ['Google Workspace / Gmail', 'smtp.gmail.com', '587', 'Turn on 2-Step Verification, then create an app password and use that as the password.'],
+  sendgrid: ['SendGrid', 'smtp.sendgrid.net', '587', 'Username is the word apikey; the password is your API key.'],
+  postmark: ['Postmark', 'smtp.postmarkapp.com', '587', 'Use your server token as both username and password.'],
+  resend: ['Resend', 'smtp.resend.com', '587', 'Username is the word resend; the password is your API key.'],
+  mailgun: ['Mailgun', 'smtp.mailgun.org', '587', 'Use the SMTP credentials from your Mailgun domain settings.'] };
+const MAIL_STEPS = {
+    google: ['In <b>Google Cloud Console</b>, create a project. Under <b>APIs & Services → OAuth consent screen</b> choose <b>Internal</b> (Workspace only). Otherwise the sign-in expires after 7 days.', 'Open <b>Credentials → Create credentials → OAuth client ID → Web application</b> and add the redirect address below.', 'Paste the client ID and secret, then press <b>Sign in with Google</b>.'],
+    microsoft: ['In the <b>Entra admin center → App registrations → New registration</b>, add the redirect address below as a <b>Web</b> redirect.', 'Open <b>API permissions → Add → Office 365 Exchange Online → Delegated → SMTP.Send</b>. Then <b>Certificates & secrets → New client secret</b>.', 'Paste the application (client) ID, secret <i>Value</i> and directory (tenant) ID, then press <b>Sign in with Microsoft</b>. The mailbox must have <b>Authenticated SMTP</b> turned on.'] };
+async function integrationsUi() {
+  const box = $('#intBox'); if (!box) return;
+  const v = await get('/integrations', true), from = k => v.src[k] === 'env' ? ' <small class="muted">(set by the server environment)</small>' : '';
+  const secretIn = (id, isSet, ph) => `<input id="${id}" type="password" autocomplete="new-password" placeholder="${isSet ? '•••••••• saved — leave blank to keep' : esc(ph || '')}">`;
+  box.innerHTML = `${v.lost.length ? '<div class="card" style="border-color:#d97706"><b>⚠️ A saved secret could not be read</b><p class="muted">The encryption key for this server changed (or the <code>.secret</code> file in the data folder was lost), so saved passwords or keys need to be entered again.</p></div>' : ''}
+  <div class="card"><h3>Public web address</h3><p class="muted">The address your clients use to reach this app, e.g. <code>https://crm.boxtobox.tech</code>. It is used in emailed links, payment pages and the Stripe webhook.${from('base_url')}</p>
+    <div class="field"><input id="iBase" value="${esc(v.base_url)}" placeholder="https://crm.example.com"></div><button class="btn" id="iBaseSave">Save address</button></div>
+  <div class="card" id="mailCard"><h3>Email (shared connection)</h3>
+    <div class="mailstat ${v.mail_mode ? (v.mail_status && !v.mail_status.ok ? 'bad' : 'ok') : ''}" id="mailStat" role="status">${v.mail_mode
+      ? `<b>${v.mail_status && !v.mail_status.ok ? 'Last email failed' : 'Ready'}</b> — sending as <b>${esc(v.mail_from)}</b> via ${v.mail_mode === 'google' ? 'Google' : v.mail_mode === 'microsoft' ? 'Microsoft 365' : 'SMTP'}.${v.mail_status && !v.mail_status.ok ? `<div>${esc(v.mail_status.message)}</div>` : ''}`
+      : 'Not set up yet. Invoices, quotes and reminders can’t be emailed until you connect an account.'}</div>
+    <div class="seg wide" role="group" aria-label="Email provider" id="mProv">${[['google', 'Google'], ['microsoft', 'Microsoft 365'], ['smtp', 'Other SMTP']].map(([k, l]) => `<button type="button" data-p="${k}" class="${(v.mail_mode || v.oauth_provider || 'google') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div id="mOauth" class="hidden">
+      <ol class="steps" id="mSteps"></ol>
+      <div class="field"><label>Redirect address</label><div class="copyrow"><input readonly id="oRedirect" value="${esc(v.redirect_uri)}"><button type="button" class="btn sm" id="oCopy">Copy</button></div>${v.https || /^http:\/\/localhost/.test(v.redirect_uri) ? '' : '<div class="muted">Enter your public https:// web address above first. Providers only accept https (or localhost).</div>'}</div>
+      <div class="two"><div class="field"><label>Client ID${from('oauth_client_id')}</label><input id="oId" autocomplete="off"></div><div class="field"><label>Client secret${from('oauth_client_secret')}</label>${secretIn('oSecret', v.oauth_secret_set)}</div></div>
+      <div class="field hidden" id="oTenantF"><label>Directory (tenant) ID</label><input id="oTenant" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000"></div>
+      <div class="field"><label>Send from <span class="muted">(optional, defaults to the account you sign in with)</span></label><input id="oFrom" value="${esc(v.smtp_from)}" placeholder="billing@yourdomain.com"></div>
+      <div class="actions-row"><button class="btn primary" id="oConnect"></button><button class="btn" id="oTest">Send a test email</button><span class="link" id="oOff">Disconnect</span></div>
+    </div>
+    <div id="mSmtp" class="hidden">
+      <div class="field"><label>Provider</label><select id="iPreset">${Object.entries(SMTP_PRESETS).filter(([k]) => k !== 'google' && k !== 'm365').map(([k, x]) => `<option value="${k}">${esc(x[0])}</option>`).join('')}</select><div class="muted" id="iTip"></div></div>
+      <div class="two"><div class="field"><label>Mail server${from('smtp_host')}</label><input id="iHost" value="${esc(v.smtp_host)}" placeholder="smtp.example.com"></div><div class="field"><label>Port</label><input id="iPort" value="${esc(v.smtp_port || '587')}" inputmode="numeric"></div></div>
+      <div class="two"><div class="field"><label>Username${from('smtp_user')}</label><input id="iUser" value="${esc(v.smtp_user)}" autocomplete="off"></div><div class="field"><label>Password${from('smtp_pass')}</label>${secretIn('iPass', v.smtp_pass_set)}</div></div>
+      <div class="field"><label>Send from</label><input id="iFrom" value="${esc(v.smtp_from)}" placeholder="billing@yourdomain.com"></div>
+      <div class="actions-row"><button class="btn primary" id="iMailSave">Save and send a test</button>${v.smtp_pass_set && v.src.smtp_pass === 'app' ? '<span class="link" id="iPassClear">Remove saved password</span>' : ''}</div>
+    </div>
+    <p class="muted">Set up SPF, DKIM and DMARC for the sending domain so invoices reach the inbox. This is the shared connection. A company can use its own mailbox instead (Companies page → the company → Email); a company without one uses this connection, with its own email as the reply-to.</p></div>
+  <div class="card"><h3>Sign in with Google or Microsoft</h3>
+    <p>${v.sso_google_id && v.sso_google_set ? '✅ Google is on. ' : ''}${v.sso_ms_id && v.sso_ms_set && v.sso_ms_tenant ? '✅ Microsoft is on. ' : ''}${!(v.sso_google_set || v.sso_ms_set) ? 'Optional. Lets people on the <a href="#/users">Users</a> list log in with their Google or Microsoft account. It never creates accounts: the email must match an existing user. Password login keeps working.' : ''}</p>
+    <div class="field"><label>Redirect address to register with the provider</label><input readonly value="${esc(v.sso_redirect)}"></div>
+    <div class="field"><label>Only allow this email domain (optional)</label><input id="sDomain" value="${esc(v.sso_domain)}" placeholder="yourcompany.com"></div>
+    <h4>Google</h4><div class="two"><div class="field"><label>Client ID${from('sso_google_id')}</label><input id="sGid" value="${esc(v.sso_google_id)}" autocomplete="off"></div><div class="field"><label>Client secret</label>${secretIn('sGsecret', v.sso_google_set)}</div></div>
+    <h4>Microsoft</h4><div class="two"><div class="field"><label>Application (client) ID${from('sso_ms_id')}</label><input id="sMid" value="${esc(v.sso_ms_id)}" autocomplete="off"></div><div class="field"><label>Client secret</label>${secretIn('sMsecret', v.sso_ms_set)}</div></div>
+    <div class="field"><label>Directory (tenant) ID — required, so only your organisation can sign in</label><input id="sMtenant" value="${esc(v.sso_ms_tenant)}" autocomplete="off"></div>
+    <button class="btn primary" id="sSave">Save sign-in settings</button> ${v.sso_google_set ? '<span class="link" id="sGoff">Turn off Google</span> ' : ''}${v.sso_ms_set ? '<span class="link" id="sMoff">Turn off Microsoft</span>' : ''}
+    <p class="muted">Signing in this way relies on your provider's own security, so the app's authenticator-code step is skipped. Make sure 2-step verification is required in Google Workspace or Microsoft 365. To test, open the login page in a private window.</p>
+    <details><summary class="muted">How to register the app</summary><div class="muted"><ol><li><b>Google:</b> Cloud Console → APIs & Services → Credentials → OAuth client ID → Web application, with the redirect address above. The same Google app as email sign-in works if you add this second redirect address.</li><li><b>Microsoft:</b> Entra admin center → App registrations → New registration (this organisation only), Web redirect address above, then Certificates & secrets → New client secret. No extra API permissions are needed.</li></ol></div></details></div>
+  <div class="card"><h3>Online payments (Stripe)</h3><p>${v.stripe_key_set ? `✅ Key saved (${esc(v.stripe_key_hint)}, ${v.stripe_mode} mode). ${v.stripe_webhook_set ? '✅ Webhook connected — invoices are marked paid automatically.' : '⚠️ Webhook not connected yet, so payments will not be recorded automatically.'}` : '⚠️ Not connected. Clients see bank details only.'}</p>
+    <p class="muted">In the Stripe dashboard open Developers → API keys and copy the <b>secret key</b> (starts with <code>sk_live_</code>, or <code>sk_test_</code> to practise).${from('stripe_key')}</p>
+    <div class="field"><label>Secret key</label>${secretIn('iKey', v.stripe_key_set, 'sk_live_…')}</div>
+    <button class="btn primary" id="iStripeSave">Save key</button> <button class="btn" id="iStripeTest" ${v.stripe_key_set ? '' : 'disabled'}>Test connection</button> <button class="btn" id="iHook" ${v.stripe_key_set ? '' : 'disabled'}>${v.stripe_webhook_set ? 'Reconnect webhook' : 'Connect webhook automatically'}</button>
+    ${v.https ? '' : '<p class="muted">⚠️ The webhook needs a public https:// address — enter it above first.</p>'}
+    <details style="margin-top:10px"><summary class="muted">Set the webhook up by hand instead</summary><p class="muted">In Stripe → Developers → Webhooks add the endpoint <code>${esc(v.webhook_url)}</code> for the event <code>checkout.session.completed</code>, then paste its signing secret:</p>
+    <div class="field">${secretIn('iHookSecret', v.stripe_webhook_set, 'whsec_…')}</div><button class="btn sm" id="iHookSave">Save signing secret</button></details>
+    <p class="muted">Prefer PayPal, Wise or a Stripe Payment Link? Add it per company on the <a href="#/companies">Companies</a> page.</p></div>`;
+  const reload = async () => { S = await get('/settings'); integrationsUi(); };
+  const val = id => $('#' + id).value.trim(), save = guard(async (body, msg) => { await put('/integrations', body); toast(msg); await reload(); });
+  let sel = v.mail_mode || v.oauth_provider || 'google';
+  const showPanel = () => {
+    const oa = sel === 'google' || sel === 'microsoft', active = v.oauth_provider === sel && v.oauth_connected;
+    document.querySelectorAll('#mProv button').forEach(b => { const on = b.dataset.p === sel; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    $('#mOauth').classList.toggle('hidden', !oa); $('#mSmtp').classList.toggle('hidden', oa);
+    if (!oa) return;
+    const same = v.oauth_provider === sel; $('#oId').value = same ? v.oauth_client_id || '' : ''; $('#oTenant').value = same ? v.oauth_tenant || '' : '';
+    $('#mSteps').innerHTML = MAIL_STEPS[sel].map(t => `<li>${t}</li>`).join(''); $('#oTenantF').classList.toggle('hidden', sel !== 'microsoft');
+    $('#oConnect').textContent = active ? 'Sign in again' : sel === 'google' ? 'Sign in with Google' : 'Sign in with Microsoft';
+    $('#oTest').classList.toggle('hidden', !active); $('#oOff').classList.toggle('hidden', !active);
+    $('#oSecret').placeholder = same && v.oauth_secret_set ? '•••••••• saved — leave blank to keep' : '';
+  };
+  const mailTest = async (to, quiet) => {                           // sends a real message and reports the outcome right in the card
+    const stat = $('#mailStat'); stat.className = 'mailstat'; stat.textContent = 'Sending a test email…';
+    try { await post('/integrations/test-email', { to }); toast('Test email sent to ' + to + ' — check the inbox (and spam)'); } catch (e) { /* the message is shown by api() and in the status line below */ }
+    await reload();
+  };
+  const askTo = async () => (await modal('Send a test email', [{ name: 'to', label: 'Send the test to' }], { to: /@/.test(ME.email || '') ? ME.email : '' }, { submit: 'Send' }))?.to;
+  $('#mProv').onclick = guard(async e => { const b = e.target.closest('button'); if (!b) return; sel = b.dataset.p; showPanel(); });
+  showPanel();
+  $('#oCopy').onclick = () => navigator.clipboard.writeText($('#oRedirect').value).then(() => toast('Redirect address copied')).catch(() => { $('#oRedirect').select(); });
+  $('#oConnect').onclick = guard(async () => {
+    const b = { oauth_provider: sel, oauth_client_id: val('oId'), oauth_tenant: sel === 'microsoft' ? val('oTenant') : '', smtp_from: val('oFrom') }; if ($('#oSecret').value) b.oauth_client_secret = $('#oSecret').value.trim();
+    if (!b.oauth_client_id) return toast('Paste the client ID first', true);
+    if (!$('#oSecret').value && !(v.oauth_provider === sel && v.oauth_secret_set)) return toast('Paste the client secret first', true);
+    if (sel === 'microsoft' && !b.oauth_tenant) return toast('Paste the directory (tenant) ID first', true);
+    await put('/integrations', b); const r = await post('/integrations/oauth/start', { provider: sel }); location.href = r.url;
+  });
+  $('#oTest').onclick = guard(async () => { const to = await askTo(); if (to) await mailTest(to); });
+  $('#oOff').onclick = guard(async () => { if (await confirmBox('Disconnect this account? Email stops until you connect another.')) { await post('/integrations/oauth/disconnect'); toast('Disconnected'); await reload(); } });
+  const q = qs();
+  if (q.get('mail')) { history.replaceState(null, '', '#/settings'); toast('Signed in as ' + q.get('mail')); mailTest(q.get('mail')); }      // sign-in worked: prove it by sending the account itself a test
+  else if (q.get('mail_error')) { history.replaceState(null, '', '#/settings'); toast(q.get('mail_error'), true); }
+  $('#sSave').onclick = guard(async () => {
+    const b = { sso_domain: val('sDomain'), sso_google_id: val('sGid'), sso_ms_id: val('sMid'), sso_ms_tenant: val('sMtenant') };
+    if ($('#sGsecret').value) b.sso_google_secret = $('#sGsecret').value.trim(); if ($('#sMsecret').value) b.sso_ms_secret = $('#sMsecret').value.trim();
+    await put('/integrations', b); toast('Sign-in settings saved'); await reload();
+  });
+  $('#sGoff') && ($('#sGoff').onclick = guard(async () => { if (await confirmBox('Turn off Google sign-in?')) { await put('/integrations', { sso_google_id: '', clear: ['sso_google_secret'] }); toast('Google sign-in is off'); await reload(); } }));
+  $('#sMoff') && ($('#sMoff').onclick = guard(async () => { if (await confirmBox('Turn off Microsoft sign-in?')) { await put('/integrations', { sso_ms_id: '', clear: ['sso_ms_secret'] }); toast('Microsoft sign-in is off'); await reload(); } }));
+  $('#iPreset').onchange = e => { const p = SMTP_PRESETS[e.target.value]; if (p[1]) { $('#iHost').value = p[1]; $('#iPort').value = p[2]; } $('#iTip').textContent = p[3]; };
+  $('#iBaseSave').onclick = () => save({ base_url: val('iBase') }, 'Address saved');
+  $('#iMailSave').onclick = guard(async () => {
+    if (!val('iHost')) return toast('Enter the mail server first', true);
+    if (v.oauth_connected && !await confirmBox(`Switch to SMTP? This disconnects ${v.oauth_email || 'the signed-in account'}.`)) return;
+    if (v.oauth_provider) await post('/integrations/oauth/disconnect');
+    const b = { smtp_host: val('iHost'), smtp_port: val('iPort'), smtp_user: val('iUser'), smtp_from: val('iFrom') }; if ($('#iPass').value) b.smtp_pass = $('#iPass').value;
+    await put('/integrations', b); const to = await askTo(); if (to) await mailTest(to); else await reload();
+  });
+  $('#iPassClear') && ($('#iPassClear').onclick = guard(async () => { if (await confirmBox('Remove the saved email password?')) { await put('/integrations', { clear: ['smtp_pass'] }); toast('Password removed'); await reload(); } }));
+  $('#iStripeSave').onclick = () => { const b = {}; if ($('#iKey').value) b.stripe_key = $('#iKey').value.trim(); else return toast('Paste your Stripe secret key first'); return save(b, 'Stripe key saved'); };
+  $('#iStripeTest').onclick = guard(async () => { const r = await post('/integrations/stripe/test'); toast(`Connected to ${r.name} (${r.live ? 'live' : 'test'} mode)`); });
+  $('#iHook').onclick = guard(async () => { await post('/integrations/stripe/webhook'); toast('Webhook connected'); await reload(); });
+  $('#iHookSave').onclick = () => { if (!$('#iHookSecret').value) return toast('Paste the signing secret first'); return save({ stripe_webhook: $('#iHookSecret').value.trim() }, 'Signing secret saved'); };
+}
+
+/* ---------- expenses ---------- */
+async function expenseForm(e = {}) {
+  const clients = can('contacts') ? await get('/contacts?company=0').catch(() => []) : [];
+  const past = can('expenses') ? await get('/expenses').catch(() => []) : [], vendors = [...new Set(past.map(x => x.vendor).filter(Boolean))].sort();
+  const fields = [...(COS.length > 1 ? [{ name: 'company_id', label: 'Company', type: 'select', options: COS.map(c => [c.id, c.name]) }] : []),
+    { name: 'date', label: 'Date', type: 'date' }, { name: 'vendor', label: 'Vendor / paid to', list: vendors }, { name: 'category', label: 'Category', type: 'select', managed: 'expense_categories' },
+    { name: 'miles', label: `Distance driven (${S.mileage_unit === 'km' ? 'km' : 'miles'}), for mileage claims`, type: 'text' }, { name: 'mile_rate', label: `Rate per ${S.mileage_unit === 'km' ? 'km' : 'mile'}`, type: 'money' },
+    { name: 'amount', label: 'Amount (calculated from distance × rate when both are filled in)', type: 'money' }, { name: 'currency', label: 'Currency', type: 'select', options: CURRENCIES }, ...(clients.length ? [{ name: 'contact_id', label: 'Client (optional)', type: 'select', options: [['', '— none —'], ...clients.map(c => [c.id, clientLabel(c)])] }, { name: 'billable', label: 'Bill this to the client', type: 'checkbox' }] : []), { name: 'notes', label: 'Notes', type: 'textarea' }];
+  const v = await modal(e.id ? 'Edit expense' : 'Add expense', fields, e.id ? e : { company_id: scopeId() || COS[0].id, date: today(), currency: coOf(scopeId() || COS[0].id).default_currency || S.default_currency, category: listOf('expense_categories')[0] || '', mile_rate: +S.mileage_rate || 0 }, { onchange: (n, f) => { if (n === 'miles' || n === 'mile_rate') { const m = parseFloat(f.elements.miles.value), r = parseFloat(f.elements.mile_rate.value); if (m > 0 && r > 0) f.elements.amount.value = (Math.round(m * r * 100) / 100).toFixed(2); return; } if (n !== 'vendor' || e.id) return; const last = past.find(x => (x.vendor || '').toLowerCase() === f.elements.vendor.value.trim().toLowerCase()); if (!last) return; if (listOf('expense_categories').includes(last.category)) f.elements.category.value = last.category; if (last.currency) f.elements.currency.value = last.currency; if (f.elements.contact_id && last.contact_id && !f.elements.contact_id.value) f.elements.contact_id.value = last.contact_id; } });
+  if (v && +v.miles > 0 && v.mile_rate > 0) v.amount = Math.round(v.miles * v.mile_rate);
+  if (!v || !(v.amount > 0)) return false;
+  if (!v.company_id) v.company_id = scopeId() || COS[0].id;
+  if (e.invoice_id) { delete v.contact_id; delete v.billable; }   // already billed: client and billing flag are locked
+  else if ('contact_id' in v) { v.contact_id = v.contact_id ? +v.contact_id : null; if (!v.contact_id) v.billable = 0; }
+  if (e.id) await put('/expenses/' + e.id, v); else await post('/expenses', v);
+  return true;
+}
+async function expensesView() {
+  const eq = (qs().get('q') || '').toLowerCase(), all = await get('/expenses'), rows = eq ? all.filter(e => [e.vendor, e.notes, e.category].some(v => String(v || '').toLowerCase().includes(eq))) : all, tot = {};
+  const yr = String(new Date().getFullYear());
+  for (const e of rows) if (e.date.startsWith(yr)) tot[e.currency] = (tot[e.currency] || 0) + e.amount;
+  view(`<div class="bar"><h1 class="grow">Expenses${eq ? ` <small class="muted">matching “${esc(qs().get('q'))}” · <a href="#/expenses">show all</a></small>` : ''}</h1><a class="btn" href="/api/export/expenses.csv">Export CSV</a><button class="btn primary" id="new">+ Add expense</button></div>
+  <div class="grid"><div class="tile"><div class="k">Total ${yr}</div><div class="v">${curMap(tot)}</div></div></div>
+  ${rows.length ? `<table><thead><tr><th>Date</th><th>Vendor</th><th>Category</th>${COS.length > 1 ? '<th>Company</th>' : ''}<th>Notes</th><th class="r">Amount</th><th></th></tr></thead><tbody>${rows.map(e => `<tr><td>${esc(e.date)}</td><td>${esc(e.vendor)}${e.miles > 0 ? `<br><span class="muted">${+e.miles} ${S.mileage_unit === 'km' ? 'km' : 'mi'} @ ${money(e.mile_rate, e.currency)}</span>` : ''}${e.client ? `<br><span class="muted">${esc(e.client)}${e.invoice_number ? ' · billed on ' + esc(e.invoice_number) : +e.billable ? ' · to bill' : ''}</span>` : ''}</td><td>${esc(e.category)}</td>${COS.length > 1 ? `<td>${esc(e.issuer)}</td>` : ''}<td>${esc(e.notes)}</td><td class="r">${money(e.amount, e.currency)}</td><td class="r"><span class="link" data-edit="${e.id}">edit</span> · <span class="link" data-files="${e.id}">files</span> · <span class="link" data-del="${e.id}">✕</span></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No expenses logged yet</div>'}`);
+  $('#new').onclick = guard(async () => { if (await expenseForm()) expensesView(); });
+  $('#main').onclick = guard(async ev => {
+    const t = ev.target;
+    if (t.dataset.files) { const ex = rows.find(x => x.id == t.dataset.files); setTimeout(() => mountFiles($('#modalRoot')), 0); await modal('Files: ' + (ex.vendor || ex.category || 'expense'), [{ type: 'note', html: filesCard('expense', ex.id) }], {}, { submit: 'Done' }); }
+    if (t.dataset.edit) { if (await expenseForm(rows.find(x => x.id == t.dataset.edit))) expensesView(); }
+    if (t.dataset.del && await confirmBox('Delete this expense?')) { await del('/expenses/' + t.dataset.del); expensesView(); }
+  });
+}
+
+/* ---------- credit notes ---------- */
+async function creditView(id) {
+  const c = await get('/credit-notes/' + id), L = c.locale;
+  crumbMore = `<a href="#/invoice/${c.invoice_id}">${esc(c.invoice_number)}</a>`;
+  view(`<div class="bar"><h1 class="grow">${esc(c.number)}</h1><a class="btn" href="/api/credit-notes/${c.id}/pdf" target="_blank">PDF</a><button class="btn" id="cnMail">Email</button><button class="btn" id="cnDel">Delete</button></div>
+  <div class="card"><div class="kv"><div>Client</div><div><a href="#/contact/${c.contact_id}">${esc(c.contact_company || c.contact_name)}</a></div><div>Against invoice</div><div><a href="#/invoice/${c.invoice_id}">${esc(c.invoice_number)}</a></div><div>Date</div><div>${esc(fdate(c.date, L))}</div>${c.reason ? `<div>Reason</div><div>${esc(c.reason)}</div>` : ''}${c.refunded ? `<div>Refunded</div><div>${money(c.refunded, c.currency, L)}</div>` : ''}</div></div>
+  <table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead><tbody>${c.items.map(i => `<tr><td>${esc(i.description)}${i.details ? `<div class="muted">${esc(i.details)}</div>` : ''}</td><td class="r">${+i.qty}</td><td class="r">${money(i.unit_price, c.currency, L)}</td><td class="r">${money(Math.round(i.qty * i.unit_price), c.currency, L)}</td></tr>`).join('')}</tbody></table>
+  <div class="totals"><div><span>Subtotal</span><b>${money(c.subtotal, c.currency, L)}</b></div>${c.tax_rate ? `<div><span>${esc(c.tax_label)} (${+c.tax_rate}%)</span><b>${money(c.tax, c.currency, L)}</b></div>` : ''}<div class="grand"><span>Total credited</span><b>${money(c.total, c.currency, L)}</b></div></div>`);
+  subline([money(c.total, c.currency, L) + ' credited', 'against ' + c.invoice_number]);
+  $('#cnMail').onclick = guard(async () => {
+    const ct = await get('/contacts/' + c.contact_id).catch(() => ({}));
+    const v = await modal('Email credit note', [{ name: 'to', label: 'To (comma-separate for several)' }], { to: ct.email || '' }, { submit: 'Send' });
+    if (v) { await post(`/credit-notes/${c.id}/email`, { to: v.to }); toast('Credit note emailed'); }
+  });
+  $('#cnDel').onclick = guard(async () => { if (await confirmBox('Delete this credit note? The invoice goes back to owing that amount.')) { await del('/credit-notes/' + c.id); toast('Credit note deleted'); location.hash = '#/invoice/' + c.invoice_id; } });
+}
+async function creditsView() {
+  const rows = await get('/credit-notes');
+  view(`<div class="bar"><h1 class="grow">Credit notes</h1><a class="btn" href="#/invoices">Back to invoices</a></div>
+  ${rows.length ? `<table><thead><tr><th>Number</th><th>Client</th><th>Invoice</th><th>Date</th><th class="r">Total</th></tr></thead><tbody>${rows.map(c => `<tr data-href="#/credit/${c.id}"><td><b>${esc(c.number)}</b></td><td>${esc(c.contact_company || c.contact_name)}</td><td>${esc(c.invoice_number)}</td><td>${esc(fdate(c.date, c.locale))}</td><td class="r">${money(c.total, c.currency, c.locale)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No credit notes yet. Open a sent invoice and choose More → Issue credit note.</div>'}`);
+  subline([plural(rows.length, 'credit note')]);
+}
+
+/* ---------- duplicates ---------- */
+async function duplicatesView() {
+  const groups = await get('/duplicates');
+  const card = (g, gi) => `<div class="card dupg" data-g="${gi}"><div class="muted" style="margin-bottom:.5em">Looks the same: ${esc(g.reasons.join(', ') || 'similar details')}. Choose the one to keep. The others are folded into it, with their invoices, projects, notes and files.</div>
+    ${g.people.map((p, i) => `<label class="frow dupp"><input type="radio" name="keep${gi}" value="${p.id}" ${i === 0 ? 'checked' : ''}><span><a href="#/contact/${p.id}"><b>${esc(p.name)}</b></a>${p.company ? ' · ' + esc(p.company) : ''}<br><span class="muted">${esc([p.email, p.phone].filter(Boolean).join(' · ') || 'no email or phone')} · ${plural(p.invoices, 'invoice')}, ${plural(p.projects, 'project')}</span></span></label>`).join('')}
+    <p><button class="btn primary sm mergeBtn" data-g="${gi}">Merge ${g.people.length} into one</button></p></div>`;
+  view(`<div class="bar"><h1 class="grow">Possible duplicates</h1><a class="btn" href="#/contacts?tab=people">Back to contacts</a></div>${groups.length ? groups.map(card).join('') : '<div class="empty">No duplicates found. People are matched on email, phone or the same name at the same company.</div>'}`);
+  subline([groups.length ? plural(groups.length, 'possible match', 'possible matches') : 'All clear']);
+  document.querySelectorAll('.mergeBtn').forEach(b => b.onclick = guard(async () => {
+    const g = groups[b.dataset.g], keep = Number(document.querySelector(`input[name=keep${b.dataset.g}]:checked`).value);
+    const rest = g.people.filter(p => p.id !== keep);
+    if (!(await confirmBox(`Merge ${rest.map(p => p.name).join(', ')} into ${g.people.find(p => p.id === keep).name}? This cannot be undone.`))) return;
+    await post('/contacts/merge', { keep_id: keep, merge_ids: rest.map(p => p.id) }); toast('Merged'); duplicatesView();
+  }));
+}
+
+/* ---------- products & services ---------- */
+const PRODUCT_UNITS = ['hour', 'day', 'item', 'month', 'project'];
+async function productForm(p = {}) {
+  const v = await modal(p.id ? 'Edit product or service' : 'New product or service', [
+    { name: 'description', label: 'Name (shown on invoices and quotes)' },
+    { name: 'kind', label: 'Type', type: 'select', options: [['service', 'Service'], ['product', 'Product']] },
+    { name: 'price', label: 'Price (per unit)' },
+    { name: 'unit', label: 'Unit', type: 'select', options: [['', '— None —'], ...PRODUCT_UNITS] },
+    { name: 'details', label: 'Details (for your reference)', type: 'textarea' },
+    { name: 'active', label: 'Suggest on new invoices and quotes', type: 'select', options: [['1', 'Yes'], ['0', 'No — keep it, but hide it']] }],
+    p.id ? { ...p, price: (p.unit_price / 100).toFixed(2), active: String(p.active) } : { kind: 'service', active: '1' });
+  if (!v) return false;
+  if (!v.description.trim()) { toast('Give it a name', true); return false; }
+  const body = { description: v.description, kind: v.kind, unit: v.unit, details: v.details, active: +v.active, unit_price: toMinor(v.price) };
+  if (p.id) await put('/catalog/' + p.id, body); else await post('/catalog', body);
+  return true;
+}
+async function productsView() {
+  const rows = await get('/catalog');
+  view(`<div class="bar"><h1 class="grow">Products &amp; services</h1><input id="pq" type="search" placeholder="Search…" aria-label="Search products and services" style="max-width:220px"><button class="btn primary" id="new">+ Add</button></div>
+  ${rows.length ? `<table><thead><tr><th>Name</th><th>Type</th><th>Unit</th><th class="r">Price</th><th></th></tr></thead><tbody id="pbody">${rows.map(r => `<tr data-s="${esc((r.description + ' ' + r.details).toLowerCase())}" class="${r.active ? '' : 'faded'}"><td><b>${esc(r.description)}</b>${r.active ? '' : ' <span class="tag">hidden</span>'}${r.details ? `<div class="muted">${esc(r.details)}</div>` : ''}</td><td>${r.kind === 'product' ? 'Product' : 'Service'}</td><td>${esc(r.unit || '—')}</td><td class="r">${money(r.unit_price, S.default_currency)}</td><td class="r"><span class="link" data-edit="${r.id}">Edit</span> · <span class="link" data-del="${r.id}">Remove</span></td></tr>`).join('')}</tbody></table>`
+    : '<div class="empty">Nothing here yet. Add the services or products you bill often and they will be suggested as you type invoice and quote lines.<br><br><button class="btn primary" id="new2">+ Add your first one</button></div>'}`);
+  subline([plural(rows.length, 'item'), rows.some(r => !r.active) ? plural(rows.filter(r => !r.active).length, 'hidden', 'hidden') : '']);
+  const add = guard(async () => { if (await productForm()) productsView(); });
+  $('#new').onclick = add; if ($('#new2')) $('#new2').onclick = add;
+  if ($('#pq')) { const filt = () => { const q = $('#pq').value.trim().toLowerCase(); document.querySelectorAll('#pbody tr, #main .vcard').forEach(tr => tr.classList.toggle('hidden', !!q && !(tr.dataset.s || '').includes(q))); }; $('#pq').oninput = filt; $('#pq').value = qs().get('q') || ''; filt(); }
+  $('#main').onclick = guard(async ev => {
+    const t = ev.target;
+    if (t.dataset.edit) { if (await productForm(rows.find(x => x.id == t.dataset.edit))) productsView(); }
+    if (t.dataset.del && await confirmBox('Remove this item? Existing invoices and quotes are not changed.')) { await del('/catalog/' + t.dataset.del); productsView(); }
+  });
+}
+
+/* ---------- sent emails ---------- */
+async function emailsView() {
+  const Q = qs(), q = Q.get('q') || '', p = new URLSearchParams(); for (const k of ['q', 'contact_id', 'deal_id']) if (Q.get(k)) p.set(k, Q.get(k));
+  const rows = await get('/emails' + (p.toString() ? '?' + p : '')), scoped = Q.get('contact_id') || Q.get('deal_id');
+  view(`<div class="bar"><h1 class="grow">Sent emails</h1></div>
+  <form class="invfilt" id="emFilt" role="search"><input type="search" name="q" value="${esc(q)}" placeholder="Search recipient, subject or text…" aria-label="Search sent emails"><button class="btn sm primary" type="submit">Search</button>${q || scoped ? '<a class="btn sm" href="#/emails">Show all</a>' : ''}</form>
+  ${rows.length ? `<div class="card emlist">${rows.map(r => `<details class="listed"><summary><b>${esc(r.subject)}</b> <span class="muted">to ${esc(r.to)} · ${esc(fdate(r.date))}${r.by ? ' · by ' + esc(r.by) : ''}</span></summary>
+    <div class="muted">${r.who ? `Filed under <a href="#/${r.deal_id ? 'deal' : 'contact'}/${r.deal_id || r.contact_id}">${esc(r.who)}${r.org ? ' · ' + esc(r.org) : ''}</a>` : ''}${r.attached ? ` · Attached: ${esc(r.attached)}` : ''}</div>
+    <pre class="embody">${esc(r.body)}</pre></details>`).join('')}</div>`
+    : `<div class="empty">${q || scoped ? 'No emails match.' : 'Nothing sent yet. Every email the CRM sends (invoices, quotes, reminders and personal emails) is kept here and in the person\'s notes.'}</div>`}`);
+  subline([plural(rows.length, 'email'), rows.length >= 300 ? 'showing the latest 300' : '']);
+  $('#emFilt').onsubmit = e => { e.preventDefault(); const v = e.target.q.value.trim(); location.hash = '#/emails' + (v ? '?q=' + encodeURIComponent(v) : ''); };
+}
+
+/* ---------- search ---------- */
+(() => {
+  const box = document.querySelector('#search'), out = document.querySelector('#results'); let t;
+  const hide = () => out.classList.add('hidden');
+  box.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+    const q = box.value.trim(); if (q.length < 3) return hide();
+    try { const r = await get('/search?q=' + encodeURIComponent(q), true); out.innerHTML = r.length ? r.map(x => `<a href="${x.href}"><b class="t">${x.type}</b>${esc(x.label)}<small>${esc(x.sub)}</small></a>`).join('') : '<div class="empty" style="border:0">No matches</div>'; out.classList.remove('hidden'); } catch { }
+  }, 200); };
+  out.onclick = () => { hide(); box.value = ''; };
+  box.onkeydown = e => { if (e.key === 'Escape') { hide(); box.blur(); } };
+  document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); box.focus(); } });
+  document.addEventListener('click', e => { if (!e.target.closest('#results,#search')) hide(); });
+})();
+
+/* ---------- companies ---------- */
+async function companiesView() {
+  await refreshCompanies();
+  view(`<div class="bar"><h1 class="grow">Companies</h1><a class="btn primary" href="#/company/new">+ Add company</a></div>
+  <p class="muted">The businesses you invoice from. Each has its own logo, address, tax ID, bank details, tax defaults and invoice numbering. Every client is assigned to one company, and each invoice is issued from it.</p>
+  <div class="grid">${COS.map(c => `<a class="tile" href="#/company/${c.id}" style="text-decoration:none;color:inherit">${c.has_logo ? `<img src="/logo/${c.id}?v=${c.logo_v}" alt="" style="max-height:48px;max-width:100%;display:block;margin-bottom:8px">` : ''}<div class="v">${esc(c.name)}</div><div class="k">next invoice ${esc(c.invoice_prefix)}${c.next_invoice_number}</div></a>`).join('')}</div>`);
+}
+async function fileToPng(file) {    // re-encode any image (incl. SVG/WebP) to a right-sized PNG, with plain-English errors
+  const kind = ((file.type || '') + ' ' + (file.name || '')).toLowerCase();
+  if (/heic|heif/.test(kind)) throw new Error("HEIC photos can't be used here. Export the logo as PNG or JPG and try again.");
+  if (/pdf|\.ai\b|\.eps\b|tiff?\b|\.psd\b/.test(kind)) throw new Error("That file type isn't an image the browser can open. Export the logo as PNG, JPG, SVG or WebP.");
+  const isSvg = /svg/.test(kind);
+  let src;
+  if (isSvg) {                       // an SVG without a width and height draws at 0x0 in some browsers, so give it one
+    let t = await file.text();
+    const root = (t.match(/<svg\b[^>]*>/i) || [''])[0];
+    if (!root) throw new Error('That SVG file looks damaged. Export it again or use a PNG.');
+    if (!/\bwidth\s*=/.test(root) || !/\bheight\s*=/.test(root)) {
+      const vb = (root.match(/viewBox\s*=\s*["']\s*[-\d.]+[ ,]+[-\d.]+[ ,]+([\d.]+)[ ,]+([\d.]+)/i) || []).slice(1).map(Number);
+      const w = vb[0] > 0 ? vb[0] : 400, h = vb[1] > 0 ? vb[1] : 150;
+      t = t.replace(/<svg\b/i, `<svg width="${w}" height="${h}"`);
+    }
+    if (!/xmlns\s*=/.test(root)) t = t.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+    src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(t);
+  } else src = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not read that file')); r.readAsDataURL(file); });
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Your browser could not open that image. Try exporting it as PNG or JPG.')); i.src = src; });
+  const w0 = img.naturalWidth || 400, h0 = img.naturalHeight || 150;
+  let sc = Math.min(isSvg ? 6 : 1, 700 / w0, 300 / h0);   // vector logos are drawn big and sharp; photos are only ever shrunk
+  for (let k = 0; k < 8; k++) {
+    const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w0 * sc)); cv.height = Math.max(1, Math.round(h0 * sc));
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    let out; try { out = cv.toDataURL('image/png'); } catch { throw new Error('The browser blocked reading that image (it may link to outside files or fonts). Export it as a PNG instead.'); }
+    if (out.length < 40) throw new Error('That image came out empty. Try a PNG or JPG version.');
+    if (out.length * 0.75 < 1.4e6) return out;
+    sc *= 0.75;                      // still over the 1.5 MB limit: shrink and try again
+  }
+  throw new Error('That logo is too detailed to fit under 1.5 MB. Try a simpler or smaller PNG.');
+}
+let coTab = 'details';
+const CO_TABS = [['details', 'Details'], ['invoicing', 'Invoicing'], ['payments', 'Payments'], ['email', 'Email']];
+async function companyView(id, tab) {
+  if (CO_TABS.some(t => t[0] === tab)) coTab = tab; else if (id !== String(window.coLast)) coTab = 'details';
+  window.coLast = id;
+  if (qs().get('mail') || qs().get('mail_error')) coTab = 'email';       // back from signing in to this company's mailbox
+  const isNew = id === 'new';
+  const c = isNew ? { name: '', address: '', email: '', tax_id: '', invoice_prefix: 'INV-', next_invoice_number: 1001, default_terms_days: 30, us_tax_label: 'Sales tax', us_tax_rate: 0, gb_tax_label: 'VAT', gb_tax_rate: 20, bank_USD: '', bank_GBP: '', bank_EUR: '', payment_url: '', payment_label: '', invoice_footer: 'Thank you for your business.', accent: '#3b6cf6', quote_prefix: 'Q-', next_quote_number: 1001, credit_prefix: 'CN-', next_credit_number: 1, reminders_on: 0, reminder_days: '3,10,20' }
+    : (await get('/companies')).find(x => x.id == id);
+  if (!c) return view('<div class="empty">Company not found</div>');
+  const F = (k, label, type = 'text') => `<div class="field"><label>${label}</label>${type === 'textarea' ? `<textarea data-k="${k}">${esc(c[k])}</textarea>` : `<input data-k="${k}" type="${type}" ${type === 'number' ? 'step="any"' : ''} value="${esc(c[k])}">`}</div>`;
+  view(`<div class="bar"><h1 class="grow">${isNew ? 'New company' : esc(c.name)}</h1><a class="btn" href="#/companies">Back</a></div>
+  ${tabsHtml(CO_TABS, coTab, 'Company sections')}<div class="setcol">
+  <section class="sset" id="c-details" role="tabpanel" aria-labelledby="t-details" ${coTab === 'details' ? '' : 'hidden'}><h2>Business details</h2><p class="muted sd">Your name, address and contact details, logo and invoice colour.</p>
+    <div class="card"><h3>Business details (shown on invoices)</h3>${F('name', 'Company name')}${F('address', 'Address', 'textarea')}${F('email', 'Email')}${F('from_name', 'Sender name on emails (leave blank to use the company name)')}${F('reply_to', 'Replies go to (leave blank to use the email above)')}${F('tax_id', 'Tax / VAT / EIN number')}${F('invoice_footer', 'Invoice footer')}</div>
+    ${isNew ? '<div class="card muted">Save the company first, then you can upload its logo.</div>' : `<div class="card"><h3>Logo</h3>${c.has_logo ? `<img class="logo-prev" src="/logo/${c.id}?v=${c.logo_v}" alt="Logo">` : '<p class="muted">No logo yet — the company name is shown instead.</p>'}
+      <input type="file" id="logoFile" accept="image/png,image/jpeg,image/svg+xml,image/webp"> ${c.has_logo ? '<button class="btn sm danger" id="logoDel" style="margin-top:8px">Remove logo</button>' : ''}
+      <p class="muted">PNG, JPG, SVG or WebP. Transparent PNG works best. It appears on the client's invoice page and the PDF.</p></div>`}
+    <div class="card"><h3>Invoice colour</h3>${F('accent', 'Accent colour used on this company\'s invoice page and PDF', 'color')}</div>
+  </section>
+  <section class="sset" id="c-invoicing" role="tabpanel" aria-labelledby="t-invoicing" ${coTab === 'invoicing' ? '' : 'hidden'}><h2>Invoicing</h2><p class="muted sd">Numbering, tax, terms and late fees for this company\'s invoices and quotes.</p>
+    <div class="card"><h3>Numbering & terms</h3><div class="two">${F('invoice_prefix', 'Invoice prefix')}${F('next_invoice_number', 'Next number', 'number')}</div><div class="two">${F('quote_prefix', 'Quote prefix')}${F('next_quote_number', 'Next quote number', 'number')}</div><div class="two">${F('credit_prefix', 'Credit note prefix')}${F('next_credit_number', 'Next credit note number', 'number')}</div><p class="muted">Next numbers used: invoice <b>${esc((c.invoice_prefix || '') + (c.next_invoice_number || 1))}</b> · quote <b>${esc((c.quote_prefix || '') + (c.next_quote_number || 1001))}</b> · credit note <b>${esc((c.credit_prefix || 'CN-') + (c.next_credit_number || 1))}</b></p>${F('default_terms_days', 'Default payment terms (days)', 'number')}<p class="muted">A client can override the terms on their own record.</p></div>
+    <div class="card"><h3>Default tax</h3><div class="two">${F('us_tax_label', 'US label')}${F('us_tax_rate', 'US rate %', 'number')}${F('gb_tax_label', 'UK label')}${F('gb_tax_rate', 'UK rate %', 'number')}</div><p class="muted">Applied to new invoices by client country; editable per invoice.</p></div>
+    <div class="card"><h3>Terms & conditions</h3><p class="muted">Printed on the invoice page and PDF. Turn on the checkbox to make clients agree before they pay online.</p>${F('terms_text', 'Terms', 'textarea')}<div class="field"><label><input type="checkbox" data-k="require_terms" ${+c.require_terms ? 'checked' : ''}> Clients must agree before paying online</label></div></div>
+    <div class="card"><h3>Late fees</h3><p class="muted">Adds one fee line to an unpaid sent invoice once it is this many days overdue. It is a percentage of the balance, added once, and you can switch it off on any single invoice.</p>
+      <div class="field"><label><input type="checkbox" data-k="late_fee_on" ${+c.late_fee_on ? 'checked' : ''}> Add late fees automatically</label></div><div class="two">${F('late_fee_percent', 'Fee (% of balance)', 'number')}${F('late_fee_days', 'Days overdue first', 'number')}</div>${F('late_fee_label', 'Label on the invoice')}</div>
+  </section>
+  <section class="sset" id="c-payments" role="tabpanel" aria-labelledby="t-payments" ${coTab === 'payments' ? '' : 'hidden'}><h2>Getting paid</h2><p class="muted sd">How clients pay this company.</p>
+    <div class="card"><h3>Bank transfer details</h3><p class="muted">Shown on this company's invoices of that currency (ACH/routing for USD, sort code/IBAN for GBP).</p>${F('bank_USD', 'USD account', 'textarea')}${F('bank_GBP', 'GBP account', 'textarea')}${F('bank_EUR', 'EUR account', 'textarea')}</div>
+    <div class="card"><h3>Payment link (optional)</h3><p class="muted">Add a PayPal.me, Wise, Stripe Payment Link or any other https:// address. It appears as a button on this company's invoice page and in its PDF. Card payment through Stripe is set up in Settings. Payments made through a link are not recorded automatically — record them on the invoice.</p>${F('payment_url', 'Payment link (https://…)')}${F('payment_label', 'Button text (default: Pay online)')}</div>
+  </section>
+  <section class="sset" id="c-email" role="tabpanel" aria-labelledby="t-email" ${coTab === 'email' ? '' : 'hidden'}><h2>Email</h2><p class="muted sd">This company\'s mailbox, the messages it sends and the alerts it gets.</p>
+    ${isNew || !ME.is_admin ? '' : '<div id="cmail"></div>'}
+    <div class="card"><h3>Email templates</h3><p class="muted">Used by "Email invoice" and "Send reminder". Placeholders: {number} {first_name} {amount} {due} {link} {company}. Leave blank for the defaults.</p>${F('email_subject', 'Invoice email subject')}${F('email_body', 'Invoice email message', 'textarea')}${F('reminder_subject', 'Reminder subject')}${F('reminder_body', 'Reminder message', 'textarea')}</div>
+    <div class="card"><h3>Email style</h3><p class="muted">Invoices, reminders and quotes go out as a clean branded email with a button to view and pay, and your logo when this site has a public https:// address. A plain-text copy is always included for mail apps that need it.</p><div class="field"><label><input type="checkbox" data-k="email_html" ${c.email_html == null || +c.email_html ? 'checked' : ''}> Send styled HTML emails</label></div></div>
+    <div class="card"><h3>Automatic overdue reminders</h3><p class="muted">Emails the client (with the PDF attached) when an invoice is overdue by each number of days below. Sent during business hours only, at most one reminder every 3 days. Needs email (SMTP) set up on the server.</p><div class="field"><label><input type="checkbox" data-k="reminders_on" ${+c.reminders_on ? 'checked' : ''}> Send reminders automatically</label></div>${F('reminder_days', 'Days overdue (comma-separated)')}</div>
+    <div class="card"><h3>Email me when…</h3><p class="muted">Alerts go to this company's email address above. Needs email set up in Settings.</p><div class="field"><label><input type="checkbox" data-k="notify_paid" ${+c.notify_paid ? 'checked' : ''}> A client pays online</label></div><div class="field"><label><input type="checkbox" data-k="notify_viewed" ${+c.notify_viewed ? 'checked' : ''}> A client first opens an invoice</label></div></div>
+  </section>
+  </div>
+  <div class="savebar"><button class="btn primary" id="save">${isNew ? 'Create company' : 'Save'}</button>${isNew ? '' : '<button class="btn danger" id="del">Delete company</button>'}</div>`);
+  wireTabNav(k => showCoTab(id, k));
+  if ($('#cmail')) companyMail(id);
+  $('#save').onclick = guard(async () => {
+    const body = {}; document.querySelectorAll('[data-k]').forEach(el => body[el.dataset.k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.type === 'number' ? +el.value || 0 : el.value);
+    if (!body.name.trim()) return toast('Company name required', true);
+    if (isNew) { const r = await post('/companies', body); await refreshCompanies(); toast('Company created — add its logo'); location.hash = '#/company/' + r.id; }
+    else { await put('/companies/' + id, body); await refreshCompanies(); toast('Saved'); companyView(id); }
+  });
+  if (!isNew) {
+    $('#logoFile').onchange = guard(async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { await put(`/companies/${id}/logo`, { data_url: await fileToPng(f) }); toast('Logo saved'); companyView(id); } catch (err) { toast(err.message, true); }
+    });
+    $('#logoDel') && ($('#logoDel').onclick = guard(async () => { await del(`/companies/${id}/logo`); companyView(id); }));
+    $('#del').onclick = guard(async () => { if (await confirmBox('Delete this company? (Only possible if it has no clients or invoices.)')) { await del('/companies/' + id); await refreshCompanies(); location.hash = '#/companies'; } });
+  }
+}
+
+/* ---------- live timer (lives in this browser; saves a normal time entry when stopped) ---------- */
+const TKEY = 'crm.timer';
+const tget = () => { try { const t = JSON.parse(localStorage.getItem(TKEY)); return t && t.project_id && t.start ? t : null; } catch { return null; } };
+const tset = t => { try { t ? localStorage.setItem(TKEY, JSON.stringify(t)) : localStorage.removeItem(TKEY); } catch { } };
+const tfmt = ms => { const s = Math.max(0, Math.floor(ms / 1000)), p = n => String(n).padStart(2, '0'); return `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; };
+let timerTick = null;
+function timerUi() {
+  const box = $('#timer'); if (!box) return; clearInterval(timerTick); document.title = BASE_TITLE;
+  if (!ME || !can('time', 'edit')) return box.classList.add('hidden');
+  box.classList.remove('hidden'); const t = tget();
+  if (!t) { box.innerHTML = '<button class="btn sm" id="tStart">▶ Start timer</button>'; $('#tStart').onclick = guard(startTimer); return; }
+  box.innerHTML = `<div class="run"><span class="dot"></span><b id="tClock">0:00:00</b></div><div class="muted tname">${esc(t.label || 'Timer')}</div><div class="tbtns"><button class="btn sm primary" id="tStop">Stop & save</button><button class="btn sm" id="tDrop" title="Discard">Discard</button></div>`;
+  const draw = () => { const c = tfmt(Date.now() - t.start); const el = $('#tClock'); if (el) el.textContent = c; document.title = c + ' · ' + BASE_TITLE; };
+  draw(); timerTick = setInterval(draw, 1000);
+  $('#tStop').onclick = guard(stopTimer);
+  $('#tDrop').onclick = guard(async () => { if (await confirmBox('Discard this timer without saving the time?')) { tset(null); timerUi(); } });
+}
+async function startTimer() {
+  const projects = (await get('/projects?company=0')).filter(p => p.status === 'active');
+  if (!projects.length) return toast('Create an active project first', true);
+  const v = await modal('Start timer', [{ name: 'p', label: 'Project', type: 'select', options: projects.map(p => [p.id, `${name(p)} — ${p.name}`]) }, { name: 'desc', label: 'What are you working on? (optional)' }], {}, { submit: 'Start' });
+  if (!v) return; const p = projects.find(x => x.id == v.p);
+  tset({ project_id: p.id, label: `${name(p)} — ${p.name}`, desc: v.desc, start: Date.now() }); timerUi();
+}
+async function stopTimer() {
+  const t = tget(); if (!t) return timerUi();
+  const hrs = Math.max(0.05, Math.round((Date.now() - t.start) / 36e3) / 100);       // hours to 2 decimals, at least 0.05
+  const v = await modal('Save time', [{ type: 'note', html: `<b>${esc(t.label)}</b>` }, { name: 'hours', label: 'Hours', type: 'number', step: '0.05' }, { name: 'description', label: 'What did you do?' }, { name: 'date', label: 'Date', type: 'date' }], { hours: hrs, description: t.desc || '', date: new Date(t.start).toLocaleDateString('sv') }, { submit: 'Save time' });
+  if (!v) return;                                                                      // cancelled: the timer keeps running
+  if (!(v.hours > 0)) return toast('Enter the hours to save', true);
+  await post('/time_entries', { project_id: t.project_id, date: v.date, hours: v.hours, description: v.description });
+  tset(null); timerUi(); toast('Time saved'); if (/^#\/(time|project)/.test(location.hash)) route();
+}
+const BASE_TITLE = document.title;
+window.addEventListener('storage', e => { if (e.key === TKEY) timerUi(); });          // keep several tabs in step
+
+boot();

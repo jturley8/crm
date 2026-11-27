@@ -1,0 +1,18 @@
+# Render: New → Blueprint → pick this repo. The disk keeps your data between deploys.
+services:
+  - type: web
+    name: crm
+    runtime: docker
+    plan: starter            # persistent disks need a paid instance
+    healthCheckPath: /healthz
+    envVars:
+      - key: CRM_PASSWORD
+        sync: false          # you are asked for it when you create the service
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATA_DIR
+        value: /data
+    disk:
+      name: crm-data
+      mountPath: /data
+      sizeGB: 1

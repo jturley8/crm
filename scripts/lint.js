@@ -1,0 +1,12 @@
+// Lints the browser scripts together (they share globals, as in the page) and the server files.
+const { execFileSync } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+const root = path.join(__dirname, '..'), tmp = path.join(os.tmpdir(), 'crm-lint-' + process.pid + '.js');
+fs.writeFileSync(tmp, ['app.js', 'leads.js', 'views.js'].map(f => fs.readFileSync(path.join(root, 'public', f), 'utf8')).join('\n'));
+const eslint = path.join(root, 'node_modules', '.bin', 'eslint');
+let bad = false;
+for (const [cfg, files] of [['qa/eslint-browser.json', [tmp]], ['qa/eslint-node.json', ['server.js', 'db.js']]]) {
+  try { execFileSync(eslint, ['--no-eslintrc', '-c', path.join(root, cfg), '--max-warnings', '9999', ...files], { cwd: root, stdio: 'inherit' }); }
+  catch { bad = true; }
+}
+fs.rmSync(tmp, { force: true });
+console.log(bad ? 'lint FAILED' : 'lint ok'); process.exit(bad ? 1 : 0);

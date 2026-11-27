@@ -1,0 +1,28 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 11 * * 1'     # Mondays: catches a dependency that broke while nobody was looking
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install playwright && playwright install --with-deps chromium
+      - run: npm run qa
+      - name: Docker image builds and starts
+        run: |
+          docker build -t crm-ci .
+          docker run -d --name crm-ci -p 3000:3000 -e CRM_PASSWORD=testpassword123 crm-ci
+          for i in $(seq 1 30); do curl -sf localhost:3000/api/me && break; sleep 1; done
+          curl -sf localhost:3000/api/me

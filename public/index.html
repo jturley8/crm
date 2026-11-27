@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CRM</title>
+<script src="/theme.js"></script>
+<link rel="preload" href="/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="login" class="hidden">
+  <form id="loginForm" class="login-card" novalidate>
+    <div class="login-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></div>
+    <h1>Welcome back</h1>
+    <p class="login-sub">Sign in to your CRM</p>
+    <label class="login-field"><span>Email or username</span><input type="text" id="email" class="login-input" placeholder="you@example.com" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+    <label class="login-field" style="margin-top:12px"><span>Password</span>
+      <div class="pw-wrap"><input type="password" id="pw" placeholder="Enter your password" autofocus autocomplete="current-password"><button type="button" id="pwToggle" class="pw-toggle" aria-label="Show password" tabindex="-1">Show</button></div>
+    </label>
+    <label class="login-field hidden" id="codeRow" style="margin-top:12px"><span>Authenticator code (or a recovery code)</span><input type="text" id="code" class="login-input" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" placeholder="123456"></label>
+    <div id="loginErr" class="login-err" role="alert"></div>
+    <button class="login-btn" id="loginBtn">Sign in</button>
+    <div id="ssoRow" class="sso hidden"><div class="sso-or"><span>or</span></div><a class="sso-btn hidden" id="ssoGoogle" href="/auth/google/start">Sign in with Google</a><a class="sso-btn hidden" id="ssoMicrosoft" href="/auth/microsoft/start">Sign in with Microsoft</a></div>
+    <p class="login-foot">Contacts, projects, time, quotes and invoices.</p>
+  </form>
+</div>
+<div id="shell" class="hidden">
+  <nav id="nav">
+    <div class="brand" id="brand">CRM</div>
+    <select id="coSwitch" class="hidden" title="Show data for one company or all"></select>
+    <input id="search" placeholder="Search…  ( / )" autocomplete="off">
+    <div id="results" class="hidden"></div>
+    <details class="menu qa" id="quick"><summary class="btn primary" title="Add something new  ( N )">+ New</summary>
+      <div class="pop" id="quickPop"></div></details>
+    <a href="#/">Dashboard</a>
+    <div class="navgrp">Work</div>
+    <a href="#/contacts">Contacts</a>
+    <a href="#/leads">Leads<span class="navn hidden" id="leadBadge"></span></a>
+    <a href="#/tasks">Follow-ups<span class="navn red hidden" id="taskBadge"></span></a>
+    <a href="#/emails">Sent emails</a>
+    <a href="#/projects">Projects</a>
+    <a href="#/time">Time</a>
+    <div class="navgrp">Money</div>
+    <a href="#/quotes">Quotes</a>
+    <a href="#/invoices">Invoices<span class="navn red hidden" id="invBadge"></span></a>
+    <a href="#/products">Products &amp; services</a>
+    <a href="#/recurring">Recurring</a>
+    <a href="#/expenses">Expenses</a>
+    <a href="#/reports">Reports</a>
+    <div class="spacer"></div>
+    <div class="navgrp">Manage</div>
+    <a href="#/companies">Companies</a>
+    <a href="#/settings">Settings</a>
+    <div id="timer" class="timer hidden"></div>
+  </nav>
+  <div id="pane">
+    <header id="topbar">
+      <details class="menu" id="userMenu"><summary id="userBtn" aria-haspopup="true"></summary>
+        <div class="pop" id="userPop" role="menu">
+          <div class="uwho" id="userWho"></div>
+          <a href="#/account" role="menuitem">Your account<small>Password, two-factor, devices</small></a>
+          <a href="#/users" role="menuitem" id="userUsers" class="hidden">Users &amp; groups</a>
+          <a href="#/settings" role="menuitem">Settings</a>
+          <div class="uthemes" role="group" aria-label="Theme"><span>Theme</span><button type="button" data-theme="light">Light</button><button type="button" data-theme="dark">Dark</button><button type="button" data-theme="system">Auto</button></div>
+          <a href="#" id="logout" role="menuitem">Sign out</a>
+          <button type="button" class="ver" id="ver" title="Version and build"></button>
+        </div>
+      </details>
+    </header>
+    <main id="main"></main>
+  </div>
+</div>
+<div id="modalRoot"></div>
+<div id="toast"></div>
+<script src="/app.js"></script>
+<script src="/leads.js"></script>
+<script src="/views.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# Any VPS or home server with Docker:   CRM_PASSWORD='long-password' docker compose up -d
+# With HTTPS on your own domain, uncomment the caddy service and set your domain in Caddyfile.
+services:
+  crm:
+    build: .
+    restart: unless-stopped
+    environment:
+      CRM_PASSWORD: ${CRM_PASSWORD:?set CRM_PASSWORD}
+      TRUST_PROXY: "1"
+    volumes: [crm-data:/data]
+    ports: ["3000:3000"]
+  # caddy:
+  #   image: caddy:2
+  #   restart: unless-stopped
+  #   ports: ["80:80", "443:443"]
+  #   volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", caddy-data:/data]
+volumes:
+  crm-data:
+  # caddy-data:

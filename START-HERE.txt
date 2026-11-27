@@ -1,0 +1,30 @@
+START THE CRM ON A MAC
+======================
+
+Easiest: unzip, then in Terminal run:
+
+  cd ~/Downloads/crm        # or wherever you unzipped it
+  chmod +x start-mac.command
+  ./start-mac.command
+
+(Or double-click start-mac.command in Finder. If macOS blocks it, right-click > Open.)
+
+It installs Node if needed (via Homebrew), installs dependencies, asks for a password once,
+starts the CRM and opens http://localhost:3000. Sign in as  admin  with that password. Ctrl+C stops it.
+Your data lives in the "data" folder next to the app. Back that folder up.
+
+Manual version (paste into Terminal):
+
+  cd ~/Downloads/crm
+  brew install node          # skip if Node is already installed
+  npm install
+  CRM_PASSWORD='choose-a-long-password' node server.js
+  # then open http://localhost:3000
+
+Import your old CRM data: sign in, Settings > Import. Or:
+  npm run import -- /path/to/old/data
+
+Run the checks: npm test
+
+To use it from anywhere (phone, clients paying invoices), host it with Docker/Fly/Render:
+see README.md.

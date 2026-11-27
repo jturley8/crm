@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# One-command QA: boots a fresh server on a throwaway database, seeds it, then crawls every screen, clicks every
+# button, exercises the alternate views and the account menu in a real browser, and fails if anything breaks.
+#   npm run qa            (needs: pip install playwright && playwright install chromium)
+set -u
+cd "$(dirname "$0")/.."
+PORT="${QA_PORT:-3951}"; export QA_BASE="http://localhost:$PORT"
+DIR="$(mktemp -d)"; OUT="$DIR/out"; mkdir -p "$OUT"
+PORT=$PORT DATA_DIR="$DIR/data" CRM_PASSWORD=testpassword123 node server.js > "$DIR/server.log" 2>&1 &
+SRV=$!; trap 'kill $SRV 2>/dev/null; rm -rf "$DIR"' EXIT
+for i in $(seq 1 40); do curl -sf "$QA_BASE/api/me" >/dev/null && break; sleep 0.5; done
+curl -sf "$QA_BASE/api/me" >/dev/null || { echo "server did not start"; cat "$DIR/server.log"; exit 1; }
+FAIL=0
+step() {  # name, script, [fail-pattern]
+  local n="$1" s="$2"; echo "== $n"
+  (cd "$OUT" && timeout 600 python3 -I "$OLDPWD/qa/$s" 2>&1) | tee "$OUT/$n.log" | tail -6
+  [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "FAILED: $n"; FAIL=1; }
+  grep -E "^ERRS|PAGEERR" "$OUT/$n.log" | grep -vE "ERRS:? \[\]$|ERRS \[\]$" | grep -q . && { echo "FAILED (browser errors): $n"; FAIL=1; }
+}
+python3 qa/seed.py > "$OUT/seed.log" 2>&1 || { cat "$OUT/seed.log"; exit 1; }
+step crawl crawl.py
+step interactions inter.py
+step dead-buttons dead.py
+step views views.py
+step views-interactive views_interact.py
+step account-menu account_menu.py
+[ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
+exit $FAIL
