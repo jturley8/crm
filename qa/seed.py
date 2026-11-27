@@ -11,12 +11,19 @@ us=call('POST','/contacts',{'first_name':'Ursula','last_name':'Upton','company':
 gb=call('POST','/contacts',{'first_name':'Gordon','last_name':'Gray','company':'Bristol Ltd','country':'GB','email':'g@bristol.co.uk','company_id':co2,'status':'client'})['id']
 p=call('POST','/projects',{'contact_id':us,'name':'Website'})['id']
 call('POST','/time_entries',{'project_id':p,'hours':3,'description':'Build'})
+p2=call('POST','/projects',{'contact_id':gb,'name':'Intranet','status':'active'})['id']
 i1=call('POST','/invoices',{'contact_id':us,'status':'sent','issue_date':'2026-09-01','due_date':'2026-09-15','items':[{'description':'Work','qty':2,'unit_price':50000}]})['id']
+call('POST',f'/invoices/{i1}/credit-notes',{'items':[{'description':'Goodwill credit','qty':1,'unit_price':10000}],'reason':'QA'})
 call('POST','/invoices',{'contact_id':gb,'items':[{'description':'UK work','qty':1,'unit_price':80000}]})
 call('POST','/quotes',{'contact_id':gb,'items':[{'description':'Scoping','qty':1,'unit_price':120000}]})
 call('POST','/recurring',{'contact_id':us,'description':'Retainer','amount':100000,'interval':'monthly','next_date':'2030-01-01'})
-call('POST','/expenses',{'vendor':'AWS','amount':2500,'currency':'USD'})
+call('POST','/expenses',{'vendor':'AWS','amount':2500,'currency':'USD','category':'Software & subscriptions'})
+call('POST','/expenses',{'vendor':'Train','amount':4000,'currency':'USD','category':'Travel'})
+call('POST','/catalog',{'description':'Consulting hour','unit':'hour','unit_price':15000,'kind':'service'})
+call('POST','/catalog',{'description':'Router','unit':'each','unit_price':9900,'kind':'product'})
 d=call('POST','/deals',{'lead_first_name':'Mary Ann','lead_last_name':'Smith','lead_company':'Smith & Co','lead_email':'ma@smith.test','value':500000,'note':'Needs M365 migration'})['id']
 call('POST','/deals',{'lead_first_name':'Bo','lead_last_name':'Li','stage':'meeting','value':120000})
-call('POST',f'/deals/{d}/activities',{'type':'note','text':'Called back'})
+call('POST','/activities',{'deal_id':d,'type':'note','text':'Called back'})
+import datetime; t=datetime.date.today()
+for n,dd in [('Call Acme',t),('Send proposal',t+datetime.timedelta(days=2)),('Chase invoice',t-datetime.timedelta(days=3))]: call('POST','/activities',{'text':n,'type':'task','contact_id':us,'due_date':dd.isoformat()})
 print('seeded',us,gb,p,i1,d)
