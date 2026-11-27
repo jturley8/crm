@@ -25,6 +25,19 @@ function applyTheme() {
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 document.querySelector('#userPop').addEventListener('click', e => { const b = e.target.closest('button[data-theme]'); if (!b) return; setPref('theme', b.dataset.theme); applyTheme(); if (location.hash.startsWith('#/settings')) settingsView(); });
 applyTheme();
+function applyZoom(z) {
+  if (z != null) setPref('zoom', String(z));
+  const v = Math.min(150, Math.max(80, parseInt(getPref('zoom', '100'), 10) || 100));
+  document.documentElement.style.zoom = v === 100 ? '' : String(v / 100);
+  const r = $('#zoomRange'); if (r) r.value = v;
+  const o = $('#zoomVal'); if (o) o.textContent = v + '%';
+  return v;
+}
+{ const step = d => applyZoom(Math.min(150, Math.max(80, applyZoom() + d)));
+  $('#zoomDn').onclick = () => step(-5); $('#zoomUp').onclick = () => step(5);
+  $('#zoomReset').onclick = () => applyZoom(100);
+  $('#zoomRange').oninput = e => applyZoom(+e.target.value); }
+applyZoom();
 let S = {}, COS = [];
 const scopeId = () => { try { return +localStorage.getItem('co') || 0; } catch { return 0; } };
 const coOf = id => COS.find(c => c.id == id) || COS[0] || {};
