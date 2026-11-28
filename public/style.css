@@ -4,7 +4,7 @@
 :root{
   --bg:#f5f7f6;--surface:#fff;--surface2:#f9fbfa;--text:#14201b;--muted:#5d6b65;--border:#e4e8e6;--border2:#d2d9d6;--hover:#f3f6f5;
   --nav:#fff;--nav-text:#46544e;--nav-hover:#f1f5f3;
-  --accent:#0a7f55;--accent-ink:var(--accent);--accent-hover:color-mix(in srgb,var(--accent) 86%,#000);--accent-soft:color-mix(in srgb,var(--accent) 10%,transparent);
+  --accent:#0a7f55;--accent-ink:color-mix(in srgb,var(--accent) 80%,#000);--accent-hover:color-mix(in srgb,var(--accent) 86%,#000);--accent-soft:color-mix(in srgb,var(--accent) 10%,transparent);
   --shadow:0 1px 0 #14201b08;--radius:14px;--r-ctl:10px;
   --ok-bg:#dff3e8;--ok-fg:#0b6b45;--bad-bg:#fde8e6;--bad-fg:#a4271c;--info-bg:#e3ecfd;--info-fg:#2a4fc0;--neutral-bg:#edf1ef;--neutral-fg:#4b5a54;
   --danger:#b42318;--danger-border:#f0c4c0;--late:#d9483b;--overlay:#0b120f80;
