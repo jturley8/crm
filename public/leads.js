@@ -202,6 +202,7 @@ async function editDeal(d = {}) {
     { name: 'title', label: 'What is it for? (optional, we will name it after the lead)' },
     ...(fresh ? [{ name: 'contact_id', label: 'Existing contact', type: 'select', options: [['', '— New person —'], ...people.map(c => [c.id, clientLabel(c)])] }] : []),
     ...NAME_FIELDS('lead_'), { name: 'lead_company', label: 'Company' }, { name: 'lead_email', label: 'Email', type: 'email' }, { name: 'lead_phone', label: 'Phone' },
+    ...(d.contact_id ? [] : [{ name: 'points', label: 'More emails and phone numbers', type: 'points' }]),
     { name: 'value', label: 'Estimated value', type: 'money' }, { name: 'currency', label: 'Currency', type: 'select', options: CURRENCIES },
     { name: 'source', label: 'Where did it come from?', type: 'select', managed: 'lead_sources' }, { name: 'stage', label: 'Stage', type: 'select', options: STAGES.map(([k, l]) => [k, l]) },
     { name: 'expected_close', label: 'Expected close date', type: 'date' }, { name: 'next_step', label: 'Next step' }, { name: 'next_step_date', label: 'Next step date', type: 'date' },
@@ -212,6 +213,7 @@ async function editDeal(d = {}) {
   });
   if (!v) return;
   cfPack(v); v.contact_id = v.contact_id ? +v.contact_id : null; if (!fresh) delete v.contact_id;
+  for (const x of v.points || []) learnList('point_labels', x.label);
   if (!v.title.trim() && !v.lead_first_name.trim() && !v.lead_last_name.trim() && !v.lead_company.trim()) return toast('Add a name, a company or a title', true);
   if (fresh) return (await post('/deals', v)).id;
   if (v.stage !== d.stage && v.stage === 'lost' && !d.lost_reason) { const r = await askLost({ ...d, title: v.title || d.title }); if (r === null) return; v.lost_reason = r; }
@@ -281,7 +283,7 @@ async function dealView(id) {
   const primary = !edit ? '' : d.open ? (d.quote_id ? quote : '<button class="btn primary" id="mkQuote">Create quote</button>') + '<button class="btn" id="won">Mark won</button><button class="btn" id="lost">Mark lost</button>'
     : d.stage === 'won' ? (d.project_id ? `<a class="btn" href="#/project/${d.project_id}">Project: ${esc(d.project_name)}</a>` : '<button class="btn primary" id="mkProject">Start project</button>') + (d.contact_id ? `<a class="btn" href="#/invoice/new?contact=${d.contact_id}">+ Invoice</a>` : '') + quote
       : '<button class="btn primary" id="reopen">Reopen</button>';
-  view(`<div class="bar"><h1 class="grow">${esc(d.title)} ${stageBadge(d.stage)}</h1>${primary}${edit ? `<details class="menu"><summary class="btn">More</summary><div class="pop"><button type="button" id="edit">Edit details</button>${d.contact_id ? '' : '<button type="button" id="convert">Add to contacts</button>'}${d.open && !d.project_id ? '<button type="button" id="mkProject2">Start a project</button>' : ''}${d.open && d.quote_id ? '' : ''}<button type="button" id="del" class="danger">Delete lead</button></div></details>` : ''}</div>
+  view(`<div class="bar"><h1 class="grow">${esc(d.title)} ${stageBadge(d.stage)}</h1>${primary}${edit ? `<details class="menu"><summary class="btn">More</summary><div class="pop"><button type="button" id="edit">Edit details</button><button type="button" id="share">Share contact</button>${d.contact_id ? '' : '<button type="button" id="convert">Add to contacts</button>'}${d.open && !d.project_id ? '<button type="button" id="mkProject2">Start a project</button>' : ''}${d.open && d.quote_id ? '' : ''}<button type="button" id="del" class="danger">Delete lead</button></div></details>` : ''}</div>
   ${steps}
   <div class="sumstrip"><div><span>Value</span><b>${d.value ? money(d.value, d.currency) : '—'}</b></div><div><span>Expected close</span><b>${d.expected_close ? esc(fdate(d.expected_close, L)) : '—'}</b></div><div><span>Source</span><b>${esc(d.source || '—')}</b></div><div><span>${d.open ? 'In this stage' : d.stage === 'won' ? 'Won' : 'Lost'}</span><b>${d.open ? d.days_in_stage + (d.days_in_stage === 1 ? ' day' : ' days') : esc(fdate((d.closed_at || '').slice(0, 10), L))}</b></div></div>
   ${d.stage === 'lost' ? `<div class="card"><b>Lost</b>${d.lost_reason ? ' · ' + esc(d.lost_reason) : ''}</div>` : ''}
@@ -298,6 +300,7 @@ async function dealView(id) {
   if ($('#reopen')) $('#reopen').onclick = run(() => moveStage(d, d.quote_id ? 'proposal' : 'contacted'));
   for (const b of ['#mkProject', '#mkProject2']) if ($(b)) $(b).onclick = guard(async () => { const r = await post(`/deals/${id}/project`); toast('Project started'); location.hash = '#/project/' + r.id; });
   if ($('#convert')) $('#convert').onclick = run(async () => { await post(`/deals/${id}/convert`); toast('Added to your contacts'); });
+  if ($('#share')) $('#share').onclick = guard(() => shareCard('deals', d.id, d.who || d.title));
   if ($('#edit')) $('#edit').onclick = guard(async () => { if (await editDeal(d)) reload(); });
   if ($('#del')) $('#del').onclick = guard(async () => { if (await confirmBox('Delete this lead and its notes? This cannot be undone.')) { await del('/deals/' + id); location.hash = '#/leads'; } });
 }
