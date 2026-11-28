@@ -1,3 +1,4 @@
+/* global layoutCard, layoutWire, layoutRead */   // defined in layout.js
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1504,6 +1505,7 @@ async function companyView(id, tab) {
   <section class="sset" id="c-invoicing" role="tabpanel" aria-labelledby="t-invoicing" ${coTab === 'invoicing' ? '' : 'hidden'}><h2>Invoicing</h2><p class="muted sd">Numbering, tax, terms and late fees for this company\'s invoices and quotes.</p>
     <div class="card"><h3>Numbering & terms</h3><div class="two">${F('invoice_prefix', 'Invoice prefix')}${F('next_invoice_number', 'Next number', 'number')}</div><div class="two">${F('quote_prefix', 'Quote prefix')}${F('next_quote_number', 'Next quote number', 'number')}</div><div class="two">${F('credit_prefix', 'Credit note prefix')}${F('next_credit_number', 'Next credit note number', 'number')}</div><p class="muted">Next numbers used: invoice <b>${esc((c.invoice_prefix || '') + (c.next_invoice_number || 1))}</b> · quote <b>${esc((c.quote_prefix || '') + (c.next_quote_number || 1001))}</b> · credit note <b>${esc((c.credit_prefix || 'CN-') + (c.next_credit_number || 1))}</b></p>${F('default_terms_days', 'Default payment terms (days)', 'number')}<p class="muted">A client can override the terms on their own record.</p></div>
     <div class="card"><h3>Default tax</h3><div class="two">${F('us_tax_label', 'US label')}${F('us_tax_rate', 'US rate %', 'number')}${F('gb_tax_label', 'UK label')}${F('gb_tax_rate', 'UK rate %', 'number')}</div><p class="muted">Applied to new invoices by client country; editable per invoice.</p></div>
+    ${isNew ? '' : layoutCard(c)}
     <div class="card"><h3>Terms & conditions</h3><p class="muted">Printed on the invoice page and PDF. Turn on the checkbox to make clients agree before they pay online.</p>${F('terms_text', 'Terms', 'textarea')}<div class="field"><label><input type="checkbox" data-k="require_terms" ${+c.require_terms ? 'checked' : ''}> Clients must agree before paying online</label></div></div>
     <div class="card"><h3>Late fees</h3><p class="muted">Adds one fee line to an unpaid sent invoice once it is this many days overdue. It is a percentage of the balance, added once, and you can switch it off on any single invoice.</p>
       <div class="field"><label><input type="checkbox" data-k="late_fee_on" ${+c.late_fee_on ? 'checked' : ''}> Add late fees automatically</label></div><div class="two">${F('late_fee_percent', 'Fee (% of balance)', 'number')}${F('late_fee_days', 'Days overdue first', 'number')}</div>${F('late_fee_label', 'Label on the invoice')}</div>
@@ -1521,11 +1523,12 @@ async function companyView(id, tab) {
   </section>
   </div>
   <div class="savebar"><button class="btn primary" id="save">${isNew ? 'Create company' : 'Save'}</button>${isNew ? '' : '<button class="btn danger" id="del">Delete company</button>'}</div>`);
-  wireTabNav(k => showCoTab(id, k));
+  wireTabNav(k => showCoTab(id, k)); if (!isNew) layoutWire(id);
   if ($('#cmail')) companyMail(id);
   $('#save').onclick = guard(async () => {
     const body = {}; document.querySelectorAll('[data-k]').forEach(el => body[el.dataset.k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.type === 'number' ? +el.value || 0 : el.value);
     if (!body.name.trim()) return toast('Company name required', true);
+    if (!isNew && $('#lyCard')) body.invoice_layout = JSON.stringify(layoutRead());
     if (isNew) { const r = await post('/companies', body); await refreshCompanies(); toast('Company created — add its logo'); location.hash = '#/company/' + r.id; }
     else { await put('/companies/' + id, body); await refreshCompanies(); toast('Saved'); companyView(id); }
   });

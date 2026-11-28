@@ -432,6 +432,20 @@ describe('exports, backups, PDFs', () => {
     const ot = await (await T.raw('GET', `/api/organizations/${oid}/vcard.vcf`)).text(); assert.match(ot, /X-ABShowAs:COMPANY/); assert.match(ot, /FN:Acme\\, Inc/); assert.match(ot, /TEL;TYPE=WORK:\+1 555 0199/);
     assert.equal((await api.post(`/contacts/${c}/vcard/email`, { to: '' })).status, 400);
   });
+  test('invoice layout: saved per company, validated, drawn in the PDF, preview works', async () => {
+    const co = (await api.get('/companies')).data[0];
+    const prev = async l => { const r = await T.raw('GET', `/api/companies/${co.id}/layout-preview.pdf` + (l ? '?l=' + encodeURIComponent(JSON.stringify(l)) : '')); assert.equal(r.status, 200); return Buffer.from(await r.arrayBuffer()); };
+    const std = await prev(); assert.equal(std.slice(0, 4).toString(), '%PDF');
+    const letter = await prev({ paper: 'LETTER', style: 'minimal', density: 'compact', show_qty: false, show_rate: false, show_bank: false, titles: { invoice: 'Tax invoice' }, labels: { amount: 'Total price' } });
+    assert.equal(letter.slice(0, 4).toString(), '%PDF'); assert.notDeepEqual(std, letter);
+    assert.equal((await T.raw('GET', `/api/companies/${co.id}/layout-preview.pdf?l=%7Bnope`)).status, 400);
+    const saved = await api.put('/companies/' + co.id, { invoice_layout: JSON.stringify({ paper: 'bogus', titles: { invoice: 'Tax invoice\nX'.repeat(20) }, show_logo: 'yes' }) }); assert.equal(saved.status, 200);
+    const back = (await api.get('/companies')).data.find(c => c.id === co.id), l = JSON.parse(back.invoice_layout);
+    assert.equal(l.paper, 'A4', 'unknown paper falls back'); assert.equal(l.show_logo, true, 'non-boolean ignored'); assert.ok(l.titles.invoice.length <= 30 && !/\n/.test(l.titles.invoice));
+    const id = await mkInvoice(); const pdf = await T.raw('GET', `/api/invoices/${id}/pdf`); assert.equal(pdf.status, 200);
+    assert.equal((await api.put('/companies/' + co.id, { invoice_layout: 'not json' })).status, 400);
+    await api.put('/companies/' + co.id, { invoice_layout: '' });
+  });
   test('statement PDF and search work', async () => {
     const r = await T.raw('GET', `/api/contacts/${US}/statement.pdf`); assert.equal(r.status, 200);
     const s = await api.get('/search?q=' + encodeURIComponent("%'; DROP TABLE contacts;--")); assert.equal(s.status, 200);
