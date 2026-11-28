@@ -196,3 +196,13 @@ test('a lead keeps extra labelled emails and phones, shares as vCard, and passes
   assert.equal((await api.get('/contacts/' + r.contact_id)).data.points.length, 1, 'extra phone moved to the new person');
   assert.equal((await get(id)).points.length, 1, 'lead now shows the person\'s points');
 });
+
+test('pipeline report: forecast by expected close month (weighted) and leads going quiet', async () => {
+  const iso = d => d.toISOString().slice(0, 10), now = new Date(), next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 15));
+  const a = await deal({ lead_name: 'Fc One', value: 100000, currency: 'USD', stage: 'proposal', expected_close: iso(next) });
+  await deal({ lead_name: 'Fc Late', value: 50000, currency: 'USD', stage: 'new', expected_close: '2020-01-01' });
+  const r = (await api.get('/reports/pipeline')).data;
+  const m = r.forecast.find(f => f.key === iso(next).slice(0, 7)); assert.ok(m && m.count >= 1 && m.weighted.USD >= 60000, 'next month, weighted at 60% for proposal');
+  assert.ok(r.forecast.find(f => f.key === 'overdue').count >= 1);
+  assert.ok(Array.isArray(r.stalled) && !r.stalled.some(x => x.id === a), 'a lead created today is not quiet');
+});
