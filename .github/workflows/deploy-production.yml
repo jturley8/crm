@@ -8,7 +8,7 @@ concurrency: deploy-production
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     environment: production
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN_PROD }}
@@ -26,7 +26,14 @@ jobs:
         if: env.FLY_API_TOKEN != ''
       - name: Deploy
         if: env.FLY_API_TOKEN != ''
-        run: flyctl deploy --config fly.production.toml --remote-only
+        # a deploy sometimes stalls (seen while pushing the image); each try gets 10 minutes, and a retry of the same commit is safe
+        run: |
+          for try in 1 2 3; do
+            echo "deploy attempt $try"
+            if timeout --signal=INT --kill-after=30s 10m flyctl deploy --config fly.production.toml --remote-only; then exit 0; fi
+            echo "attempt $try did not finish"; sleep 15
+          done
+          echo "deploy failed after 3 attempts"; exit 1
       - name: Smoke test
         if: env.FLY_API_TOKEN != ''
         run: |
