@@ -651,6 +651,7 @@ function recordPayment(invoiceId, p, trusted = false) {   // trusted = a verifie
   if (!Number.isFinite(amount) || !(amount > 0) || amount > 1e12) throw bad('Amount must be a positive number');
   if (!blank(p.date) && !isoDate(p.date)) throw bad('Invalid payment date');
   if (inv.status === 'void') throw bad('Cannot record a payment on a void invoice');
+  if (inv.status === 'draft' && !trusted) throw bad('This invoice is still a draft. Mark it as sent first, then record the payment');
   const method = S.str(30)(p.method || 'bank') || 'bank', ref = S.str(200)(p.reference);
   // manual entries can't exceed what is owed; a Stripe payment is always recorded because the money has actually arrived
   if (!trusted && amount > inv.balance) throw bad(`That is more than the balance due (${money(inv.balance, inv.currency, inv.locale)})`);
@@ -658,6 +659,7 @@ function recordPayment(invoiceId, p, trusted = false) {   // trusted = a verifie
     db.prepare('INSERT INTO payments (invoice_id,date,amount,method,reference) VALUES (?,?,?,?,?)')
       .run(invoiceId, p.date || today(), amount, method, ref || `manual-${token(6)}`);
   } catch (e) { if (/UNIQUE/.test(e.message)) return; throw e; }   // webhook retry → idempotent
+  if (inv.status === 'draft') db.prepare("UPDATE invoices SET status='sent' WHERE id=?").run(invoiceId);   // money has arrived, so it is no longer a draft
   logEvent(invoiceId, 'payment', `${money(amount, inv.currency, inv.locale)} via ${method}`);
   resync(invoiceId);
   if (trusted) { const co = getCompany(inv.company_id), after = getInvoiceBy('id', invoiceId); if (+co.notify_paid) notifyOwner(co, `Payment received: ${money(amount, inv.currency, inv.locale)} for ${inv.number}`, `${inv.contact_company || inv.contact_name} paid ${money(amount, inv.currency, inv.locale)} on invoice ${inv.number}.\n${after.balance > 0 ? 'Balance remaining: ' + money(after.balance, inv.currency, inv.locale) : 'The invoice is now paid in full.'}\n\n${BASE_URL}/#/invoice/${inv.id}`); }
@@ -731,6 +733,7 @@ api.put('/invoices/:id', wrap((req, res) => {
       if (Object.keys(f).length) db.prepare(`UPDATE invoices SET ${Object.keys(f).map(k => k + '=?').join(',')} WHERE id=?`).run(...Object.values(f), inv.id);
       if (items) setItems(inv.id, items);
       checkDeposit(inv.id);
+      if (inv.paid > 0) { const after = getInvoiceBy('id', inv.id); if (after.total !== inv.total) logEvent(inv.id, 'edited_after_payment', `${money(inv.total, inv.currency, inv.locale)} → ${money(after.total, inv.currency, inv.locale)}`); }   // visible in the history
       resync(inv.id);
     })();
   } catch (e) { if (/UNIQUE/.test(e.message)) throw bad('That invoice number is already used by this company'); throw e; }

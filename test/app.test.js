@@ -157,6 +157,14 @@ describe('payments & status logic', () => {
     await api.put('/invoices/' + id, { items: [{ description: 'Work', qty: 1, unit_price: 10000 }] });
     assert.equal((await inv(id)).status, 'paid');
   });
+  test('a payment on a draft is refused; editing after payment is logged', async () => {
+    const d = await mkInvoice({ status: 'draft' });
+    assert.equal((await api.post(`/invoices/${d}/payments`, { amount: 100 })).status, 400);
+    const id = await mkInvoice({ status: 'sent', tax_rate: 0 });
+    await api.post(`/invoices/${id}/payments`, { amount: 4000 });
+    await api.put('/invoices/' + id, { items: [{ description: 'Work', qty: 1, unit_price: 12000 }] });
+    assert.ok((await inv(id)).events.some(e => e.type === 'edited_after_payment'));
+  });
   test('currency cannot change once paid against', async () => {
     const id = await mkInvoice({ status: 'sent' });
     await api.post(`/invoices/${id}/payments`, { amount: 100 });
