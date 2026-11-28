@@ -70,14 +70,18 @@ module.exports = ({ api, wrap, bad, db, invScoped, filterInvoices, toCSV, today,
   const label = k => FIELDS[k][0];
   api.get('/reports/builder/fields', wrap((req, res) => res.json({ fields: Object.entries(FIELDS).map(([key, [l]]) => ({ key, label: l, money: MONEY.includes(key) })), groups: GROUPS.filter(Boolean).map(k => ({ key: k, label: label(k) })), defaults: clean({}, bad) })));
   api.get('/reports/builder/run', wrap((req, res) => res.json(run(parse(req), invScoped(req), filterInvoices))));
-  api.get('/reports/builder/run.csv', wrap((req, res) => {
-    const out = run(parse(req), invScoped(req), filterInvoices), m = k => MONEY.includes(k);
+  const csvOf = out => {
+    const m = k => MONEY.includes(k);
     const rows = out.groups
       ? out.groups.map(g => ({ [label(out.def.group_by)]: g.name, Currency: g.currency, Invoices: g.count, ...Object.fromEntries(MONEY.map(k => [label(k), g[k] / 100])) }))
       : out.rows.map(r => Object.fromEntries(out.def.columns.map(c => [label(c), m(c) ? r[c] / 100 : r[c]])));
+    return '\ufeff' + toCSV(rows);
+  };
+  api.get('/reports/builder/run.csv', wrap((req, res) => {
+    const csv = csvOf(run(parse(req), invScoped(req), filterInvoices));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="invoice-report-${today()}.csv"`);
-    res.send('﻿' + toCSV(rows));
+    res.send(csv);
   }));
   const one = id => db.prepare('SELECT * FROM saved_reports WHERE id=?').get(id);
   const out = r => ({ id: r.id, name: r.name, def: JSON.parse(r.def), by: r.created_by, updated_at: r.updated_at });
@@ -95,5 +99,6 @@ module.exports = ({ api, wrap, bad, db, invScoped, filterInvoices, toCSV, today,
     res.json(out(one(req.params.id)));
   }));
   api.delete('/reports/saved/:id', wrap((req, res) => { db.prepare('DELETE FROM saved_reports WHERE id=?').run(req.params.id); res.json({ ok: true }); }));
+  return { csvOf, label, runFor: (def, companyId) => run(clean(def, bad), invScoped({ query: companyId ? { company: companyId } : {} }), filterInvoices) };
 };
 module.exports.clean = clean; module.exports.run = run; module.exports.FIELDS = FIELDS;

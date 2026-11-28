@@ -10,7 +10,8 @@
   const isMoney = k => (meta.fields.find(f => f.key === k) || {}).money;
 
   async function reportBuilderView() {
-    [meta, saved] = await Promise.all([get('/reports/builder/fields'), get('/reports/saved')]);
+    let scheds = [];
+    [meta, saved, scheds] = await Promise.all([get('/reports/builder/fields'), get('/reports/saved'), get('/reports/schedules').catch(() => [])]);
     const people = can('contacts') ? await get('/contacts').catch(() => []) : [];
     current = null; def = JSON.parse(JSON.stringify(meta.defaults));
     const id = qsid(); if (id) { const r = saved.find(x => x.id == id); if (r) { current = r; def = JSON.parse(JSON.stringify(r.def)); } }
@@ -30,7 +31,7 @@
       <div class="rb2"><label>Currency<input id="rbCur" maxlength="3" placeholder="any" style="text-transform:uppercase"></label><label>Search<input id="rbQ" placeholder="number, client, item…"></label></div>
       <div class="rb2"><label>Total at least<input id="rbMin" inputmode="decimal"></label><label>Total at most<input id="rbMax" inputmode="decimal"></label></div>
       <div class="rb2" id="rbSortRow"><label>Sort by<select id="rbSort">${meta.fields.map(x => `<option value="${x.key}">${esc(x.label)}</option>`).join('')}</select></label><label>Order<select id="rbDir"><option value="desc">Newest / largest first</option><option value="asc">Oldest / smallest first</option></select></label></div>
-    </div><div class="rbmain" id="rbOut" aria-live="polite"></div></div>`);
+    </div><div class="rbmain"><div id="rbSched"></div><div id="rbOut" aria-live="polite"></div></div></div>`);
 
     const set = () => {   // definition -> controls
       $$('#rbCols input').forEach(c => c.checked = def.columns.includes(c.dataset.col));
@@ -93,7 +94,28 @@
     $('#rbDel').onclick = guard(async () => { if (current && await confirmBox(`Delete the report “${current.name}”?`)) { await del('/reports/saved/' + current.id); location.hash = '#/reports/builder'; } });
     $('#rbCsv').onclick = () => { read(); location.href = '/api/reports/builder/run.csv?d=' + qsOf(); };
     $('#rbPrint').onclick = () => window.print();
-    set(); run();
+
+    const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], HOURS = [...Array(24).keys()].map(h => [h, `${h % 12 || 12}:00 ${h < 12 ? 'am' : 'pm'}`]);
+    const when = x => `${x.frequency === 'daily' ? 'Every day' : x.frequency === 'weekly' ? 'Every ' + DAYS[x.weekday] : 'Day ' + x.day + ' of each month'} at ${HOURS[x.hour][1]}`;
+    const drawSched = () => {
+      const box = $('#rbSched'); if (!box) return;
+      if (!current) { box.innerHTML = '<p class="muted">Save this report to email it on a schedule.</p>'; return; }
+      const mine = scheds.filter(x => x.report_id === current.id);
+      box.innerHTML = `<div class="card"><div class="bar"><h3 class="grow">Email this report</h3><button class="btn sm" id="rbAddSched">Schedule an email</button></div>${mine.length ? mine.map(x => `<div class="rbs" data-id="${x.id}"><span><b>${esc(when(x))}</b> to ${esc(x.recipients)}${x.active ? '' : ' <span class="muted">(paused)</span>'}${x.last_error ? `<br><span class="neg">Last send failed: ${esc(x.last_error)}</span>` : x.last_sent ? `<br><span class="muted">Last sent ${esc(fdate(x.last_sent))}</span>` : ''}</span><span class="rbsb"><button class="btn sm" data-act="send">Send now</button><button class="btn sm" data-act="pause">${x.active ? 'Pause' : 'Resume'}</button><button class="btn sm danger" data-act="del">Remove</button></span></div>`).join('') : '<p class="muted">Not scheduled. Choose when and who receives it, with the full report attached as a spreadsheet.</p>'}</div>`;
+    };
+    $('#rbSched').addEventListener('click', guard(async e => {
+      if (e.target.closest('#rbAddSched')) {
+        const v = await modal('Schedule an email', [{ name: 'frequency', label: 'How often', type: 'select', options: [['daily', 'Every day'], ['weekly', 'Every week'], ['monthly', 'Every month']] }, { name: 'weekday', label: 'Day of the week (weekly)', type: 'select', options: DAYS.map((d, i) => [i, d]) }, { name: 'day', label: 'Day of the month (monthly, 1 to 28)', type: 'number' }, { name: 'hour', label: 'Time', type: 'select', options: HOURS }, { name: 'recipients', label: 'Send to (separate addresses with commas)' }], { frequency: 'weekly', weekday: 1, day: 1, hour: 8, recipients: ME.email && ME.email.includes('@') ? ME.email : '' }, { submit: 'Schedule' });
+        if (!v) return; read(); await put('/reports/saved/' + current.id, { name: current.name, def });
+        scheds.push(await post('/reports/schedules', { report_id: current.id, frequency: v.frequency, weekday: +v.weekday, day: +v.day || 1, hour: +v.hour, recipients: v.recipients })); toast('Scheduled'); drawSched(); return;
+      }
+      const row = e.target.closest('.rbs'), b = e.target.closest('[data-act]'); if (!row || !b) return;
+      const x = scheds.find(y => y.id == row.dataset.id);
+      if (b.dataset.act === 'send') { await post(`/reports/schedules/${x.id}/send`); toast('Sent. Check the inbox.'); }
+      else if (b.dataset.act === 'pause') { Object.assign(x, await put('/reports/schedules/' + x.id, { recipients: x.recipients, active: !x.active })); drawSched(); }
+      else if (await confirmBox('Stop emailing this report?')) { await del('/reports/schedules/' + x.id); scheds = scheds.filter(y => y !== x); drawSched(); }
+    }));
+    set(); run(); drawSched();
   }
   window.reportBuilderView = reportBuilderView;
   routes.push([/^\/reports\/builder$/, reportBuilderView]);

@@ -383,6 +383,13 @@ CREATE TABLE IF NOT EXISTS saved_reports (        -- invoice reports someone bui
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, def TEXT NOT NULL, created_by TEXT DEFAULT '',
   created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS report_schedules (      -- a saved invoice report emailed on a schedule
+  id INTEGER PRIMARY KEY, report_id INTEGER NOT NULL REFERENCES saved_reports(id) ON DELETE CASCADE,
+  frequency TEXT NOT NULL DEFAULT 'weekly',           -- daily | weekly | monthly
+  weekday INTEGER NOT NULL DEFAULT 1, day INTEGER NOT NULL DEFAULT 1, hour INTEGER NOT NULL DEFAULT 8,
+  recipients TEXT NOT NULL, company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,   -- company whose mailbox sends it (and, if set, whose invoices it covers)
+  active INTEGER NOT NULL DEFAULT 1, last_sent TEXT DEFAULT '', last_error TEXT DEFAULT '', created_by TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS contact_points (       -- extra emails and phone numbers; the main ones stay on the person / organization
   id INTEGER PRIMARY KEY,
   contact_id INTEGER REFERENCES contacts(id) ON DELETE CASCADE,

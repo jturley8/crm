@@ -283,7 +283,7 @@ const RULES = [   // [regex, areas needed to read, areas needed to write]   ('a|
   [/^\/(invoices|payments|reminders|credit-notes)(\/|$)/, ['invoices']],
   [/^\/expenses(\/|$)/, ['expenses']],
   [/^\/recurring(\/|$)/, ['recurring']],
-  [/^\/reports\/builder\//, ['reports', 'invoices']],
+  [/^\/reports\/(builder|schedules)(\/|$)/, ['reports', 'invoices']],
   [/^\/reports(\/|$)/, ['reports']],
   [/^\/phone\/format$/, []],
   [/^\/api-key$/, ['settings'], ['settings']],
@@ -1587,7 +1587,62 @@ api.get('/dashboard', wrap((req, res) => {
     recent: inv.slice(0, 6),
   });
 }));
-require('./reportbuilder')({ api, wrap, bad, db, invScoped, filterInvoices, toCSV: r => toCSV(r), today, actor });
+const RB = require('./reportbuilder')({ api, wrap, bad, db, invScoped, filterInvoices, toCSV: r => toCSV(r), today, actor });
+// ---------- invoice reports by email, on a schedule ----------
+const SCHED = { frequency: S.enm('daily', 'weekly', 'monthly'), weekday: S.int(0, 6), day: S.int(1, 28), hour: S.int(0, 23), company_id: S.fk('companies', true), active: S.bool };
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const schedOut = r => ({ ...r, active: !!r.active, report_name: db.prepare('SELECT name FROM saved_reports WHERE id=?').get(r.report_id)?.name || '' });
+function schedDue(r, now = new Date()) {                 // is this schedule due right now (business timezone), and not already sent today?
+  const t = today(); if (r.last_sent === t || hourNow() < r.hour) return false;
+  const dow = new Date(t + 'T00:00:00Z').getUTCDay(), dom = +t.slice(8, 10);
+  return r.frequency === 'daily' || (r.frequency === 'weekly' && dow === r.weekday) || (r.frequency === 'monthly' && dom === r.day);
+}
+async function sendReportEmail(r) {
+  const rep = db.prepare('SELECT * FROM saved_reports WHERE id=?').get(r.report_id); if (!rep) throw bad('That report no longer exists');
+  const co = getCompany(r.company_id), to = parseRecipients(r.recipients);
+  if (!mailOk(co.id)) throw bad('Email is not connected for this company. Connect it under Settings → Email & payments.');
+  const out = RB.runFor(JSON.parse(rep.def), r.company_id), lines = out.totals.map(t => `${t.currency}: ${t.count} invoice${t.count === 1 ? '' : 's'}, total ${money(t.total, t.currency)}, paid ${money(t.paid, t.currency)}, balance ${money(t.balance, t.currency)}`);
+  const subject = `${rep.name}: invoice report for ${today()}`;
+  const body = `Here is your report "${rep.name}" as of ${today()}.\n\n${out.count ? lines.join('\n') : 'No invoices match this report right now.'}\n\nThe full report is attached as a spreadsheet (CSV).`;
+  await sendMail({ co, to, subject, ...mailParts(co, body, `${BASE_URL}/#/reports/builder?id=${rep.id}`, 'Open the report'), attachments: [{ filename: `${rep.name.replace(/[^\w.-]+/g, '_')}-${today()}.csv`, content: RB.csvOf(out), contentType: 'text/csv; charset=utf-8' }] });
+}
+let schedBusy = false;
+async function runReportSchedules() {
+  if (!mailAvailable() || schedBusy) return 0;
+  schedBusy = true; let sent = 0;
+  try {
+    for (const r of db.prepare('SELECT * FROM report_schedules WHERE active=1').all()) {
+      if (!schedDue(r)) continue;
+      try { await sendReportEmail(r); db.prepare("UPDATE report_schedules SET last_sent=?, last_error='' WHERE id=?").run(today(), r.id); sent++; }
+      catch (e) { db.prepare('UPDATE report_schedules SET last_sent=?, last_error=? WHERE id=?').run(today(), String(e.message).slice(0, 300), r.id); }   // one try a day: no retry storm
+    }
+  } finally { schedBusy = false; }
+  return sent;
+}
+api.get('/reports/schedules', wrap((req, res) => res.json(db.prepare('SELECT * FROM report_schedules ORDER BY id').all().map(schedOut))));
+const schedBody = (b, forNew) => {
+  const d = clean(b, SCHED); if (!parseRecipients(b.recipients).length) throw bad('Add an email address to send it to');
+  d.recipients = parseRecipients(b.recipients).join(', ').slice(0, 500);
+  if (forNew) { d.frequency ??= 'weekly'; d.weekday ??= 1; d.day ??= 1; d.hour ??= 8; d.active = d.active === undefined ? 1 : +d.active; } else if (d.active !== undefined) d.active = +d.active;
+  return d;
+};
+api.post('/reports/schedules', wrap((req, res) => {
+  if (!db.prepare('SELECT 1 FROM saved_reports WHERE id=?').get(+req.body.report_id)) throw bad('Save the report first, then schedule it');
+  if (db.prepare('SELECT COUNT(*) c FROM report_schedules').get().c >= 50) throw bad('That is plenty of schedules. Remove some first');
+  const d = schedBody(req.body, true); d.report_id = +req.body.report_id; d.created_by = actor.getStore()?.name || '';
+  const id = insertRow('report_schedules', d); res.json(schedOut(db.prepare('SELECT * FROM report_schedules WHERE id=?').get(id)));
+}));
+api.put('/reports/schedules/:id', wrap((req, res) => {
+  if (!db.prepare('SELECT 1 FROM report_schedules WHERE id=?').get(req.params.id)) throw bad('Not found', 404);
+  const d = schedBody(req.body, false), k = Object.keys(d); db.prepare(`UPDATE report_schedules SET ${k.map(x => x + '=?').join(',')} WHERE id=?`).run(...Object.values(d), req.params.id);
+  res.json(schedOut(db.prepare('SELECT * FROM report_schedules WHERE id=?').get(req.params.id)));
+}));
+api.post('/reports/schedules/:id/send', wrap(async (req, res) => {      // "send it now" to check it arrives
+  const r = db.prepare('SELECT * FROM report_schedules WHERE id=?').get(req.params.id); if (!r) throw bad('Not found', 404);
+  try { await sendReportEmail(r); } catch (e) { throw bad(e.status ? e.message : 'Email could not be sent. ' + explainMailError(e), e.status || 502); }
+  res.json({ ok: true });
+}));
+api.delete('/reports/schedules/:id', wrap((req, res) => { db.prepare('DELETE FROM report_schedules WHERE id=?').run(req.params.id); res.json({ ok: true }); }));
 api.get('/reports', wrap((req, res) => {
   const s = getSettings(), base = s.base_currency, co = scope(req);
   const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : today().slice(0, 4);
@@ -2137,7 +2192,7 @@ api.get('/backups/:name', wrap((req, res, next) => {
 // ---------- import data from an older copy (an uploaded crm.db, or one of this server's own backups) ----------
 let importing = false;
 const keyFrom = t => { t = String(t || '').trim(); if (!t) return null; return /^[0-9a-f]{64}$/i.test(t) ? Buffer.from(t, 'hex') : crypto.createHash('sha256').update(t).digest(); };
-const IMPORT_TABLES = ['users', 'companies', 'organizations', 'contacts', 'projects', 'time_entries', 'quotes', 'invoices', 'payments', 'expenses', 'recurring', 'activities', 'deals', 'contact_points', 'saved_reports'];
+const IMPORT_TABLES = ['users', 'companies', 'organizations', 'contacts', 'projects', 'time_entries', 'quotes', 'invoices', 'payments', 'expenses', 'recurring', 'activities', 'deals', 'contact_points', 'saved_reports', 'report_schedules'];
 const countTables = h => Object.fromEntries(IMPORT_TABLES.map(t => { try { return [t, h.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n]; } catch { return [t, null]; } }));
 function openSource(file) {                                  // validate before anything is touched
   const fd = fs.openSync(file, 'r'), head = Buffer.alloc(16); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
@@ -3118,10 +3173,11 @@ if (require.main === module) {            // background jobs only run in the rea
   safely(runRecurring)(); safely(dailyBackup)(); setTimeout(safely(driveDaily), 20000);
   setInterval(safely(dailyBackup), 3600e3); setInterval(safely(driveDaily), 3600e3);
   setInterval(safely(runRecurring), 3 * 3600e3);
-  setInterval(safely(runReminders), 3600e3);
+  setInterval(safely(runReminders), 3600e3); setInterval(safely(runReportSchedules), 15 * 60e3);
   safely(runLateFees)(); setInterval(safely(runLateFees), 3600e3);
 }
 if (require.main === module) app.listen(PORT, () => console.log(`CRM v${VERSION.version} (build ${VERSION.build}) running at ${BASE_URL}  (Stripe ${stripe ? 'enabled' : 'not configured'}, email ${mailer ? 'enabled' : 'not configured'})`));
 app.runLateFees = runLateFees; app.explainMailError = explainMailError;
 app.driveDaily = driveDaily;           // exposed so tests can run the scheduler's once-a-day check
+app.runReportSchedules = runReportSchedules;   // exposed so tests can run the scheduler
 module.exports = app;
