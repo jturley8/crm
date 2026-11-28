@@ -15,11 +15,11 @@ with sync_playwright() as p:
         pg.reload(); pg.wait_for_selector('#shell:not(.hidden)')
         assert pg.evaluate("document.documentElement.style.zoom")=='1.15','not persisted'
         pg.goto(B+'#/invoices'); pg.wait_for_timeout(700)
-        assert pg.is_visible('#zoomUp'), 'zoom control not visible in header'
+        assert pg.is_visible('#zoomUp'), 'zoom control not visible in footer'
         print(' overflow',pg.evaluate("document.documentElement.scrollWidth>innerWidth*1.01"))
         if vp['width']>1000: pg.screenshot(path='/tmp/ui_zoom.png')
-        pg.evaluate("const r=document.querySelector('#zoomRange');r.value=80;r.dispatchEvent(new Event('input'))")
-        assert pg.evaluate("document.documentElement.style.zoom")=='0.8'
+        pg.evaluate("const r=document.querySelector('#zoomRange');r.value=75;r.dispatchEvent(new Event('input'))")
+        assert pg.evaluate("document.documentElement.style.zoom")=='0.75'
         pg.evaluate("document.querySelector('#zoomReset').click()"); assert pg.evaluate("document.documentElement.style.zoom")==''
         print(' ERRS',errs); assert not errs
     b.close()
