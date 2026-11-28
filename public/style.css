@@ -834,3 +834,10 @@ main{max-width:none;padding-left:clamp(20px,3.2vw,64px);padding-right:clamp(20px
 .fp-grid{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
 .setcol,.savebar{max-width:min(1100px,100%)}
 .owed,.tiles,.cards{max-width:none}
+
+/* previous / next on a record page */
+.stepper{display:inline-flex;align-items:center;gap:8px;order:-1;margin-right:6px}
+.stepper .btn.sm{min-width:34px;padding:0 10px;font-size:18px;line-height:1}
+.stepper .muted{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stepper .btn[disabled]{opacity:.35;pointer-events:none}
+@media print{.stepper{display:none}}

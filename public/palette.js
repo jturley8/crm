@@ -74,7 +74,7 @@
     if (!helpEl) {
       helpEl = document.createElement('div'); helpEl.className = 'cmdk hidden'; helpEl.setAttribute('role', 'dialog'); helpEl.setAttribute('aria-modal', 'true'); helpEl.setAttribute('aria-label', 'Keyboard shortcuts');
       const row = (k, t) => `<div class="kb"><span>${t}</span><span>${k.map(x => `<kbd>${x}</kbd>`).join(' ')}</span></div>`;
-      helpEl.innerHTML = `<div class="cmdk-box help"><h3>Keyboard shortcuts</h3>${row(['⌘/Ctrl', 'K'], 'Command palette: go anywhere, create anything, search records')}${row(['N'], 'New… menu')}${row(['/'], 'Search')}${row(['?'], 'This sheet')}${row(['Esc'], 'Close or cancel')}<h4>Go to</h4><div class="kbgrid">${Object.entries(GO_LABEL).map(([k, l]) => `<div class="kb"><span>${l}</span><span><kbd>G</kbd> <kbd>${k.toUpperCase()}</kbd></span></div>`).join('')}</div><p class="muted">Press <kbd>Esc</kbd> to close.</p></div>`;
+      helpEl.innerHTML = `<div class="cmdk-box help"><h3>Keyboard shortcuts</h3>${row(['⌘/Ctrl', 'K'], 'Command palette: go anywhere, create anything, search records')}${row(['[', ']'], 'Previous / next record (when opened from a list)')}${row(['N'], 'New… menu')}${row(['/'], 'Search')}${row(['?'], 'This sheet')}${row(['Esc'], 'Close or cancel')}<h4>Go to</h4><div class="kbgrid">${Object.entries(GO_LABEL).map(([k, l]) => `<div class="kb"><span>${l}</span><span><kbd>G</kbd> <kbd>${k.toUpperCase()}</kbd></span></div>`).join('')}</div><p class="muted">Press <kbd>Esc</kbd> to close.</p></div>`;
       document.body.appendChild(helpEl);
       helpEl.addEventListener('mousedown', e => { if (e.target === helpEl) helpEl.classList.add('hidden'); });
     }
