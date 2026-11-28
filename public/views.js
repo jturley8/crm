@@ -1,21 +1,22 @@
 /* Alternate views (build 9).
    Every list page gets a View switcher in the same place (after the page title) and remembers the choice per page:
-   Contacts / Products → List, Cards · Projects → List, Board, Cards · Invoices / Quotes → List, Cards, Board
-   Time → List, Cards, Week (timesheet grid) · Expenses → List, Cards, Categories · Follow-ups → List, Calendar.
+   Contacts / Products → List, Grid, Cards · Projects → List, Board, Cards · Invoices / Quotes → List, Grid, Cards, Board
+   Time → List, Grid, Cards, Week (timesheet grid) · Expenses → List, Grid, Cards, Categories · Follow-ups → List, Calendar.
+   List and Grid have a Density menu (Compact / Standard / Cozy), shared by every list. Grid is spreadsheet-style with resizable columns.
    Lists also get sortable columns and a column chooser. On a phone the default is Cards where there is one.
    The screens in app.js stay as they are: this file reads what they rendered and re-presents it, so the two cannot disagree. */
 (() => {
   'use strict';
-  const L = ['list', 'List'], C = ['cards', 'Cards'];
+  const L = ['list', 'List'], G = ['grid', 'Grid'], C = ['cards', 'Cards'];
   const PAGES = {
-    contacts: { modes: [L, C], key: () => 'contacts:' + (qs().get('tab') || getPref('contactsTab', 'people')) },
-    projects: { modes: [L, ['board', 'Board'], C], pref: 'projView', own: true },
-    invoices: { modes: [L, C, ['board', 'Board']], board: { cols: [['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid']] } },
-    quotes: { modes: [L, C, ['board', 'Board']], board: { cols: [['draft', 'Draft'], ['sent', 'Sent'], ['accepted', 'Accepted'], ['declined', 'Declined']], map: s => s === 'viewed' ? 'sent' : s === 'expired' ? 'declined' : s } },
-    time: { modes: [L, C, ['week', 'Week']] },
-    expenses: { modes: [L, C, ['categories', 'Categories']] },
+    contacts: { modes: [L, G, C], key: () => 'contacts:' + (qs().get('tab') || getPref('contactsTab', 'people')) },
+    projects: { modes: [L, ['board', 'Board'], C], pref: 'projView', own: true },        // has its own switcher; density still applies
+    invoices: { modes: [L, G, C, ['board', 'Board']], board: { cols: [['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid']] } },
+    quotes: { modes: [L, G, C, ['board', 'Board']], board: { cols: [['draft', 'Draft'], ['sent', 'Sent'], ['accepted', 'Accepted'], ['declined', 'Declined']], map: s => s === 'viewed' ? 'sent' : s === 'expired' ? 'declined' : s } },
+    time: { modes: [L, G, C, ['week', 'Week']] },
+    expenses: { modes: [L, G, C, ['categories', 'Categories']] },
     tasks: { modes: [L, ['calendar', 'Calendar']] },
-    products: { modes: [L, C] },
+    products: { modes: [L, G, C] },
   };
   const narrow = () => matchMedia('(max-width:640px)').matches;
   const prefName = (P, page) => P.pref || 'view:' + (P.key ? P.key() : page);
@@ -88,6 +89,41 @@
     d.querySelector('[data-reset]').onclick = () => { hidden = []; setPref(pk, '[]'); d.querySelectorAll('input[data-c]').forEach(x => x.checked = true); apply(); };
     document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
     bar.insertBefore(d, bar.querySelector('.mkbtns') || bar.querySelector('.btn.primary') || null); apply();
+  }
+
+  /* ---------- density (Compact / Standard / Cozy, like Outlook) and the grid ---------- */
+  const DENS = [['compact', 'Compact'], ['standard', 'Standard'], ['cozy', 'Cozy']];
+  const density = () => { const d = getPref('density', 'standard'); return DENS.some(x => x[0] === d) ? d : 'standard'; };
+  const applyDensity = () => { const m = document.getElementById('main'); if (m) DENS.forEach(([k]) => m.classList.toggle('dens-' + k, density() === k)); };
+  function densityPicker(bar) {
+    const d = document.createElement('details'); d.className = 'colpick denspick';
+    d.innerHTML = `<summary class="btn" aria-label="Row density">Density</summary><div class="pop" role="radiogroup" aria-label="Row density">${DENS.map(([k, l]) => `<label class="chk"><input type="radio" name="dens" value="${k}" ${density() === k ? 'checked' : ''}> ${l}</label>`).join('')}</div>`;
+    d.onchange = e => { if (e.target.name !== 'dens') return; setPref('density', e.target.value); applyDensity(); };
+    document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
+    bar.insertBefore(d, bar.querySelector('.colpick') || bar.querySelector('.mkbtns') || bar.querySelector('.btn.primary') || null);
+  }
+  function toGrid(tbl, key) {           // spreadsheet-style: gridlines, sticky header and first column, one line per cell, columns you can widen by dragging
+    const wrap = document.createElement('div'); wrap.className = 'gridwrap'; tbl.before(wrap); wrap.append(tbl); tbl.classList.add('sheetgrid');
+    if (tbl.tHead.rows[0].cells[0]?.querySelector('input')) {       // a tick-box column: keep the record's name pinned beside it too
+      tbl.classList.add('pick1');
+      const pin = () => { const w = tbl.tHead.rows[0].cells[0].getBoundingClientRect().width; for (const r of [...tbl.tHead.rows, ...bodyRows(tbl)]) if (r.cells[1]) r.cells[1].style.left = w + 'px'; };
+      requestAnimationFrame(pin);
+    }
+    const pk = 'gridw:' + key; let w; try { w = JSON.parse(getPref(pk, '{}')); } catch { w = {}; }
+    for (const tr of bodyRows(tbl)) for (const td of tr.cells) { const t = td.textContent.trim(); if (t && !td.title) td.title = t; }
+    [...tbl.tHead.rows[0].cells].forEach(th => {
+      const name = th.textContent.trim(); if (!name || th.querySelector('input')) return;
+      if (w[name]) th.style.width = th.style.minWidth = th.style.maxWidth = w[name] + 'px';
+      const h = document.createElement('span'); h.className = 'gres'; h.setAttribute('aria-hidden', 'true'); h.title = 'Drag to widen · double-click to reset'; th.append(h);
+      h.onclick = e => e.stopPropagation();               // not a sort click
+      h.ondblclick = e => { e.stopPropagation(); delete w[name]; setPref(pk, JSON.stringify(w)); th.style.width = th.style.minWidth = th.style.maxWidth = ''; };
+      h.onpointerdown = e => {
+        e.preventDefault(); e.stopPropagation(); h.setPointerCapture(e.pointerId);
+        const x0 = e.clientX, w0 = th.getBoundingClientRect().width;
+        h.onpointermove = ev => { const nw = Math.max(48, Math.min(800, Math.round(w0 + ev.clientX - x0))); th.style.width = th.style.minWidth = th.style.maxWidth = nw + 'px'; w[name] = nw; };
+        h.onpointerup = () => { h.onpointermove = h.onpointerup = null; setPref(pk, JSON.stringify(w)); };
+      };
+    });
   }
 
   /* ---------- cards and boards (re-presenting the rendered table) ---------- */
@@ -220,7 +256,9 @@
       h1.insertAdjacentHTML('afterend', `<div class="seg" role="group" aria-label="View">${P.modes.map(([k, l]) => `<button type="button" data-v="${k}" class="${k === mode ? 'on' : ''}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div>`);
       bar.querySelector('.seg[aria-label="View"]').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && b.dataset.v !== mode) { setPref(pref, b.dataset.v); route(); } };
     }
+    applyDensity();
     const tbl = m.querySelector(':scope > table'), key = P.key ? P.key() : page;
+    if (mode === 'list' || mode === 'grid' || P.own) densityPicker(bar);
     const fail = err => console.error('view', page, mode, err);
     if (mode === 'week') weekView(m, bar, key).catch(fail);
     else if (mode === 'categories') categoryView(m, bar, key).catch(fail);
@@ -229,8 +267,10 @@
     else if (mode === 'cards') toCards(tbl);
     else if (mode === 'board' && P.board) toBoard(tbl, P.board);
     else if (mode === 'list') { wireSort(tbl); colPicker(bar, tbl, key); }
+    else if (mode === 'grid') { wireSort(tbl); colPicker(bar, tbl, key); toGrid(tbl, key); }
     if (page === 'products' && mode === 'cards') m.querySelector('#pq')?.dispatchEvent(new Event('input'));   // keep the search box working on cards
   }
+  applyDensity();                                    // the chosen density applies to every table in the app
   document.addEventListener('keydown', e => { const c = e.target.closest?.('.vcard[data-href]'); if (c && e.key === 'Enter' && e.target === c) location.hash = c.dataset.href; });
   const main = document.getElementById('main');
   if (main) new MutationObserver(() => { try { enhance(); } catch (err) { console.error('views', err); } }).observe(main, { childList: true });
