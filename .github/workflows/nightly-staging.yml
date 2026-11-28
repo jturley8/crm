@@ -22,7 +22,7 @@ jobs:
         run: |
           curl -sf --retry 5 --retry-delay 10 "$STAGING_URL/healthz"
           code=$(curl -s -o /dev/null -w '%{http_code}' "$STAGING_URL/api/me"); [ "$code" = 401 ] || { echo "expected 401 when signed out, got $code"; exit 1; }
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         if: env.STAGING_URL != '' && env.STAGING_PASSWORD != ''
         with: { python-version: '3.12' }
       - name: Sign in and open every screen (read-only)
