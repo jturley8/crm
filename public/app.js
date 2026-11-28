@@ -372,6 +372,7 @@ async function dashboard() {
       <div class="stat"><span>Draft invoices</span><b>${d.drafts}</b></div></div>
   </div>
   ${todo ? `<div class="card setup"><div class="bar"><h3 class="grow">Get set up <small class="muted">${todo.steps.filter(x => x.done).length} of ${todo.steps.length} done</small></h3><button class="btn sm primary" id="setupGo">Start guided setup</button> <span class="link" id="setupX">Hide</span></div>${todo.steps.map(x => `<div class="step ${x.done ? 'done' : ''}"><span class="tick">${x.done ? '✓' : ''}</span>${x.done ? `<span>${esc(x.label)}</span>` : `<a href="${x.href}">${esc(x.label)}</a>`}</div>`).join('')}</div>` : ''}
+  ${attentionStrip(d)}
   ${pipelineStrip(d.pipeline)}
   <div class="two wide"><div><h2>Overdue invoices</h2>${invTable(d.overdue_invoices, 'No overdue invoices.')}</div>
   <div>${followupsPanel(d.tasks)}</div></div>
@@ -380,6 +381,17 @@ async function dashboard() {
   if ($('#setupX')) $('#setupX').onclick = guard(async () => { await post('/setup-status/dismiss'); dashboard(); });
   $('#main').onchange = guard(async e => { if (e.target.dataset.done) { await put('/activities/' + e.target.dataset.done, { done: 1 }); dashboard(); } });
   refreshBadge();
+}
+function attentionStrip(d) {
+  const od = d.overdue_invoices.length, fu = (d.tasks || []).length, ub = +d.unbilled_hours.toFixed(1), dr = d.drafts || 0;
+  const items = [
+    od && ['bad', plural(od, 'overdue invoice', 'overdue invoices'), '#/invoices?status=overdue', 'Chase payment'],
+    fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due', '#/tasks', 'Open tasks'],
+    ub > 0 && ['info', ub + ' unbilled hours', '#/projects?unbilled=1', 'Bill them'],
+    dr && ['mute', plural(dr, 'draft invoice', 'draft invoices'), '#/invoices?status=draft', 'Review and send']
+  ].filter(Boolean);
+  if (!items.length) return '<div class="attn ok"><b>All caught up.</b> Nothing overdue, unbilled or waiting on you.</div>';
+  return `<div class="attn"><h2>Needs attention</h2><div class="attnrow">${items.map(i => `<a class="attnit ${i[0]}" href="${i[2]}"><b>${esc(i[1])}</b><span>${i[3]}</span></a>`).join('')}</div></div>`;
 }
 function invTable(rows, emptyMsg = 'No invoices yet', pick = false) {
   if (!rows.length) return `<div class="empty">${emptyMsg}</div>`;
@@ -998,7 +1010,8 @@ async function reportsView() {
   const year = qs().get('year') || new Date().getFullYear();
   const [r, pl] = await Promise.all([get('/reports?year=' + year), can('contacts') ? get('/reports/pipeline').catch(() => null) : null]), max = Math.max(1, ...r.months.map(m => m.base));
   const yrs = [0, 1, 2, 3].map(i => new Date().getFullYear() - i);
-  view(`<div class="bar"><h1 class="grow">Reports</h1><select id="yr">${yrs.map(y => `<option ${y == year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
+  view(`<div class="printhead"><b>${esc((COS.find(c => c.id == scopeId()) || COS[0] || {}).name || 'Report')}</b><span>Reports for ${esc(year)} · generated ${esc(fdate(today()))}</span></div>
+  <div class="bar"><h1 class="grow">Reports</h1><button class="btn primary" id="rprint">Print / save as PDF</button><select id="yr">${yrs.map(y => `<option ${y == year ? 'selected' : ''}>${y}</option>`).join('')}</select><button class="btn" id="rcsv">Download CSV</button></div>
   <h2>Payments received by month (${esc(r.base)} equivalent, at each invoice's exchange rate)</h2>
   <div class="card"><div class="bars">${r.months.map(m => `<div title="${esc(curMap(m.by_currency))}"><i style="height:${m.base / max * 120}px"></i>${m.month.slice(5)}</div>`).join('')}</div>
   <p><b>Total ${money(Math.round(r.months.reduce((a, m) => a + m.base, 0)), r.base)}</b> · hover a bar for the original-currency breakdown</p></div>
@@ -1009,6 +1022,16 @@ async function reportsView() {
   ${can('invoices|quotes') ? `<h2>Sales by product &amp; service (${esc(r.year)})</h2>${r.items && r.items.length ? `<table><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Invoices</th><th class="r">Billed (before tax)</th></tr></thead><tbody>${r.items.map(x => `<tr><td>${esc(x.name)}${x.saved ? '' : ' <span class="tag" title="Not on your Products &amp; services list yet">not saved</span>'}</td><td class="r">${+(+x.qty).toFixed(2)}</td><td class="r">${x.invoices}</td><td class="r">${money(x.amount, x.currency)}</td></tr>`).join('')}</tbody></table><p class="muted">Sent and paid invoices issued in ${esc(r.year)}, grouped by line description. Drafts and void invoices are left out. <a href="#/products">Manage products &amp; services</a></p>` : '<div class="empty">No invoiced items this year.</div>'}` : ''}`);
   $('#main').insertAdjacentHTML('beforeend', pipelineReport(pl));
   $('#yr').onchange = () => location.hash = '#/reports?year=' + $('#yr').value;
+  $('#rprint').onclick = () => window.print();
+  $('#rcsv').onclick = () => {                                   // everything on this page, as one spreadsheet-friendly file
+    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, row = a => a.map(q).join(','), n = v => (v / 100).toFixed(2), L = [];
+    L.push(row(['Payments received by month (' + r.base + ' equivalent)', r.year]), row(['Month', 'Amount']), ...r.months.map(m => row([m.month, n(m.base)])), '');
+    L.push(row(['Profit and loss, cash basis']), row(['Currency', 'Payments received', 'Expenses', 'Net']), ...Object.entries(r.pnl).map(([c, v]) => row([c, n(v.income), n(v.expenses), n(v.income - v.expenses)])), '');
+    L.push(row(['By client (' + r.base + ')']), row(['Client', 'Amount']), ...r.clients.map(c => row([c.name, n(c.amount)])), '');
+    L.push(row(['Receivables ageing']), row(['Currency', 'Current', '1-30', '31-60', '60+']), ...Object.entries(r.aging).map(([c, b]) => row([c, ...['current', '1-30', '31-60', '60+'].map(k => n(b[k]))])), '');
+    L.push(row(['Tax on invoices issued']), row(['Tax', 'Amount']), ...Object.entries(r.tax).map(([k, v]) => { const [c, l] = k.split('|'); return row([l + ' (' + c + ')', n(v)]); }));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + L.join('\r\n')], { type: 'text/csv' })); a.download = `reports-${r.year}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
 }
 
 /* ---------- settings ---------- */
