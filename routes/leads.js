@@ -190,10 +190,18 @@ api.get('/reports/pipeline', wrap((req, res) => {
   const months = Array.from({ length: 12 }, (_, i) => { const dt = new Date(t + 'T00:00:00Z'); dt.setUTCMonth(dt.getUTCMonth() - (11 - i), 1); return { month: dt.toISOString().slice(0, 7), leads: 0, won: 0 }; });
   for (const d of recent) { const m = months.find(m => m.month === String(d.created_at).slice(0, 7)); if (m) m.leads++; }
   for (const d of won) { const m = months.find(m => m.month === String(d.closed_at).slice(0, 7)); if (m) m.won++; }
+  // forecast: open leads by expected close month (next 6 months, plus overdue and no date), weighted by stage odds
+  const fm = Array.from({ length: 6 }, (_, i) => { const dt = new Date(t.slice(0, 7) + '-01T00:00:00Z'); dt.setUTCMonth(dt.getUTCMonth() + i); return dt.toISOString().slice(0, 7); });
+  const fc = [{ key: 'overdue', label: 'Past their close date' }, ...fm.map(m => ({ key: m, label: m })), { key: 'later', label: 'Later' }, { key: 'none', label: 'No close date' }].map(x => ({ ...x, count: 0, value: {}, weighted: {} }));
+  for (const d of open) { const ec = String(d.expected_close || ''), k = !ec ? 'none' : ec < t ? 'overdue' : fm.includes(ec.slice(0, 7)) ? ec.slice(0, 7) : 'later', b = fc.find(x => x.key === k); b.count++; b.value[d.currency] = (b.value[d.currency] || 0) + d.value; b.weighted[d.currency] = (b.weighted[d.currency] || 0) + Math.round(d.value * STAGE_PROB[d.stage]); }
+  // stalled: open leads with no note, email or stage change for 14 days
+  const lastTouch = db.prepare("SELECT MAX(date) d FROM activities WHERE deal_id=? AND type<>'system'");
+  const stalled = open.map(d => { const a = lastTouch.get(d.id).d || '', u = String(d.updated_at || d.created_at || '').slice(0, 10), last = [a, u].sort().pop(); return { id: d.id, title: d.title, stage: d.stage, stage_label: STAGE_LABEL[d.stage], value: d.value, currency: d.currency, last, days: last ? Math.round((Date.parse(t) - Date.parse(last)) / 864e5) : null }; })
+    .filter(x => x.days === null || x.days >= 14).sort((a, b) => (b.days ?? 1e9) - (a.days ?? 1e9)).slice(0, 25);
   res.json({ funnel: OPEN_STAGES.map(s => ({ stage: s, label: STAGE_LABEL[s], count: open.filter(d => d.stage === s).length, value: sum(open.filter(d => d.stage === s)) })),
     open_count: open.length, open_value: sum(open), weighted: sum(open, d => Math.round(d.value * STAGE_PROB[d.stage])),
     won: won.length, lost: lost.length, win_rate: won.length + lost.length ? won.length / (won.length + lost.length) : null, won_value: sum(won), avg_days_to_win: days.length ? Math.round(days.reduce((a, b) => a + b, 0) / days.length) : null,
-    by_source: Object.values(bySrc).sort((a, b) => b.leads - a.leads), lost_reasons: Object.entries(reasons).map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n), months });
+    by_source: Object.values(bySrc).sort((a, b) => b.leads - a.leads), forecast: fc.filter(x => x.count || fm.includes(x.key)), stalled, lost_reasons: Object.entries(reasons).map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n), months });
 }));
 
 // ---------- public enquiry form: new leads from your website ----------
