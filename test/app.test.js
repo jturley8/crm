@@ -33,6 +33,14 @@ describe('auth & headers', () => {
     const r = await T.raw('POST', '/api/contacts', 'name=x', { 'content-type': 'application/x-www-form-urlencoded' });
     assert.equal(r.status, 415);
   });
+  test('sign-in tokens are stored hashed, so a copied database holds no usable session', async () => {
+    const sid = T.getCookie().split('=')[1];
+    const D = require('better-sqlite3'), fs = require('node:fs'), path = require('node:path');
+    const f = fs.readdirSync(T.dir).find(n => /\.(db|sqlite)$/.test(n));
+    const rows = new D(path.join(T.dir, f), { readonly: true }).prepare('SELECT token FROM sessions').all().map(r => r.token);
+    assert.ok(rows.length && !rows.includes(sid) && rows.every(x => x.length === 64));
+    assert.equal((await api.get('/contacts')).status, 200);
+  });
   test('malformed cookie does not crash the server', async () => {
     const r = await fetch(T.base + '/api/contacts', { headers: { cookie: 'sid=%E0%A4%A' } });
     assert.equal(r.status, 401);

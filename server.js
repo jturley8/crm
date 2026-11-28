@@ -247,12 +247,13 @@ const apiKeyUser = req => {                       // an optional read-only key f
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   return { id: 0, email: 'api-key', name: 'Read-only API key', group_name: 'API key', is_admin: false, owner: false, api: true, perms: Object.fromEntries(API_AREAS.map(x => [x, 'view'])) };
 };
+db.prepare('DELETE FROM sessions WHERE length(token)<>64').run();   // sessions made before tokens were hashed: those people sign in once more
 const authUser = req => {
   if (req._user !== undefined) return req._user;
   const t = cookie(req).sid; let u = null;
   if (!t && req.headers.authorization) { u = apiKeyUser(req); if (u) { if (!['GET', 'HEAD'].includes(req.method) || !API_PATHS.test(req.path)) { req._apiDenied = true; u = null; } return (req._user = u); } }
   if (t) {
-    const r = db.prepare(`SELECT s.expires, u.id, u.email, u.name, g.name AS group_name, g.is_admin, g.perms FROM sessions s JOIN users u ON u.id=s.user_id JOIN user_groups g ON g.id=u.group_id WHERE s.token=? AND u.active=1`).get(t);
+    const r = db.prepare(`SELECT s.expires, u.id, u.email, u.name, g.name AS group_name, g.is_admin, g.perms FROM sessions s JOIN users u ON u.id=s.user_id JOIN user_groups g ON g.id=u.group_id WHERE s.token=? AND u.active=1`).get(sha256(t));
     if (r && r.expires > Date.now()) u = { ...r, perms: permsOf(r), is_admin: !!r.is_admin, owner: r.id === ownerId };
   }
   return (req._user = u);
@@ -340,7 +341,7 @@ app.use(express.json({ limit: '5mb' }));
 function startSession(req, res, u, how = '') {
   const now = Date.now(), t = token(32), ip = req.ip;
   db.prepare('DELETE FROM sessions WHERE expires<?').run(now);
-  db.prepare("INSERT INTO sessions (token,expires,user_id,created,ip,ua) VALUES (?,?,?,datetime('now'),?,?)").run(t, now + 14 * 864e5, u.id, ip, String(req.headers['user-agent'] || '').slice(0, 200));
+  db.prepare("INSERT INTO sessions (token,expires,user_id,created,ip,ua) VALUES (?,?,?,datetime('now'),?,?)").run(sha256(t), now + 14 * 864e5, u.id, ip, String(req.headers['user-agent'] || '').slice(0, 200));
   db.prepare("UPDATE users SET last_login=datetime('now') WHERE id=?").run(u.id);
   audit('login', { user: u, ip, status: 200, ...(how ? { detail: how } : {}) });
   res.setHeader('Set-Cookie', `sid=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${14 * 86400}${SECURE || req.secure ? '; Secure' : ''}`);
@@ -404,7 +405,7 @@ app.post('/api/login', wrap((req, res) => {
   const keys = [ip, 'u:' + email];
   if (attempts.size > 5000) for (const [k, v] of attempts) if (!v.some(t => now - t < 15 * 60e3)) attempts.delete(k);
   const recent = k => (attempts.get(k) || []).filter(t => now - t < 15 * 60e3);
-  if (keys.some(k => recent(k).length >= 10)) throw bad('Too many attempts, try again later', 429);
+  if (keys.some(k => recent(k).length >= (k === ip ? 10 : 30))) throw bad('Too many attempts, try again later', 429);
   const u = db.prepare('SELECT * FROM users WHERE email=? AND active=1').get(email);
   const ok = bcrypt.compareSync(String(req.body.password || ''), u ? u.password_hash : DUMMY_HASH) && !!u;   // same work whether or not the account exists
   const fail = why => { for (const k of keys) attempts.set(k, [...recent(k), now]); audit('login_failed', { user: { name: email }, detail: why, status: 401, ip }); throw bad(why === 'wrong code' ? 'That code is not valid' : 'Wrong email or password', 401); };
@@ -418,7 +419,7 @@ app.post('/api/login', wrap((req, res) => {
   res.json({ ok: true });
 }));
 app.post('/api/logout', (req, res) => {
-  const t = cookie(req).sid; if (t) { audit('logout', { user: authUser(req), ip: req.ip, status: 200 }); db.prepare('DELETE FROM sessions WHERE token=?').run(t); }
+  const t = cookie(req).sid; if (t) { audit('logout', { user: authUser(req), ip: req.ip, status: 200 }); db.prepare('DELETE FROM sessions WHERE token=?').run(sha256(t)); }
   res.setHeader('Set-Cookie', 'sid=; HttpOnly; Path=/; Max-Age=0'); res.json({ ok: true });
 });
 app.get('/api/me', (req, res) => {
@@ -442,6 +443,15 @@ td{padding:9px 6px;border-bottom:1px solid #eef1f6;vertical-align:top}.r{text-al
 
 .muted{color:#667}.note{padding:10px 14px;border-radius:8px;margin-bottom:16px}.ok{background:#d6f5df}.warn{background:#fff3cd}
 @media print{body{background:#fff;padding:0}.sheet{box-shadow:none}.noprint{display:none}}
+body{-webkit-font-smoothing:antialiased;font-size:16px;line-height:1.55}
+.sheet{border:1px solid #e7eaf0;box-shadow:0 1px 2px #1c233010,0 8px 28px #1c23300d;border-radius:14px}
+td,.tot,.big,.big2{font-variant-numeric:tabular-nums}
+th{letter-spacing:.04em}
+.badge{letter-spacing:.03em}.badge.SENT,.badge.VIEWED{background:#e0ecff;color:#1d4ed8}.badge.DRAFT{background:#eceff3;color:#4b5563}
+.pay{box-shadow:0 1px 2px #0002;transition:filter .15s,transform .05s}.pay:hover{filter:brightness(1.08)}.pay:active{transform:translateY(1px)}
+.pay:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid color-mix(in srgb,var(--ac) 45%,transparent);outline-offset:2px}
+@media(max-width:600px){body{padding:10px}.sheet{padding:22px 18px}.tot{width:100%}.pay{width:100%;box-sizing:border-box;text-align:center}table{display:block;overflow-x:auto}}
+@media(prefers-color-scheme:dark){@media not print{body{background:#14161a;color:#e6e9ef}.sheet{background:#1c1f26;border-color:#2b303a;box-shadow:none}td{border-color:#2b303a}th{color:#9aa3b2}.box,.terms{background:#242932;color:#cfd5e0}.muted,.ldet{color:#9aa3b2}.badge{background:#2b303a;color:#cfd5e0}.badge.PAID{background:#14391f;color:#8fe0ab}.badge.OVERDUE{background:#4a1c1c;color:#ffb4b4}.ok{background:#14391f}.warn{background:#4a3b12}input,textarea{background:#14161a;color:#e6e9ef;border-color:#3a4150!important}.pay.alt{background:transparent}}}
 `;
 const depositDue = inv => inv.deposit > 0 && inv.paid === 0 && inv.status === 'sent' && inv.deposit < inv.balance ? inv.deposit : 0;
 // the contact as printed on documents: a person without an address of their own uses their organization's
@@ -1663,7 +1673,7 @@ api.post('/password', wrap((req, res) => {
   if (!bcrypt.compareSync(String(req.body.current || ''), row.password_hash)) throw bad('Current password is wrong', 401);
   if (String(req.body.next || '').length < 10) throw bad('Use at least 10 characters');
   db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(req.body.next, 10), me.id);
-  db.prepare('DELETE FROM sessions WHERE user_id=? AND token<>?').run(me.id, cookie(req).sid || '');   // sign out this person's other devices
+  db.prepare('DELETE FROM sessions WHERE user_id=? AND token<>?').run(me.id, sha256(cookie(req).sid || ''));   // sign out this person's other devices
   res.json({ ok: true });
 }));
 
@@ -1672,7 +1682,7 @@ const myRow = req => db.prepare('SELECT * FROM users WHERE id=?').get(authUser(r
 api.get('/account', wrap((req, res) => {
   const u = myRow(req), cur = cookie(req).sid;
   res.json({ name: u.name, email: u.email, totp_enabled: !!u.totp_enabled, recovery_left: JSON.parse(u.recovery_codes || '[]').length,
-    sessions: db.prepare('SELECT token,created,ip,ua,expires FROM sessions WHERE user_id=? AND expires>? ORDER BY created DESC').all(u.id, Date.now()).map(s => ({ id: crypto.createHash('sha256').update(s.token).digest('hex').slice(0, 16), created: s.created, ip: s.ip, ua: s.ua, current: s.token === cur })) });
+    sessions: db.prepare('SELECT token,created,ip,ua,expires FROM sessions WHERE user_id=? AND expires>? ORDER BY created DESC').all(u.id, Date.now()).map(s => ({ id: s.token.slice(0, 16), created: s.created, ip: s.ip, ua: s.ua, current: !!cur && s.token === sha256(cur) })) });
 }));
 api.post('/account/2fa/setup', wrap((req, res) => {
   const u = myRow(req); if (u.totp_enabled) throw bad('Two-factor sign-in is already on');
@@ -1698,7 +1708,7 @@ api.post('/account/2fa/disable', wrap((req, res) => {
   audit('2fa_disabled', { user: authUser(req), ip: req.ip, status: 200 });
   res.json({ ok: true });
 }));
-api.post('/account/sessions/revoke-others', wrap((req, res) => { db.prepare('DELETE FROM sessions WHERE user_id=? AND token<>?').run(authUser(req).id, cookie(req).sid || ''); res.json({ ok: true }); }));
+api.post('/account/sessions/revoke-others', wrap((req, res) => { db.prepare('DELETE FROM sessions WHERE user_id=? AND token<>?').run(authUser(req).id, sha256(cookie(req).sid || '')); res.json({ ok: true }); }));
 
 // ---------- user & group administration ----------
 const adminCount = (exceptUser = 0) => db.prepare('SELECT COUNT(*) n FROM users u JOIN user_groups g ON g.id=u.group_id WHERE g.is_admin=1 AND u.active=1 AND u.id<>?').get(exceptUser).n;
