@@ -2481,22 +2481,29 @@ api.get('/invoices/:id/pdf', wrap((req, res) => { const inv = getInvoiceBy('id',
 // ---------- email (SMTP) ----------
 const TPL = {
   invoice_subject: 'Invoice {number} from {company}',
-  invoice_body: 'Hi {first_name},\n\nPlease find invoice {number} for {amount}, due {due}.\n\nYou can view it and pay online here:\n{link}\n\nThank you,\n{company}',
+  invoice_body: 'Hi {first_name},\n\nHere is invoice {number} for {amount}, due {due}. The PDF is attached, and you can view it or pay online at the link below.\n\n{link}\n\nThank you,\n{company}',
   reminder_subject: 'Reminder: invoice {number} from {company}',
-  reminder_body: 'Hi {first_name},\n\nA friendly reminder that invoice {number} for {amount} was due on {due}. If it has already been paid, please disregard this note.\n\nYou can view and pay it online here:\n{link}\n\nThank you,\n{company}',
+  reminder_body: 'Hi {first_name},\n\nA quick reminder that invoice {number} for {amount} was due on {due}. If you have already paid, thank you, and please ignore this note.\n\n{link}\n\nThank you,\n{company}',
 };
 // ---- styled HTML version of the emails (the plain-text version is always sent too, so every mail client can read it) ----
-function emailHtml(co, body, link, label) {
+function emailHtml(co, body, link, label, facts) {
   const acc = hexOk(co.accent) ? co.accent : '#3b6cf6', e = esc;
-  const para = String(body).replace(/\r\n/g, '\n').split(/\n{2,}/).map(p => `<p style="margin:0 0 16px">${e(p.trim()).replace(/\n/g, '<br>').replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" style="color:${acc}">${u}</a>`)}</p>`).join('');
+  // the button carries the link, so a line that is only that link (and the sentence leading into it) is left out of the styled version; the plain-text version keeps it
+  const lines = p => link ? p.split('\n').filter(l => l.trim() !== link).join('\n').trim() : p;
+  // the button sits where the link was in the text; with no link in the text it goes after the message
+  let placed = false;
+  const parts = String(body).replace(/\r\n/g, '\n').split(/\n{2,}/).map(raw => { const t = raw.trim(), had = !!link && t.split('\n').some(l => l.trim() === link); return { had, p: lines(t) }; })
+    .filter(x => x.had || (x.p && !(link && /:$/.test(x.p) && !x.p.includes('\n') && x.p.length < 90)));
+  const para = parts.map(x => x.had && !x.p ? (placed = true, '@@BTN@@') : `<p style="margin:0 0 16px">${e(x.p).replace(/\n/g, '<br>').replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" style="color:${acc}">${u}</a>`)}</p>`).join('');
   const logo = co.logo && SECURE ? `<img src="${e(BASE_URL)}/logo/${co.id}?v=${co.logo_v || 0}" alt="${e(co.name)}" style="max-height:44px;max-width:200px;display:block;border:0">` : `<span style="font:700 20px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#111">${e(co.name)}</span>`;
+  const card = facts ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 22px;background:#f6f8fb;border-radius:12px"><tr><td style="padding:18px 20px;font:13px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667085">${e(facts.label)}<div style="font:700 28px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${acc};margin-top:2px">${e(facts.amount)}</div></td><td align="right" style="padding:18px 20px;font:13px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667085;vertical-align:top">${facts.rows.map(r => `${e(r[0])} <b style="color:#1c2330">${e(r[1])}</b>`).join('<br>')}</td></tr></table>` : '';
   const btn = link && label ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td style="background:${acc};border-radius:10px"><a href="${e(link)}" style="display:inline-block;padding:14px 30px;color:#fff;text-decoration:none;font-weight:600;font-size:16px">${e(label)}</a></td></tr></table>` : '';
   return `<!doctype html><html><body style="margin:0;padding:0;background:#f3f5f8"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f8;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:14px;border:1px solid #e7eaf0;border-top:5px solid ${acc}"><tr><td style="padding:28px 32px 8px">${logo}</td></tr>
-<tr><td style="padding:12px 32px 8px;font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2330">${para}${btn}</td></tr>
+<tr><td style="padding:12px 32px 8px;font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2330">${card}${placed ? para.replace('@@BTN@@', btn) : para + btn}</td></tr>
 <tr><td style="padding:16px 32px 26px;font:12.5px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667;border-top:1px solid #eef1f6">${e(co.name)}${co.email ? ` · <a href="mailto:${e(co.email)}" style="color:#667">${e(co.email)}</a>` : ''}</td></tr></table></td></tr></table></body></html>`;
 }
-const mailParts = (co, text, link, label) => ({ text, ...(co.email_html == null || +co.email_html ? { html: emailHtml(co, text, link, label) } : {}) });
+const mailParts = (co, text, link, label, facts) => ({ text, ...(co.email_html == null || +co.email_html ? { html: emailHtml(co, text, link, label, facts) } : {}) });
 function fillTemplate(inv, kind) {
   const co = getCompany(inv.company_id), c = db.prepare('SELECT * FROM contacts WHERE id=?').get(inv.contact_id);
   const vars = { number: inv.number, company: co.name, first_name: firstOf(c), amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale),
@@ -2520,7 +2527,7 @@ async function sendInvoiceEmail(inv, { to, subject, body, kind = 'invoice' }) {
     var subj = subject || fillTemplate(inv, kind).subject, txt = body || fillTemplate(inv, kind).body;
     await sendMail({ copy: true, co,
       replyTo: co.email || undefined, to,
-      subject: subj, ...mailParts(co, txt, `${BASE_URL}/pay/${inv.token}`, 'View and pay invoice'),
+      subject: subj, ...mailParts(co, txt, `${BASE_URL}/pay/${inv.token}`, inv.balance > 0 ? 'View and pay invoice' : 'View invoice', { label: inv.balance > 0 ? 'Amount due' : 'Total', amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale), rows: [['Invoice', inv.number], ['Due', fdate(inv.due_date, inv.locale)]] }),
       attachments: [{ filename: `${inv.number}.pdf`, content: await pdfBuffer(inv), contentType: 'application/pdf' }, ...emailFiles('invoice', inv.id)],
     });
   } catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
@@ -2753,7 +2760,7 @@ api.post('/quotes/:id/email', wrap(async (req, res) => {
   const to = parseRecipients(req.body.to), co = getCompany(q.company_id), d = fillQuoteTemplate(q);
   const subj = String(req.body.subject || '').slice(0, 300) || d.subject, txt = String(req.body.body || '').slice(0, 10000) || d.body;
   try { await sendMail({ copy: true, co, replyTo: co.email || undefined, to,
-    subject: subj, ...mailParts(co, txt, `${BASE_URL}/quote/${q.token}`, 'Review and accept quote'),
+    subject: subj, ...mailParts(co, txt, `${BASE_URL}/quote/${q.token}`, 'Review and accept quote', { label: 'Quote total', amount: money(q.total, q.currency, q.locale), rows: [['Quote', q.number], ['Valid until', fdate(q.due_date, q.locale)]] }),
     attachments: [{ filename: `${q.number}.pdf`, content: await quotePdfBuffer(q), contentType: 'application/pdf' }, ...emailFiles('quote', q.id)] }); }
   catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
   logSentEmail({ contact_id: q.contact_id, to, subject: subj, text: txt, attach: `${q.number}.pdf` });
