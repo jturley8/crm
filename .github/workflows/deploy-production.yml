@@ -1,9 +1,8 @@
 name: Deploy production
-# Runs when a release tag (build-N) is pushed, then waits for YOUR approval (GitHub environment "production") before touching live data.
-# Does nothing until the FLY_API_TOKEN_PROD secret is added. Roll back by re-running this workflow on an older tag.
+# Runs only when YOU start it: GitHub -> Actions -> "Deploy production" -> Run workflow (pick "main", or an older tag to roll back).
+# That click is the approval, which suits a free private repo; the "production" environment can add required reviewers on a paid plan.
+# Does nothing until the FLY_API_TOKEN_PROD secret is added.
 on:
-  push:
-    tags: ['build-*']
   workflow_dispatch:
 concurrency: deploy-production
 jobs:
