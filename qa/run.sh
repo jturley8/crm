@@ -29,6 +29,7 @@ step formpages formpages.py
 step palette palette.py
 step csv-import csv_import.py
 step stepper stepper.py
+step mobile-new mobile_new.py
 step reports-print reports_print.py
 step company-logo company_logo.py
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
