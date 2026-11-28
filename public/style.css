@@ -904,3 +904,5 @@ th.pickc,td.pickc{width:34px;padding-right:4px!important}
 #main table.sheetgrid td[data-ed="1"]{cursor:text}#main table.sheetgrid td[data-ed="1"]:hover{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
 #main table.sheetgrid td .ined{width:100%;min-width:140px;box-sizing:border-box;font:inherit;padding:4px 6px;margin:-4px 0}
 #main table.sheetgrid td.saved{background:color-mix(in srgb,#14703a 14%,var(--surface))!important;transition:background .8s}
+
+#results .rhead{padding:8px 12px 4px;font-size:12px}
