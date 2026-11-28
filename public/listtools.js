@@ -1,6 +1,6 @@
 /* List tools, on top of the list screens (loads before views.js so the tick-box column is in place before Grid/Cards read the table):
    1. Saved views: the filters, view, columns, density and sort of a list, saved by name ("Overdue UK clients") to your account.
-   2. Bulk actions on People: tick rows, then tag, set status, email, export (CSV or vCard) or delete.
+   2. Bulk actions on People, Leads (list view), Projects (list view) and Expenses: tick rows, then act on them all at once.
    3. Keyboard: j / k move through the rows, Enter (or o) opens, x ticks.
    4. Grid view: double-click a person's email, phone or status (or an organization's phone) to change it in place. */
 (() => {
@@ -73,34 +73,68 @@
     if (seg) seg.after(d); else bar.insertBefore(d, bar.querySelector('.mkbtns') || bar.querySelector('.btn.primary') || null);
   }
 
-  /* ---------- 2. bulk actions on People ---------- */
-  const peopleTable = () => /^#\/contacts/.test(location.hash) && (new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || getPref('contactsTab', 'people')) === 'people' ? main.querySelector(':scope > table') : null;
-  function addPicks(tbl) {
-    if (tbl.dataset.picks) return; tbl.dataset.picks = '1';
+  /* ---------- 2. bulk actions: People, Leads (list), Projects (list), Expenses ---------- */
+  const hashIs = re => re.test(location.hash);
+  const hrefId = tr => +((tr.dataset.href || '').split('/').pop()) || 0;
+  const csvCell = v => { const s = String(v ?? ''); return /[",\n\r]|^[=+\-@]/.test(s) ? '"' + (/^[=+\-@]/.test(s) ? "'" : '') + s.replace(/"/g, '""') + '"' : s; };
+  const csvOf = (rows, cols) => '﻿' + [cols.join(','), ...rows.map(r => cols.map(k => csvCell(r[k] && typeof r[k] === 'number' && /value|amount/.test(k) ? r[k] / 100 : r[k])).join(','))].join('\r\n');
+  const ask = async (title, field, submit) => (await modal(title, [field], {}, { submit })) || null;
+  const BULK = {
+    people: {
+      table: () => hashIs(/^#\/contacts/) && (new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || getPref('contactsTab', 'people')) === 'people' ? main.querySelector(':scope > table') : null,
+      id: hrefId, area: 'contacts', noun: ['person', 'people'], list: () => get('/contacts'), api: '/contacts/',
+      cols: ['name', 'first_name', 'last_name', 'company', 'job_title', 'email', 'phone', 'status', 'tags', 'street', 'address2', 'city', 'region', 'postcode', 'country'],
+      actions: [['tag', 'Add tag'], ['status', 'Set status'], ['email', 'Email'], ['csv', 'Export CSV'], ['vcf', 'Export vCard'], ['delete', 'Delete']],
+      deleteNote: 'and their projects, time and notes? People with invoices are kept.',
+    },
+    leads: {
+      table: () => hashIs(/^#\/leads/) ? main.querySelector('#leadBody > table') : null,
+      id: hrefId, area: 'contacts', noun: ['lead', 'leads'], list: () => get('/deals'), api: '/deals/',
+      cols: ['title', 'who', 'org', 'email', 'phone', 'stage', 'value', 'currency', 'source', 'expected_close', 'next_step', 'next_step_date', 'tags'],
+      actions: [['stage', 'Move to stage'], ['tag', 'Add tag'], ['csv', 'Export CSV'], ['delete', 'Delete']],
+    },
+    projects: {
+      table: () => hashIs(/^#\/projects(\?|$)/) && main.querySelector(':scope > table tr[data-href^="#/project/"]') ? main.querySelector(':scope > table') : null,
+      id: hrefId, area: 'projects', noun: ['project', 'projects'], list: () => get('/projects'), api: '/projects/',
+      cols: ['name', 'contact_name', 'contact_company', 'status', 'start_date', 'due_date', 'hours', 'unbilled_hours'],
+      actions: [['pstatus', 'Set status'], ['csv', 'Export CSV'], ['delete', 'Delete']],
+      deleteNote: 'and their time? Projects with invoices are kept.',
+    },
+    expenses: {
+      table: () => hashIs(/^#\/expenses(\?|$)/) && main.querySelector(':scope > table tr[data-eid]') ? main.querySelector(':scope > table') : null,
+      id: tr => +tr.dataset.eid || 0, area: 'expenses', noun: ['expense', 'expenses'], list: () => get('/expenses'), api: '/expenses/',
+      cols: ['date', 'vendor', 'category', 'amount', 'currency', 'billable', 'notes'],
+      actions: [['category', 'Set category'], ['billable', 'Billable'], ['notbillable', 'Not billable'], ['csv', 'Export CSV'], ['delete', 'Delete']],
+    },
+  };
+  const findBulk = () => { for (const [k, c] of Object.entries(BULK)) { const t = c.table(); if (t) return [k, c, t]; } return []; };
+  function addPicks(tbl, c) {
+    if (tbl.dataset.picks || !can(c.area, 'edit')) return; tbl.dataset.picks = '1';
     tbl.tHead.rows[0].insertAdjacentHTML('afterbegin', '<th class="pickc"><input type="checkbox" id="cpAll" aria-label="Select all shown"></th>');
-    for (const tr of tbl.tBodies[0].rows) { const id = (tr.dataset.href || '').split('/').pop(); tr.insertAdjacentHTML('afterbegin', `<td class="pickc"><input type="checkbox" class="cpick" value="${esc(id)}" aria-label="Select"></td>`); }
+    for (const tr of tbl.tBodies[0].rows) tr.insertAdjacentHTML('afterbegin', `<td class="pickc"><input type="checkbox" class="cpick" value="${c.id(tr)}" aria-label="Select"></td>`);
   }
   function bulkBar() {
-    const tbl = main.querySelector('table'); if (!tbl || !tbl.querySelector('.cpick') || main.querySelector('#cbulk')) return;
-    const holder = tbl.closest('.gridwrap') || tbl;
-    holder.insertAdjacentHTML('beforebegin', `<div class="bulk hidden" id="cbulk"><b id="cbulkN"></b><button class="btn sm" data-b="tag">Add tag</button><button class="btn sm" data-b="status">Set status</button><button class="btn sm" data-b="email">Email</button><button class="btn sm" data-b="csv">Export CSV</button><button class="btn sm" data-b="vcf">Export vCard</button><button class="btn sm danger" data-b="delete">Delete</button><button class="btn sm" data-b="clear">Clear</button></div>`);
+    const [kind, c] = findBulk(), tbl = main.querySelector('table .cpick')?.closest('table'); if (!kind || !tbl || main.querySelector('#cbulk')) return;
+    (tbl.closest('.gridwrap') || tbl).insertAdjacentHTML('beforebegin', `<div class="bulk hidden" id="cbulk"><b id="cbulkN"></b>${c.actions.map(([a, l]) => `<button class="btn sm ${a === 'delete' ? 'danger' : ''}" data-b="${a}">${l}</button>`).join('')}<button class="btn sm" data-b="clear">Clear</button></div>`);
     main.querySelector('#cbulk').addEventListener('click', guard(async e => {
-      const b = e.target.closest('[data-b]'); if (!b) return; const ids = picks(); if (!ids.length && b.dataset.b !== 'clear') return;
-      const act = b.dataset.b;
+      const b = e.target.closest('[data-b]'); if (!b) return; const ids = picks(), act = b.dataset.b;
       if (act === 'clear') { main.querySelectorAll('.cpick,#cpAll').forEach(x => x.checked = false); upd(); return; }
-      const people = (await get('/contacts')).filter(c => ids.includes(c.id));
-      const each = async (fn, done) => { let ok = 0, bad = 0; for (const c of people) { try { await fn(c); ok++; } catch { bad++; } } toast(`${done} ${ok}${bad ? `, ${bad} could not be changed` : ''}`, !!bad); route(); };
-      if (act === 'tag') { const v = await modal('Add a tag', [{ name: 'tag', label: `Tag to add to ${people.length} ${people.length === 1 ? 'person' : 'people'}` }], {}, { submit: 'Add tag' }); const t = String(v?.tag || '').trim(); if (!t) return; await each(c => put('/contacts/' + c.id, { tags: [...String(c.tags || '').split(',').filter(Boolean), t].join(',') }), 'Tagged'); }
-      else if (act === 'status') { const v = await modal('Set status', [{ name: 'status', label: 'New status', type: 'select', options: (LISTS.contact_statuses || ['lead', 'client', 'inactive']).map(s => [s, s]) }], {}, { submit: 'Set status' }); if (!v) return; await each(c => put('/contacts/' + c.id, { status: v.status }), 'Updated'); }
-      else if (act === 'email') { const to = people.map(c => c.email).filter(Boolean); if (!to.length) return toast('None of them has an email address', true); location.href = 'mailto:?bcc=' + encodeURIComponent(to.join(',')); if (to.length < people.length) toast(`${people.length - to.length} without an email address left out`); }
-      else if (act === 'csv') {
-        const cols = ['name', 'first_name', 'last_name', 'company', 'job_title', 'email', 'phone', 'status', 'tags', 'street', 'address2', 'city', 'region', 'postcode', 'country'];
-        const cell = v => { const s = String(v ?? ''); return /[",\n\r]|^[=+\-@]/.test(s) ? '"' + (/^[=+\-@]/.test(s) ? "'" : '') + s.replace(/"/g, '""') + '"' : s; };
-        download(new Blob(['﻿' + [cols.join(','), ...people.map(c => cols.map(k => cell(c[k])).join(','))].join('\r\n')], { type: 'text/csv' }), `people-${today()}.csv`);
-      } else if (act === 'vcf') {
-        const cards = []; for (const c of people) cards.push(await (await fetch(`/api/contacts/${c.id}/vcard.vcf`, { credentials: 'same-origin' })).text());
-        download(new Blob(cards, { type: 'text/vcard' }), `people-${today()}.vcf`);
-      } else if (act === 'delete') { if (!(await confirmBox(`Delete ${people.length} ${people.length === 1 ? 'person' : 'people'} and their projects, time and notes? People with invoices are kept.`))) return; await each(c => del('/contacts/' + c.id), 'Deleted'); }
+      if (!ids.length) return;
+      const recs = (await c.list()).filter(r => ids.includes(r.id)), n = recs.length, noun = c.noun[n === 1 ? 0 : 1];
+      const each = async (fn, done) => { let ok = 0, bad = 0, why = ''; for (const r of recs) { try { await fn(r); ok++; } catch (err) { bad++; why = why || err.message; } } toast(`${done} ${ok}${bad ? `. ${bad} not changed: ${why}` : ''}`, !!bad); route(); };
+          if (act === 'csv') return download(new Blob([csvOf(recs, c.cols)], { type: 'text/csv' }), `${c.noun[1]}-${today()}.csv`);
+      if (act === 'delete') { if (await confirmBox(`Delete ${n} ${noun}${c.deleteNote ? ' ' + c.deleteNote : '?'}`)) await each(r => del(c.api + r.id), 'Deleted'); return; }
+      if (act === 'tag') { const v = await ask('Add a tag', { name: 'tag', label: `Tag to add to ${n} ${noun}` }, 'Add tag'); const t = String(v?.tag || '').trim(); if (t) await each(r => put(c.api + r.id, { tags: [...String(r.tags || '').split(',').filter(Boolean), t].join(',') }), 'Tagged'); return; }
+      if (act === 'status') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: (LISTS.contact_statuses || ['lead', 'client', 'inactive']).map(x => [x, x]) }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
+      if (act === 'pstatus') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: [['proposed', 'Proposed'], ['active', 'Active'], ['on_hold', 'On hold'], ['done', 'Done']] }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
+      if (act === 'stage') {
+        const v = await modal('Move to stage', [{ name: 'stage', label: 'Stage', type: 'select', options: STAGES }, { name: 'lost_reason', label: 'Why were they lost? (only for Lost)' }], { stage: 'contacted' }, { submit: 'Move' });
+        if (v) await each(r => post(`/deals/${r.id}/stage`, { stage: v.stage, lost_reason: v.stage === 'lost' ? v.lost_reason : undefined }), 'Moved'); return;
+      }
+      if (act === 'category') { const v = await ask('Set category', { name: 'category', label: 'Category', list: LISTS.expense_categories || [] }, 'Set category'); const cat = String(v?.category || '').trim(); if (cat) { await each(r => put(c.api + r.id, { category: cat }), 'Updated'); if (typeof learnList === 'function') learnList('expense_categories', cat); } return; }
+      if (act === 'billable' || act === 'notbillable') { await each(r => put(c.api + r.id, { billable: act === 'billable' ? 1 : 0 }), 'Updated'); return; }
+      if (act === 'email') { const to = recs.map(r => r.email).filter(Boolean); if (!to.length) return toast('None of them has an email address', true); location.href = 'mailto:?bcc=' + encodeURIComponent(to.join(',')); if (to.length < n) toast(`${n - to.length} without an email address left out`); return; }
+      if (act === 'vcf') { const cards = []; for (const r of recs) cards.push(await (await fetch(`/api/contacts/${r.id}/vcard.vcf`, { credentials: 'same-origin' })).text()); download(new Blob(cards, { type: 'text/vcard' }), `people-${today()}.vcf`); }
     }));
   }
   const picks = () => [...main.querySelectorAll('.cpick:checked')].map(x => +x.value).filter(Boolean);
@@ -167,10 +201,13 @@
   main.addEventListener('dblclick', () => clearTimeout(openTimer), true);
 
   /* ---------- wiring ---------- */
-  new MutationObserver(() => {
-    at = -1;
-    const page = pageOf(); if (!page) return;
-    const t = peopleTable(); if (t) addPicks(t);                                                 // now, before views.js re-presents the table
-    requestAnimationFrame(() => { const bar = main.querySelector('.bar'); if (bar && bar.dataset.vw) { viewsMenu(bar, page); restoreSort(); } if (main.querySelector('.cpick')) bulkBar(); });
-  }).observe(main, { childList: true });
+  let queued = false;
+  new MutationObserver(muts => {
+    const page = pageOf(), [, c, t] = findBulk();
+    if (t) addPicks(t, c);                                                       // now, before views.js re-presents the table
+    if (!muts.some(m => m.target === main) && queued) return;
+    if (muts.some(m => m.target === main)) at = -1;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; const bar = main.querySelector('.bar'); if (page && bar && bar.dataset.vw) { viewsMenu(bar, page); restoreSort(); } if (main.querySelector('.cpick')) bulkBar(); });
+  }).observe(main, { childList: true, subtree: true });
 })();

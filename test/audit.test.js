@@ -61,3 +61,12 @@ test('saved list views live in the account: validated, per person, size-limited'
   const big = { contacts: Array.from({ length: 30 }, (_, i) => ({ name: 'v' + i, hash: '#/contacts?q=' + 'x'.repeat(990), cols: 'y'.repeat(2000) })) };
   assert.equal((await api.put('/account/views', { views: { ...big, invoices: big.contacts.map(x => ({ ...x, hash: '#/invoices?q=' + 'x'.repeat(990) })) } })).status, 400);
 });
+
+test('payments on a void invoice cannot be removed', async () => {
+  const i = await inv(A); await api.post(`/invoices/${i}/status`, { status: 'sent' });
+  await api.post(`/invoices/${i}/payments`, { amount: 2000, method: 'bank', reference: 'void-keep-1' });
+  await api.post(`/invoices/${i}/status`, { status: 'void' });
+  const pid = (await api.get('/invoices/' + i)).data.payments[0].id;
+  const r = await api.del('/payments/' + pid); assert.equal(r.status, 400); assert.match(r.data.error, /void/);
+  assert.equal((await api.get('/invoices/' + i)).data.payments.length, 1);
+});

@@ -218,6 +218,7 @@ api.delete('/payments/:id', wrap((req, res) => {
   const p = db.prepare('SELECT * FROM payments WHERE id=?').get(req.params.id);
   if (!p) throw bad('Not found', 404);
   const inv = getInvoiceBy('id', p.invoice_id);
+  if (inv.status === 'void') throw bad('This invoice is void, so its payments are kept as a record. Record a refund instead if money was returned.');
   db.prepare('DELETE FROM payments WHERE id=?').run(p.id);
   logEvent(p.invoice_id, 'payment_removed', money(p.amount, inv.currency, inv.locale));
   resync(p.invoice_id);
