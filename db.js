@@ -328,6 +328,7 @@ addCol('sessions', 'created', 'TEXT');
 addCol('sessions', 'ip', 'TEXT');
 addCol('sessions', 'ua', 'TEXT');
 addCol('users', 'totp_secret', 'TEXT');
+addCol('users', 'saved_views', "TEXT DEFAULT '{}'");           // each person's saved list views (filters, columns, sort), so they follow them to every device
 addCol('users', 'totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
 addCol('users', 'totp_last', 'INTEGER NOT NULL DEFAULT 0');
 addCol('users', 'recovery_codes', "TEXT NOT NULL DEFAULT '[]'");

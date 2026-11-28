@@ -15,6 +15,11 @@ with sync_playwright() as p:
     th=pg.locator('thead th.sortable').filter(has_text='Name').first; th.click(); th.click(); pg.wait_for_timeout(150)
     pg.click('.svmenu summary'); pg.click('.svmenu [data-save]'); pg.fill('#modalRoot input[name=name]','Leads named Lt'); pg.keyboard.press('Enter'); pg.wait_for_timeout(300)
     pg.goto(B+'#/contacts?tab=people'); pg.wait_for_selector('.cpick'); pg.wait_for_timeout(300); assert pg.locator('tbody tr').count()>2
+    # the view follows the account: a fresh browser signed in as the same person sees it
+    p2=b.new_context(viewport={'width':1360,'height':860}).new_page(); p2.goto(B); p2.wait_for_selector('#login:not(.hidden), #shell:not(.hidden)')
+    if p2.locator('#login:not(.hidden)').count(): p2.fill('#email','admin'); p2.fill('#pw','testpassword123'); p2.click('#loginBtn')
+    p2.wait_for_selector('#shell:not(.hidden)'); p2.evaluate("localStorage.setItem('contactsTab','people')"); p2.goto(B+'#/contacts?tab=people'); p2.wait_for_selector('.svmenu'); p2.wait_for_timeout(600)
+    p2.click('.svmenu summary'); assert p2.locator('.svmenu .svgo').filter(has_text='Leads named Lt').count()==1, 'saved view on another device'; p2.close()
     pg.click('.svmenu summary'); pg.click('.svmenu .svgo'); pg.wait_for_timeout(700)
     names=pg.locator('tbody tr td:nth-child(2)').all_inner_texts(); print('after view',pg.url,names)
     assert 'status=lead' in pg.url and len(names)==2 and 'Lt Cat' in names[0], names

@@ -51,3 +51,13 @@ test('per-company email settings get their own permission rule (it used to be sh
   assert.deepEqual(r[1], ['settings']); assert.deepEqual(r[2], ['settings']);
   assert.deepEqual(app.ruleFor('/companies/1')[1], [], 'everyone may still read companies');
 });
+
+test('saved list views live in the account: validated, per person, size-limited', async () => {
+  const v = { contacts: [{ name: 'Leads', hash: '#/contacts?tab=people&status=lead', mode: 'grid', density: 'compact', sort: { col: 'Name', dir: 'descending' } }, { name: 'Bad', hash: 'javascript:alert(1)' }], nope: [{ name: 'x', hash: '#/x' }] };
+  const r = await api.put('/account/views', { views: v }); assert.equal(r.status, 200);
+  assert.deepEqual(Object.keys(r.data), ['contacts']); assert.equal(r.data.contacts.length, 1, 'a non-app link is dropped');
+  assert.equal((await api.get('/account/views')).data.contacts[0].sort.dir, 'descending');
+  assert.equal((await api.put('/account/views', { views: [] })).status, 400);
+  const big = { contacts: Array.from({ length: 30 }, (_, i) => ({ name: 'v' + i, hash: '#/contacts?q=' + 'x'.repeat(990), cols: 'y'.repeat(2000) })) };
+  assert.equal((await api.put('/account/views', { views: { ...big, invoices: big.contacts.map(x => ({ ...x, hash: '#/invoices?q=' + 'x'.repeat(990) })) } })).status, 400);
+});
