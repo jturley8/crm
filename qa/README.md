@@ -21,3 +21,28 @@ Staging is a second copy of the app with its own database and password, updated 
 6. Run the first deploy: GitHub → Actions → "Deploy staging" → Run workflow. From then on every merge to `main` that passes CI redeploys it.
 
 Open `https://jturley8-crm-staging.fly.dev`, sign in as `admin` with that password, and try the build. Use fake data only.
+
+## Going further: everything that runs by itself
+
+| What | File | Needs |
+|---|---|---|
+| Phone alerts on deploys and failures | `.github/actions/notify` | Secret `NTFY_TOPIC` (and the free ntfy app, subscribed to that topic) |
+| Auto-merge when CI is green | `automerge.yml` | Repo setting "Allow auto-merge", branch rule requiring the `check` job, then label a PR `automerge` |
+| A temporary copy of the app per PR | `preview.yml` | Secrets `FLY_API_TOKEN_ORG` (`fly tokens create org`) and `PREVIEW_PASSWORD` |
+| Nightly check of staging | `nightly-staging.yml`, `qa/staging_smoke.py` | Variable `STAGING_URL`, secret `STAGING_PASSWORD` (the staging admin password) |
+| Weekly dependency updates | `dependabot.yml` | Nothing. Dependabot PRs run CI like any other |
+| Production on Fly.io | `deploy-production.yml`, `fly.production.toml` | See below |
+
+Every workflow skips itself quietly until its secret or variable exists.
+
+### Production (one-time setup)
+1. `fly apps create jturley8-crm` (change `app` in `fly.production.toml` if taken).
+2. `fly volumes create crm_data --size 3 --region lax --app jturley8-crm`
+3. `fly secrets set CRM_PASSWORD='a-different-long-password' --app jturley8-crm`
+4. Keep 30 days of automatic volume snapshots: `fly volumes list --app jturley8-crm`, then `fly volumes update <volume-id> --snapshot-retention 30`.
+5. `fly tokens create deploy --app jturley8-crm` and save it as secret `FLY_API_TOKEN_PROD`.
+6. In GitHub: Settings → Environments → New environment `production` → tick "Required reviewers" and add yourself. This is the approval button.
+7. Release: `npm run release`, then `git push origin main --follow-tags` (or `git push origin build-N`). The workflow waits for your approval, deploys, checks `/healthz` and notifies you.
+8. Roll back: Actions → "Deploy production" → run it on an older `build-N` tag.
+
+Before real data goes in: restore a backup once on staging, and sign up for a free uptime monitor (UptimeRobot, Better Stack) pointed at `https://<app>.fly.dev/healthz`.

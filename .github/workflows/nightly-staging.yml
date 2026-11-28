@@ -1,0 +1,38 @@
+name: Nightly staging check
+# Every night: is staging up, and do the main screens load without errors? Notifies you if not. Skips until STAGING_URL is set.
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      STAGING_URL: ${{ vars.STAGING_URL }}
+      STAGING_PASSWORD: ${{ secrets.STAGING_PASSWORD }}
+    steps:
+      - name: Skip when not configured
+        if: env.STAGING_URL == ''
+        run: echo "Repository variable STAGING_URL not set, skipping."
+      - uses: actions/checkout@v5
+        if: env.STAGING_URL != ''
+      - name: Is it up
+        if: env.STAGING_URL != ''
+        run: |
+          curl -sf --retry 5 --retry-delay 10 "$STAGING_URL/healthz"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$STAGING_URL/api/me"); [ "$code" = 401 ] || { echo "expected 401 when signed out, got $code"; exit 1; }
+      - uses: actions/setup-python@v6
+        if: env.STAGING_URL != '' && env.STAGING_PASSWORD != ''
+        with: { python-version: '3.12' }
+      - name: Sign in and open every screen (read-only)
+        if: env.STAGING_URL != '' && env.STAGING_PASSWORD != ''
+        run: pip install playwright && playwright install --with-deps chromium && python3 qa/staging_smoke.py
+      - name: Notify
+        if: failure() && env.STAGING_URL != ''
+        uses: ./.github/actions/notify
+        with:
+          topic: ${{ secrets.NTFY_TOPIC }}
+          title: Staging check FAILED
+          message: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          priority: high

@@ -1,0 +1,15 @@
+name: Notify
+description: Phone/desktop notification through ntfy.sh. Does nothing unless the NTFY_TOPIC secret is passed in.
+inputs:
+  topic: { description: ntfy topic, required: false, default: '' }
+  title: { required: true }
+  message: { required: true }
+  priority: { required: false, default: default }
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env: { TOPIC: '${{ inputs.topic }}', TITLE: '${{ inputs.title }}', MSG: '${{ inputs.message }}', PRIO: '${{ inputs.priority }}' }
+      run: |
+        [ -z "$TOPIC" ] && { echo "NTFY_TOPIC not set, skipping notification."; exit 0; }
+        curl -sS -H "Title: $TITLE" -H "Priority: $PRIO" -d "$MSG" "https://ntfy.sh/$TOPIC" >/dev/null || echo "notification failed (ignored)"
