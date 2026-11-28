@@ -1505,6 +1505,14 @@ api.post('/api-key', wrap((req, res) => {         // makes (or replaces) the key
   audit('api_key_created', { user: authUser(req), ip: req.ip }); res.json({ key });
 }));
 api.delete('/api-key', wrap((req, res) => { if (!authUser(req).is_admin) throw bad('Only an administrator can manage the API key', 403); setSetting('api_key_hash', ''); setSetting('api_key_at', ''); audit('api_key_removed', { user: authUser(req), ip: req.ip }); res.json({ on: false }); }));
+const adminOnly = req => { if (!authUser(req).is_admin) throw bad('Only an administrator can manage phone sync', 403); };
+api.get('/phone-sync', wrap((req, res) => { adminOnly(req); res.json({ on: !!getSettings().sync_key_hash, created: getSettings().sync_key_at || '', server: BASE_URL }); }));
+api.post('/phone-sync', wrap((req, res) => {       // makes (or replaces) the phone-sync key; shown once, only a hash is kept
+  adminOnly(req); const key = 'crm_ps_' + crypto.randomBytes(32).toString('base64url');
+  setSetting('sync_key_hash', sha256(key)); setSetting('sync_key_at', new Date().toISOString()); audit('phone_sync_key_created', { user: authUser(req), ip: req.ip }); res.json({ key, server: BASE_URL });
+}));
+api.delete('/phone-sync', wrap((req, res) => { adminOnly(req); setSetting('sync_key_hash', ''); setSetting('sync_key_at', ''); audit('phone_sync_key_removed', { user: authUser(req), ip: req.ip }); res.json({ on: false }); }));
+require('./carddav')({ app, express, db, getSettings, sha256, crypto, vcardOf: c => vcardOf(c), vcardOfOrg: o => vcardOfOrg(o) });
 api.put('/custom-fields', wrap((req, res) => {          // the extra fields shown on people and leads: [{label, type: text|number|date}]
   const list = req.body.fields; if (!Array.isArray(list)) throw bad('Fields must be a list'); if (list.length > 20) throw bad('At most 20 custom fields');
   const old = customFieldDefs(), out = [], seen = new Set();
