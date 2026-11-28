@@ -25,7 +25,7 @@ api.get('/dashboard', wrap((req, res) => {
     recent: inv.slice(0, 6),
   });
 }));
-const RB = require('../reportbuilder')({ api, wrap, bad, db, invScoped, filterInvoices, toCSV: r => ctx.toCSV(r), today, actor });
+const RB = require('../lib/reportbuilder')({ api, wrap, bad, db, invScoped, filterInvoices, toCSV: r => ctx.toCSV(r), today, actor });
 // ---------- invoice reports by email, on a schedule ----------
 const SCHED = { frequency: S.enm('daily', 'weekly', 'monthly'), weekday: S.int(0, 6), day: S.int(1, 28), hour: S.int(0, 23), company_id: S.fk('companies', true), active: S.bool };
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

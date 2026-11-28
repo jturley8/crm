@@ -5,7 +5,7 @@ const {
   S, actor, api, app, bad, blank, cfg, clean, crypto, db, getSettings, mailers, setSetting, taskRows, token, wrap
 } = ctx;
 // ---------- companies (the businesses you invoice from) ----------
-const { layoutClean, layoutOf } = require('../invoicelayout');
+const { layoutClean, layoutOf } = require('../lib/invoicelayout');
 const COMPANY_SCHEMA = { invoice_layout: v => { if (blank(v)) return ''; let o; try { o = typeof v === 'string' ? JSON.parse(v) : v; } catch { throw bad('The layout could not be read'); } return JSON.stringify(layoutClean(o)); }, name: S.str(200, true), address: S.str(1000), email: S.email, tax_id: S.str(60), invoice_prefix: S.str(20), next_invoice_number: S.int(1, 1e9), default_terms_days: S.int(0, 365),
   us_tax_label: S.str(40), us_tax_rate: S.num(0, 100), gb_tax_label: S.str(40), gb_tax_rate: S.num(0, 100), bank_USD: S.str(2000), bank_GBP: S.str(2000), bank_EUR: S.str(2000), invoice_footer: S.str(2000),
   accent: v => { if (!hexOk(v)) throw bad('Invalid colour'); return v; }, email_subject: S.str(300), email_body: S.str(5000), reminder_subject: S.str(300), reminder_body: S.str(5000),
