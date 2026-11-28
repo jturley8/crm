@@ -863,3 +863,10 @@ main{max-width:none;padding-left:clamp(20px,3.2vw,64px);padding-right:clamp(20px
 
 .pgmore{display:flex;gap:10px;align-items:center;justify-content:center;padding:12px 0}
 @media print{tr[hidden]{display:table-row!important}.pgmore{display:none!important}}
+
+/* person timeline: notes, emails and money in one stream */
+.notes .tlf{margin:2px 0 10px}
+.tl2[data-f=notes]>[data-kind]:not([data-kind=notes]),.tl2[data-f=email]>[data-kind]:not([data-kind=email]),.tl2[data-f=money]>[data-kind]:not([data-kind=money]){display:none}
+.note.tlm .nt a{color:var(--text);text-decoration:none}.note.tlm .nt a:hover{text-decoration:underline}
+.note.tlm .dot{background:color-mix(in srgb,var(--accent) 55%,var(--muted))}.note.tlm.good .dot{background:#14703a}
+.badge.ty-invoice,.badge.ty-quote,.badge.ty-credit{background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:color-mix(in srgb,var(--accent) 70%,var(--text))}

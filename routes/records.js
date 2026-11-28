@@ -3,7 +3,7 @@
 module.exports = ctx => {
 const {
   CURRENCIES, LOCALES, S, actor, api, audit, authUser, bad, blank, can, clean, createInvoice, db, explainMailError, getCompany, getSettings,
-  listInvoices, mailOk, parseAddress, scope, sendMail, today, wrap
+  listInvoices, mailOk, money, parseAddress, scope, sendMail, today, wrap
 } = ctx;
 // ---------- generic CRUD ----------
 const SCHEMAS = {
@@ -304,6 +304,23 @@ api.post('/contacts/:id/vcard/email', wrap(async (req, res) => {
   catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
   ctx.logSentEmail({ contact_id: c.id, to, subject, text, attach: `${c.name}.vcf` }); res.json({ ok: true });
 }));
+// the money side of a client's history, for the timeline beside their notes: invoice events, payments, quotes and credit notes
+const INV_EVENT = { created: 'created', sent: 'marked as sent', emailed: 'emailed', viewed: 'opened by the client', payment: 'payment received', paid: 'paid in full', void: 'voided', payment_removed: 'payment removed', reopened: 'reopened (balance due again)', auto_reminder: 'overdue reminder sent', edited_after_payment: 'edited after a payment', late_fee: 'late fee added', terms: 'terms agreed', refund: 'refund recorded', warning: 'needs attention' };
+function moneyTimeline(contactId, u) {
+  const out = [];
+  if (can(u, 'invoices')) {
+    for (const e of db.prepare(`SELECT e.at, e.type, e.detail, e.by, i.id, i.number FROM invoice_events e JOIN invoices i ON i.id=e.invoice_id WHERE i.contact_id=? AND e.type IN (${Object.keys(INV_EVENT).map(() => '?').join(',')}) ORDER BY e.id DESC LIMIT 300`).all(contactId, ...Object.keys(INV_EVENT)))
+      out.push({ at: e.at, kind: 'invoice', label: 'Invoice', text: `${e.number} ${INV_EVENT[e.type]}${e.detail && !['created'].includes(e.type) ? ': ' + e.detail : ''}`, by: e.by || '', href: `#/invoice/${e.id}`, good: ['payment', 'paid'].includes(e.type) });
+    for (const c of db.prepare('SELECT id, number, date, currency, reason, created_at FROM credit_notes WHERE contact_id=? ORDER BY id DESC LIMIT 50').all(contactId))
+      out.push({ at: c.created_at || c.date, kind: 'credit', label: 'Credit note', text: `${c.number} for ${money(ctx.creditTotals(c.id).total, c.currency)}${c.reason ? ': ' + c.reason : ''}`, href: `#/credit/${c.id}` });
+  }
+  if (can(u, 'quotes')) for (const q of db.prepare(`${ctx.QUOTE_SQL} WHERE q.contact_id=? ORDER BY q.id DESC LIMIT 50`).all(contactId).map(ctx.decorateQuote)) {
+    const amt = money(q.total, q.currency), add = (at, what, good) => at && out.push({ at, kind: 'quote', label: 'Quote', text: `${q.number} (${amt}) ${what}`, href: `#/quote/${q.id}`, good });
+    add(q.created_at || q.issue_date, 'created'); add(q.sent_at, 'sent'); add(q.viewed_at, 'opened by the client');
+    if (q.responded_at) add(q.responded_at, q.status === 'accepted' ? `accepted by ${q.response_name || 'the client'}` : `declined by ${q.response_name || 'the client'}`, q.status === 'accepted');
+  }
+  return out.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 300);
+}
 api.get('/contacts/:id', wrap((req, res) => {
   const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(req.params.id);
   if (!c) throw bad('Not found', 404);
@@ -314,6 +331,7 @@ api.get('/contacts/:id', wrap((req, res) => {
   c.deals = can(u, 'contacts') ? db.prepare(`${ctx.DEAL_SQL} WHERE d.contact_id=? ORDER BY d.id DESC`).all(c.id).map(ctx.dealOut) : [];
   c.invoices = can(u, 'invoices') ? listInvoices('WHERE i.contact_id=?', c.id) : [];
   c.recurring = can(u, 'recurring') ? db.prepare('SELECT * FROM recurring WHERE contact_id=?').all(c.id) : [];
+  c.money = moneyTimeline(c.id, u);
   if (!can(u, 'contacts')) { c.notes = ''; }
   res.json(c);
 }));

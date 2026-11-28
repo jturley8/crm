@@ -474,6 +474,17 @@ describe('exports, backups, PDFs', () => {
     h = await page(); assert.match(h, /TAX INVOICE/); assert.doesNotMatch(h, />Qty</); assert.doesNotMatch(h, />Rate</); assert.match(h, /Please pay/); assert.match(h, />Price</);
     await api.put('/companies/' + co.id, { invoice_layout: '' });
   });
+  test('a person carries a money timeline: invoice events, payments, quotes and credit notes, newest first', async () => {
+    const c = (await api.post('/contacts', { name: 'Tim Line', country: 'US', email: 'tim@line.example' })).data.id;
+    const id = await mkInvoice({ contact_id: c }); await api.post(`/invoices/${id}/status`, { status: 'sent' });
+    await api.post(`/invoices/${id}/payments`, { amount: 4000, method: 'bank', reference: 'tl-1' });
+    const q = (await api.post('/quotes', { contact_id: c, items: [{ description: 'Plan', qty: 1, unit_price: 50000 }] })).data.id;
+    const m = (await api.get('/contacts/' + c)).data.money;
+    assert.ok(m.some(x => x.kind === 'invoice' && /payment received/.test(x.text) && x.good), 'payment');
+    assert.ok(m.some(x => x.kind === 'invoice' && /marked as sent/.test(x.text)), 'sent');
+    assert.ok(m.some(x => x.kind === 'quote' && x.href === '#/quote/' + q), 'quote');
+    assert.ok(m.every((x, i) => !i || String(m[i - 1].at) >= String(x.at)), 'newest first');
+  });
   test('statement PDF and search work', async () => {
     const r = await T.raw('GET', `/api/contacts/${US}/statement.pdf`); assert.equal(r.status, 200);
     const s = await api.get('/search?q=' + encodeURIComponent("%'; DROP TABLE contacts;--")); assert.equal(s.status, 200);

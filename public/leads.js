@@ -98,6 +98,21 @@ function noteItem(a, t, L, parent, o) {
     <div class="nm muted">${esc(fdate(a.date, L))}${a.by ? ' · ' + esc(a.by) : ''}${about}</div></div>
     ${edit ? `<div class="na"><span class="link" data-pin="${a.id}">${+a.pinned ? 'Unpin' : 'Pin'}</span><span class="link" data-editnote="${a.id}">Edit</span><span class="link" data-delnote="${a.id}" aria-label="Delete note">✕</span></div>` : ''}</div>`;
 }
+/* notes and, on a person, the money side of their history (invoices, payments, quotes, credit notes) in one timeline */
+const TL_FILTERS = [['all', 'All'], ['notes', 'Notes'], ['email', 'Emails'], ['money', 'Money']];
+const tlFilter = () => { const f = getPref('tlFilter', 'all'); return TL_FILTERS.some(x => x[0] === f) ? f : 'all'; };
+const tlKind = a => a.type === 'email' ? 'email' : a.type === 'system' ? 'system' : 'notes';
+function moneyItem(m, L) {
+  return `<div class="note tlm ${m.good ? 'good' : ''}" data-kind="money"><span class="dot"></span><div class="nb"><div class="nh"><span class="badge ty-${esc(m.kind)}">${esc(m.label)}</span></div>
+    <div class="nt"><a href="${esc(m.href)}">${esc(m.text)}</a></div><div class="nm muted">${esc(fdate(String(m.at).slice(0, 10), L))}${m.by ? ' · ' + esc(m.by) : ''}</div></div></div>`;
+}
+function timelineHtml(notes, money, t, L, parent, o) {
+  const tag = (html, kind) => html.replace(/^<div /, `<div data-kind="${kind}" `);
+  const pinned = notes.filter(a => +a.pinned), rest = notes.filter(a => !+a.pinned);
+  const items = [...rest.map(a => ({ d: String(a.date || ''), html: tag(noteItem(a, t, L, parent, o), tlKind(a)) })), ...(money || []).map(m => ({ d: String(m.at || '').slice(0, 10), html: moneyItem(m, L), money: true }))];
+  items.sort((x, y) => y.d.localeCompare(x.d) || (x.money === y.money ? 0 : x.money ? 1 : -1));
+  return [...pinned.map(a => tag(noteItem(a, t, L, parent, o), tlKind(a))), ...items.map(x => x.html)].join('');
+}
 function notesCard(parent, notes, o = {}) {
   const t = today(), L = o.locale || (S && S.default_locale) || 'en-US', edit = can('contacts', 'edit');
   const composer = edit ? `<form class="composer" data-composer='${esc(JSON.stringify(parent))}'>
@@ -105,12 +120,15 @@ function notesCard(parent, notes, o = {}) {
     <textarea name="text" rows="2" placeholder="Write a note, log a call or set a follow-up…  (Ctrl/⌘+Enter to add)" aria-label="Note"></textarea>
     <div class="crow"><span class="muted">Follow up:</span><button type="button" class="btn sm" data-fu="1">Tomorrow</button><button type="button" class="btn sm" data-fu="7">In a week</button><button type="button" class="btn sm" data-fu="30">In a month</button><input type="date" name="due" aria-label="Follow-up date"><label class="pin"><input type="checkbox" name="pin"> Pin</label><button class="btn primary sm">Add</button></div></form>` : '';
   const mailable = edit && (parent.contact_id || parent.deal_id);
-  return `<div class="card notes"><div class="bar"><b class="grow">Notes &amp; follow-ups</b>${mailable ? `<button type="button" class="btn sm" data-compose='${esc(JSON.stringify(parent))}'>Email</button>` : ''}${notes.filter(n => n.type !== 'system').length ? `<span class="muted">${notes.filter(n => n.type !== 'system').length}</span>` : ''}</div>${composer}
-    <div class="tl2">${notes.map(a => noteItem(a, t, L, parent, o)).join('') || '<div class="muted" style="padding:6px 0">Nothing here yet.</div>'}</div></div>`;
+  return `<div class="card notes"><div class="bar"><b class="grow">${o.money ? "Activity" : "Notes &amp; follow-ups"}</b>${mailable ? `<button type="button" class="btn sm" data-compose='${esc(JSON.stringify(parent))}'>Email</button>` : ''}${notes.filter(n => n.type !== 'system').length ? `<span class="muted">${notes.filter(n => n.type !== 'system').length}</span>` : ''}</div>${composer}
+    ${o.money ? `<div class="seg tlf" role="group" aria-label="Show in timeline">${TL_FILTERS.map(([k, l]) => `<button type="button" data-tlf="${k}" class="${k === tlFilter() ? 'on' : ''}" aria-pressed="${k === tlFilter()}">${l}</button>`).join('')}</div>` : ''}
+    <div class="tl2" data-f="${o.money ? tlFilter() : 'all'}">${timelineHtml(notes, o.money, t, L, parent, o) || '<div class="muted" style="padding:6px 0">Nothing here yet.</div>'}</div></div>`;
 }
 function wireNotes(reload) {
   const m = $('#main'), sig = { signal: viewAbort.signal };
   m.addEventListener('click', guard(async e => {
+    const tf = e.target.closest('[data-tlf]');
+    if (tf) { setPref('tlFilter', tf.dataset.tlf); const box = tf.closest('.notes'); box.querySelector('.tl2').dataset.f = tf.dataset.tlf; box.querySelectorAll('[data-tlf]').forEach(b => { b.classList.toggle('on', b === tf); b.setAttribute('aria-pressed', b === tf); }); return; }
     const cb = e.target.closest('[data-compose]');
     if (cb) { if (await composeEmail(JSON.parse(cb.dataset.compose))) reload(); return; }
     const el = e.target.closest('[data-fu],[data-pin],[data-editnote],[data-delnote]'); if (!el) return;
