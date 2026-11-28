@@ -9,6 +9,7 @@ primary_region = "lax"
   PORT = "3000"
   DATA_DIR = "/data"
   TRUST_PROXY = "1"
+  BASE_URL = "https://jturley8-crm-staging.fly.dev"
 
 [mounts]
   source = "crm_data"
