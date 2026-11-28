@@ -1026,14 +1026,14 @@ api.post('/contacts/merge', wrap((req, res) => {
 // ---------- vCard (.vcf): send a contact to someone, or import into Apple / Google / Outlook contacts ----------
 const vEsc = v => String(v ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
 const vFold = line => { const out = []; let cur = ''; for (const ch of line) { if (Buffer.byteLength(cur + ch) > 74) { out.push(cur); cur = ' ' + ch; } else cur += ch; } out.push(cur); return out.join('\r\n'); };
-function vcardOf(c) {
+function vcardOf(c, pts = pointsOf('contact', c.id), uid = 'crm-contact-') {
   const org = c.organization_id ? db.prepare('SELECT name FROM organizations WHERE id=?').get(c.organization_id) : null;
   const first = c.first_name || '', last = c.last_name || (first ? '' : c.name || '');
-  const L = ['BEGIN:VCARD', 'VERSION:3.0', `UID:crm-contact-${c.id}`, `FN:${vEsc(c.name)}`, `N:${vEsc(last)};${vEsc(first)};;;`];
+  const L = ['BEGIN:VCARD', 'VERSION:3.0', `UID:${uid}${c.id}`, `FN:${vEsc(c.name)}`, `N:${vEsc(last)};${vEsc(first)};;;`];
   const orgName = (org && org.name) || c.company; if (orgName) L.push(`ORG:${vEsc(orgName)}`);
   if (c.job_title) L.push(`TITLE:${vEsc(c.job_title)}`);
   const type = (kind, label) => { const l = String(label || '').toLowerCase(), t = [kind === 'email' ? 'INTERNET' : null, /home/.test(l) ? 'HOME' : /work|office|accounts|assistant/.test(l) || !l ? 'WORK' : null, kind === 'phone' && /mobile|cell/.test(l) ? 'CELL' : null].filter(Boolean); return t.length ? ';TYPE=' + t.join(',') : ''; };
-  const pts = pointsOf('contact', c.id), seen = new Set();
+  const seen = new Set();
   const add = (kind, value, label) => { const v = String(value || '').trim(); if (!v || seen.has(kind + v.toLowerCase())) return; seen.add(kind + v.toLowerCase()); L.push(`${kind === 'email' ? 'EMAIL' : 'TEL'}${type(kind, label)}${label && !/^(work|home|mobile|cell)$/i.test(label) ? `;X-LABEL=${vEsc(label)}` : ''}:${kind === 'email' ? v : vEsc(v)}`); };
   add('email', c.email, 'Work'); add('phone', c.phone, 'Work'); for (const x of pts) add(x.kind, x.value, x.label);
   const street = [c.street, c.address2].filter(Boolean).join(', ');
@@ -1042,7 +1042,7 @@ function vcardOf(c) {
   if (c.notes) L.push(`NOTE:${vEsc(c.notes)}`);
   L.push('END:VCARD'); return L.map(vFold).join('\r\n');
 }
-const vcardFile = (res, name, cards) => { res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(cards.map(vcardOf).join('\r\n') + '\r\n'); };
+const vcardFile = (res, name, cards) => { res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(cards.map(c => vcardOf(c)).join('\r\n') + '\r\n'); };
 function vcardOfOrg(o) {          // an organization as a company card (shows as a company in Apple / Google contacts)
   const L = ['BEGIN:VCARD', 'VERSION:3.0', `UID:crm-organization-${o.id}`, `FN:${vEsc(o.name)}`, `N:;;;;`, `ORG:${vEsc(o.name)}`, 'X-ABShowAs:COMPANY'];
   const seen = new Set(), add = (kind, value, label) => { const v = String(value || '').trim(); if (!v || seen.has(kind + v.toLowerCase())) return; seen.add(kind + v.toLowerCase()); const l = String(label || '').toLowerCase(); L.push(`${kind === 'email' ? 'EMAIL;TYPE=INTERNET' : 'TEL;TYPE=WORK'}${label && !/^(work|home|mobile|cell)$/i.test(label) ? `;X-LABEL=${vEsc(label)}` : ''}:${kind === 'email' ? v : vEsc(v)}`); };
@@ -1261,6 +1261,7 @@ function ensureContact(deal, status = 'lead') {       // a lead becomes a real p
       else if (deal.lead_name) Object.assign(d, splitName(name));
       contactParts(d); applyCountryDefaults(d); linkOrganization(d);
       cid = insertRow('contacts', d); made = true;
+      const dp = pointsOf('deal', deal.id); if (dp.length) savePoints('contact', cid, dp);          // extra emails and phones come along
     }
   }
   const c = db.prepare('SELECT organization_id FROM contacts WHERE id=?').get(cid);
@@ -1293,7 +1294,7 @@ api.get('/deals/:id', wrap((req, res) => {
   const d = dealById(req.params.id);
   if (!d.seen) db.prepare('UPDATE deals SET seen=1 WHERE id=?').run(d.id);
   const out = dealOut(d); out.activities = notesFor('a.deal_id=?', d.id);
-  out.points = d.contact_id ? pointsOf('contact', d.contact_id) : [];
+  out.points = d.contact_id ? pointsOf('contact', d.contact_id) : pointsOf('deal', d.id);
   res.json(out);
 }));
 const checkDealLinks = d => {
@@ -1318,6 +1319,7 @@ function createDeal(body, co) {
   const first = String(body.note || '').trim().slice(0, 10000);
   const id = db.transaction(() => {
     const id = insertRow('deals', d);
+    if (!d.contact_id && body.points !== undefined) savePoints('deal', id, cleanPoints(body.points));
     sysNote(id, `Lead added${d.source ? ' (' + d.source + ')' : ''}`);
     if (first) db.prepare("INSERT INTO activities (deal_id,type,text,date,by) VALUES (?,'note',?,?,?)").run(id, first, today(), actor.getStore()?.name || '');
     if (stage === 'won') { const r = ensureContact({ ...d, id }); db.prepare("UPDATE contacts SET status='client' WHERE id=? AND status='lead'").run(r.contact_id); }
@@ -1337,9 +1339,25 @@ api.put('/deals/:id', wrap((req, res) => {
   d.updated_at = nowSql();
   db.transaction(() => {
     const k = Object.keys(d); db.prepare(`UPDATE deals SET ${k.map(x => x + '=?').join(',')} WHERE id=?`).run(...Object.values(d), row.id);
+    if (!row.contact_id && req.body.points !== undefined) savePoints('deal', row.id, cleanPoints(req.body.points));
     if (stage && stage !== row.stage) moveDeal({ ...row, ...d }, stage, { lost_reason: d.lost_reason });
   })();
   res.json({ ok: true });
+}));
+const dealCard = id => {          // a lead that is already a person shares that person's card; otherwise the lead's own details
+  const d = dealById(id); if (d.contact_id) { const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(d.contact_id); return { name: c.name, card: vcardOf(c), co: c.company_id, id: c.id }; }
+  const name = [d.lead_first_name, d.lead_last_name].filter(Boolean).join(' ') || d.lead_name || d.lead_company || d.title;
+  return { name, co: d.company_id, card: vcardOf({ id: d.id, name, first_name: d.lead_first_name, last_name: d.lead_last_name, company: d.lead_company, email: d.lead_email, phone: d.lead_phone, notes: d.notes }, pointsOf('deal', d.id), 'crm-lead-') };
+};
+api.get('/deals/:id/vcard.vcf', wrap((req, res) => { const x = dealCard(req.params.id); res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${x.name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(x.card + '\r\n'); }));
+api.post('/deals/:id/vcard/email', wrap(async (req, res) => {
+  const x = dealCard(req.params.id), co = getCompany(x.co);
+  if (!mailOk(co.id)) throw bad('Email is not connected yet for this company. Connect it under Settings → Email & payments.');
+  const to = parseRecipients(req.body.to), note = String(req.body.message || '').slice(0, 2000).trim(), subject = `Contact details: ${x.name}`;
+  const text = `${note ? note + '\n\n' : ''}The contact card for ${x.name} is attached. Open it to add them to your address book.\n\n${co.name}`;
+  try { await sendMail({ copy: true, co, replyTo: co.email || undefined, to, subject, text, attachments: [{ filename: `${x.name.replace(/[^\w.-]+/g, '_')}.vcf`, content: x.card, contentType: 'text/vcard; charset=utf-8' }] }); }
+  catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
+  logSentEmail({ contact_id: x.id || null, deal_id: x.id ? null : +req.params.id, to, subject, text, attach: `${x.name}.vcf` }); res.json({ ok: true });
 }));
 api.post('/deals/:id/stage', wrap((req, res) => { moveDeal(dealById(req.params.id), String(req.body.stage), { lost_reason: req.body.lost_reason, before_id: req.body.before_id }); res.json({ ok: true }); }));
 api.post('/deals/:id/convert', wrap((req, res) => res.json(ensureContact(dealById(req.params.id)))));
