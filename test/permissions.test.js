@@ -68,12 +68,13 @@ test('bundled endpoints never leak data from areas the viewer cannot see', async
   const gid = (await api.post('/groups', { name: 'contacts-only', perms: { contacts: 'view' } })).data.id;
   await api.post('/users', { email: 'co', name: 'co', password: PW, group_id: gid }); await login('co');
   const c = (await api.get(`/contacts/${ids.c}`)).data;
-  assert.deepEqual([c.projects, c.invoices, c.recurring], [[], [], []]); assert.ok(c.activities.length > 0);
+  assert.deepEqual([c.projects, c.invoices, c.recurring, c.money], [[], [], [], []]); assert.ok(c.activities.length > 0);
   T.setCookie(adminCk);
   const g2 = (await api.post('/groups', { name: 'invoices-only', perms: { invoices: 'view' } })).data;   // reaches contacts only as reference data
   T.setCookie(adminCk); await api.post('/users', { email: 'io', name: 'io', password: PW, group_id: g2.id }); await login('io');
   const c2 = (await api.get(`/contacts/${ids.c}`)).data;
   assert.deepEqual(c2.activities, []); assert.equal(c2.notes, '', 'private notes hidden from people without contacts access');
+  assert.ok(c2.money.length > 0 && c2.money.every(x => x.kind !== 'quote'), 'money timeline shows invoices but not quotes to an invoices-only group');
   const dash = (await api.get('/dashboard')).data; assert.ok(dash.recent.length > 0); assert.deepEqual(dash.tasks, []);
   T.setCookie(adminCk); const g3 = (await api.post('/groups', { name: 'expenses-only', perms: { expenses: 'view' } }));
   await api.post('/users', { email: 'eo', name: 'eo', password: PW, group_id: g3.data.id }); await login('eo');
