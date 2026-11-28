@@ -31,7 +31,7 @@ function intConf() {
   for (const [k, e] of Object.entries(INT_SECRET)) { const v = unseal(s['int_' + k]); if (!v && s['int_' + k]) out.lost.push(k); out[k] = v || process.env[e] || ''; out.src[k] = v ? 'app' : process.env[e] ? 'env' : ''; }
   return out;
 }
-let BASE_URL = '', SECURE = false, mailer = null, stripe = null, MAIL_FROM = '', WEBHOOK_SECRET = '';
+const cfg = { BASE_URL: '', SECURE: false, mailer: null, stripe: null, MAIL_FROM: '', WEBHOOK_SECRET: '', mailOauth: false, tzCache: { v: 'UTC', at: 0 }, ownerId: undefined };   // run-time state shared by every part of the server
 // ---- sign in with Google / Microsoft instead of an SMTP password (OAuth 2.0, authorization-code flow with PKCE) ----
 const OAUTH = {
   google: { name: 'Google', auth: () => 'https://accounts.google.com/o/oauth2/v2/auth', token: () => 'https://oauth2.googleapis.com/token', host: 'smtp.gmail.com', port: 465, scope: 'https://mail.google.com/ openid email', extra: { access_type: 'offline', prompt: 'consent' } },
@@ -45,8 +45,7 @@ function oauthTransport(c) {
   return { t };
 }
 // ---- plain-English reasons for mail failures, and a record of the last send so Settings can show whether email is really working ----
-let mailOauth = false;
-function explainMailError(e, oauth = mailOauth) {
+function explainMailError(e, oauth = cfg.mailOauth) {
   const raw = String((e && (e.response || e.message)) || e || '').replace(/\s+/g, ' ').trim(), code = String((e && e.code) || ''), all = raw + ' ' + code;
   const tail = raw ? ` (${raw.slice(0, 160)})` : '';
   if (/SmtpClientAuthentication|5\.7\.139|5\.7\.57/i.test(all)) return 'Microsoft 365 says Authenticated SMTP is turned off for this mailbox. In the Microsoft 365 admin centre open the user → Mail → Manage email apps and tick Authenticated SMTP.' + tail;
@@ -93,12 +92,12 @@ async function sendMail({ copy, co, ...opts }) {      // co: the company (row or
 const oauthStates = new Map();                          // state → { provider, verifier, exp }: one-time, ten minutes, only created by a signed-in administrator
 function applyIntegrations() {
   const c = intConf(), port = +c.smtp_port || 587;
-  BASE_URL = (c.base_url || `http://localhost:${PORT}`).replace(/\/+$/, ''); SECURE = BASE_URL.startsWith('https');
-  const oauth = oauthTransport(c); mailOauth = !!oauth; mailers.clear();
-  mailer = oauth ? oauth.t : c.smtp_host ? nodemailer.createTransport({ host: c.smtp_host, port, secure: process.env.SMTP_SECURE === 'true' || port === 465,
+  cfg.BASE_URL = (c.base_url || `http://localhost:${PORT}`).replace(/\/+$/, ''); cfg.SECURE = cfg.BASE_URL.startsWith('https');
+  const oauth = oauthTransport(c); cfg.mailOauth = !!oauth; mailers.clear();
+  cfg.mailer = oauth ? oauth.t : c.smtp_host ? nodemailer.createTransport({ host: c.smtp_host, port, secure: process.env.SMTP_SECURE === 'true' || port === 465,
     auth: c.smtp_user ? { user: c.smtp_user, pass: c.smtp_pass } : undefined, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000 }) : null;
-  stripe = c.stripe_key ? require('stripe')(c.stripe_key) : null;
-  MAIL_FROM = c.smtp_from || (oauth ? c.oauth_email : '') || c.smtp_user || ''; WEBHOOK_SECRET = c.stripe_webhook;
+  cfg.stripe = c.stripe_key ? require('stripe')(c.stripe_key) : null;
+  cfg.MAIL_FROM = c.smtp_from || (oauth ? c.oauth_email : '') || c.smtp_user || ''; cfg.WEBHOOK_SECRET = c.stripe_webhook;
 }
 applyIntegrations();
 
@@ -107,8 +106,7 @@ app.disable('x-powered-by');
 if (process.env.TRUST_PROXY) app.set('trust proxy', +process.env.TRUST_PROXY || process.env.TRUST_PROXY);   // only behind a reverse proxy; otherwise X-Forwarded-For could be spoofed
 
 // ---------- helpers ----------
-let tzCache = { v: 'UTC', at: 0 };
-const bizTz = () => { if (Date.now() - tzCache.at > 30000) tzCache = { v: getSettings().timezone || 'UTC', at: Date.now() }; return tzCache.v; };
+const bizTz = () => { if (Date.now() - cfg.tzCache.at > 30000) cfg.tzCache = { v: getSettings().timezone || 'UTC', at: Date.now() }; return cfg.tzCache.v; };
 const dayFmt = {};
 const today = () => {                       // today's date in the BUSINESS timezone, not UTC
   const z = bizTz();
@@ -191,7 +189,6 @@ const DEFAULT_GROUPS = [
   { name: 'Bookkeeper', perms: { ...allPerms('none'), contacts: 'view', projects: 'view', time: 'view', quotes: 'view', invoices: 'edit', expenses: 'edit', recurring: 'edit', reports: 'view', companies: 'view', data: 'view' } },
   { name: 'Read-only', perms: { ...allPerms('view'), settings: 'none', data: 'none', users: 'none' } },
 ];
-let ownerId;
 (function initAuth() {
   if (!db.prepare('SELECT 1 FROM user_groups').get()) for (const g of DEFAULT_GROUPS) db.prepare('INSERT INTO user_groups (name,perms,is_admin) VALUES (?,?,?)').run(g.name, JSON.stringify(g.perms), g.is_admin || 0);
   const s = getSettings();
@@ -204,8 +201,8 @@ let ownerId;
     db.prepare('INSERT INTO users (email,name,first_name,last_name,password_hash,group_id) VALUES (?,?,?,?,?,?)').run('admin', 'Administrator', 'Administrator', '', hash, db.prepare('SELECT id FROM user_groups WHERE is_admin=1').get().id);
     db.prepare('DELETE FROM sessions').run();
   }
-  ownerId = db.prepare('SELECT MIN(id) id FROM users').get().id;
-  if (process.env.CRM_PASSWORD) db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(process.env.CRM_PASSWORD, 10), ownerId);   // the env var always controls the owner's password
+  cfg.ownerId = db.prepare('SELECT MIN(id) id FROM users').get().id;
+  if (process.env.CRM_PASSWORD) db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(process.env.CRM_PASSWORD, 10), cfg.ownerId);   // the env var always controls the owner's password
 })();
 const DUMMY_HASH = bcrypt.hashSync('x', 10);
 
@@ -254,7 +251,7 @@ const authUser = req => {
   if (!t && req.headers.authorization) { u = apiKeyUser(req); if (u) { if (!['GET', 'HEAD'].includes(req.method) || !API_PATHS.test(req.path)) { req._apiDenied = true; u = null; } return (req._user = u); } }
   if (t) {
     const r = db.prepare(`SELECT s.expires, u.id, u.email, u.name, g.name AS group_name, g.is_admin, g.perms FROM sessions s JOIN users u ON u.id=s.user_id JOIN user_groups g ON g.id=u.group_id WHERE s.token=? AND u.active=1`).get(sha256(t));
-    if (r && r.expires > Date.now()) u = { ...r, perms: permsOf(r), is_admin: !!r.is_admin, owner: r.id === ownerId };
+    if (r && r.expires > Date.now()) u = { ...r, perms: permsOf(r), is_admin: !!r.is_admin, owner: r.id === cfg.ownerId };
   }
   return (req._user = u);
 };
@@ -313,9 +310,9 @@ const permit = (req, res, next) => {
 
 // Stripe webhook needs the raw body, so mount before express.json
 app.post('/stripe/webhook', express.raw({ type: 'application/json' }), (req, res) => {
-  if (!stripe || !WEBHOOK_SECRET) return res.status(400).end();
+  if (!cfg.stripe || !cfg.WEBHOOK_SECRET) return res.status(400).end();
   let event;
-  try { event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], WEBHOOK_SECRET); }
+  try { event = cfg.stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], cfg.WEBHOOK_SECRET); }
   catch (e) { return res.status(400).send('bad signature'); }
   if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
     const s = event.data.object;
@@ -347,7 +344,7 @@ function startSession(req, res, u, how = '') {
   db.prepare("INSERT INTO sessions (token,expires,user_id,created,ip,ua) VALUES (?,?,?,datetime('now'),?,?)").run(sha256(t), now + 14 * 864e5, u.id, ip, String(req.headers['user-agent'] || '').slice(0, 200));
   db.prepare("UPDATE users SET last_login=datetime('now') WHERE id=?").run(u.id);
   audit('login', { user: u, ip, status: 200, ...(how ? { detail: how } : {}) });
-  res.setHeader('Set-Cookie', `sid=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${14 * 86400}${SECURE || req.secure ? '; Secure' : ''}`);
+  res.setHeader('Set-Cookie', `sid=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${14 * 86400}${cfg.SECURE || req.secure ? '; Secure' : ''}`);
 }
 // ---- sign in with Google / Microsoft: only for people who already have a user here (matched by verified email); never creates accounts ----
 const SSO = {
@@ -370,8 +367,8 @@ app.get('/auth/:provider/start', wrap((req, res) => {
   if (ssoStates.size > 2000) return ssoBack(res, 'Too many sign-in attempts. Try again in a few minutes.');
   const state = crypto.randomBytes(24).toString('hex'), nonce = crypto.randomBytes(16).toString('hex'), verifier = crypto.randomBytes(48).toString('base64url');
   ssoStates.set(state, { provider: p, nonce, verifier, exp: Date.now() + 10 * 60e3 });
-  const q = new URLSearchParams({ client_id: conf.id, redirect_uri: `${BASE_URL}/auth/callback`, response_type: 'code', scope: 'openid email profile', state, nonce, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', prompt: 'select_account', ...(p === 'google' && conf.domain ? { hd: conf.domain } : {}) });
-  res.setHeader('Set-Cookie', `sso=${state}; HttpOnly; SameSite=Lax; Path=/auth; Max-Age=600${SECURE || req.secure ? '; Secure' : ''}`);
+  const q = new URLSearchParams({ client_id: conf.id, redirect_uri: `${cfg.BASE_URL}/auth/callback`, response_type: 'code', scope: 'openid email profile', state, nonce, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', prompt: 'select_account', ...(p === 'google' && conf.domain ? { hd: conf.domain } : {}) });
+  res.setHeader('Set-Cookie', `sso=${state}; HttpOnly; SameSite=Lax; Path=/auth; Max-Age=600${cfg.SECURE || req.secure ? '; Secure' : ''}`);
   res.redirect((p === 'google' ? SSO.google.auth : SSO.microsoft.auth(conf.tenant)) + '?' + q);
 }));
 app.get('/auth/callback', wrap(async (req, res) => {
@@ -385,7 +382,7 @@ app.get('/auth/callback', wrap(async (req, res) => {
   try {
     const url = process.env.OAUTH_TOKEN_URL || (st.provider === 'google' ? SSO.google.token : SSO.microsoft.token(conf.tenant));   // OAUTH_TOKEN_URL exists only so the tests can use a fake provider
     const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(15000),
-      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: `${BASE_URL}/auth/callback`, client_id: conf.id, client_secret: conf.secret, code_verifier: st.verifier }) });
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: `${cfg.BASE_URL}/auth/callback`, client_id: conf.id, client_secret: conf.secret, code_verifier: st.verifier }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.id_token) return deny('token exchange failed', j.error_description || 'The provider refused the sign-in.');
     const pl = JSON.parse(Buffer.from(String(j.id_token).split('.')[1], 'base64url').toString());   // straight from the token endpoint over TLS with our secret, so no signature check is needed; claims are still verified
@@ -466,7 +463,7 @@ function renderInvoicePage(inv, { paidFlag, cancelled, admin } = {}) {
   const items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(inv.id);
   const c = billTo(inv.contact_id);
   const pays = db.prepare('SELECT * FROM payments WHERE invoice_id=? ORDER BY date').all(inv.id);
-  const canPay = stripe && inv.balance > 0 && ['sent'].includes(inv.status);
+  const canPay = cfg.stripe && inv.balance > 0 && ['sent'].includes(inv.status);
   const badge = inv.display_status.toUpperCase();
   return `<!doctype html><html lang="${esc(L)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Invoice ${esc(inv.number)}</title>
@@ -502,12 +499,12 @@ app.get('/pay/:token', wrap((req, res) => {
     const first = !db.prepare("SELECT 1 FROM invoice_events WHERE invoice_id=? AND type='viewed'").get(inv.id);
     logEvent(inv.id, 'viewed');
     const co = getCompany(inv.company_id);
-    if (first && +co.notify_viewed && inv.status !== 'draft') notifyOwner(co, `${inv.contact_company || inv.contact_name} opened invoice ${inv.number}`, `${inv.contact_company || inv.contact_name} has just opened invoice ${inv.number} (${money(inv.total, inv.currency, inv.locale)}).\n\n${BASE_URL}/#/invoice/${inv.id}`);
+    if (first && +co.notify_viewed && inv.status !== 'draft') notifyOwner(co, `${inv.contact_company || inv.contact_name} opened invoice ${inv.number}`, `${inv.contact_company || inv.contact_name} has just opened invoice ${inv.number} (${money(inv.total, inv.currency, inv.locale)}).\n\n${cfg.BASE_URL}/#/invoice/${inv.id}`);
   }
   res.send(renderInvoicePage(inv, { paidFlag: req.query.paid, cancelled: req.query.cancelled, admin: authed(req) }));
 }));
 // ---------- client portal: one private link per client, listing their invoices, quotes and payments ----------
-const portalLink = c => `${BASE_URL}/portal/${c.portal_token}`;
+const portalLink = c => `${cfg.BASE_URL}/portal/${c.portal_token}`;
 function renderPortal(c) {
   const co = getCompany(c.company_id), L = c.locale, acc = hexOk(co.accent) ? co.accent : '#3b6cf6', tk = esc(c.portal_token);
   const all = listInvoices('WHERE i.contact_id=?', c.id).filter(i => ['sent', 'paid'].includes(i.status));
@@ -542,7 +539,7 @@ app.get('/oauth/callback', wrap(async (req, res) => {       // the provider send
   if (!code || c.oauth_provider !== st.provider) return back2('mail_error', 'The sign-in did not complete. Start again.');
   try {
     const r = await fetch(oauthTokenUrl(st.provider, c), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(15000),
-      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: `${BASE_URL}/oauth/callback`, client_id: c.oauth_client_id, client_secret: c.oauth_client_secret, code_verifier: st.verifier }) });
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: `${cfg.BASE_URL}/oauth/callback`, client_id: c.oauth_client_id, client_secret: c.oauth_client_secret, code_verifier: st.verifier }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error_description || j.error || 'The provider refused the request');
     if (!j.refresh_token) throw new Error('The provider did not allow ongoing access. Remove this app from your account\'s connected apps and try again.');
@@ -555,19 +552,19 @@ app.get('/oauth/callback', wrap(async (req, res) => {       // the provider send
 }));
 app.post('/pay/:token/checkout', express.urlencoded({ extended: false, limit: '5kb' }), wrap(async (req, res) => {
   const inv = getInvoiceBy('token', req.params.token);
-  if (!stripe || !inv || inv.status !== 'sent' || inv.balance <= 0) return res.status(400).send('Payment not available');
+  if (!cfg.stripe || !inv || inv.status !== 'sent' || inv.balance <= 0) return res.status(400).send('Payment not available');
   const co = getCompany(inv.company_id);
   if (+co.require_terms && co.terms_text && req.body?.agree !== '1') return res.status(400).send('Please tick the box to agree to the terms, then try again.');
   const dep = req.body?.amount === 'deposit' ? depositDue(inv) : 0, amountDue = dep || inv.balance;   // the amount is decided here, never taken from the form
   if (+co.require_terms && co.terms_text) logEvent(inv.id, 'terms', 'Client agreed to the terms before paying');
-  const session = await stripe.checkout.sessions.create({
+  const session = await cfg.stripe.checkout.sessions.create({
     mode: 'payment',
     line_items: [{ quantity: 1, price_data: { currency: inv.currency.toLowerCase(), unit_amount: amountDue, product_data: { name: `Invoice ${inv.number}${dep ? ' (deposit)' : ''}` } } }],
     customer_email: db.prepare('SELECT email FROM contacts WHERE id=?').get(inv.contact_id).email || undefined,
     metadata: { invoice_id: String(inv.id) },
     payment_intent_data: { metadata: { invoice_id: String(inv.id), invoice_number: inv.number } },
-    success_url: `${BASE_URL}/pay/${inv.token}?paid=1`,
-    cancel_url: `${BASE_URL}/pay/${inv.token}?cancelled=1`,
+    success_url: `${cfg.BASE_URL}/pay/${inv.token}?paid=1`,
+    cancel_url: `${cfg.BASE_URL}/pay/${inv.token}?cancelled=1`,
   });
   res.redirect(303, session.url);
 }));
@@ -682,7 +679,7 @@ function recordPayment(invoiceId, p, trusted = false) {   // trusted = a verifie
   if (inv.status === 'draft') db.prepare("UPDATE invoices SET status='sent' WHERE id=?").run(invoiceId);   // money has arrived, so it is no longer a draft
   logEvent(invoiceId, 'payment', `${money(amount, inv.currency, inv.locale)} via ${method}`);
   resync(invoiceId);
-  if (trusted) { const co = getCompany(inv.company_id), after = getInvoiceBy('id', invoiceId); if (+co.notify_paid) notifyOwner(co, `Payment received: ${money(amount, inv.currency, inv.locale)} for ${inv.number}`, `${inv.contact_company || inv.contact_name} paid ${money(amount, inv.currency, inv.locale)} on invoice ${inv.number}.\n${after.balance > 0 ? 'Balance remaining: ' + money(after.balance, inv.currency, inv.locale) : 'The invoice is now paid in full.'}\n\n${BASE_URL}/#/invoice/${inv.id}`); }
+  if (trusted) { const co = getCompany(inv.company_id), after = getInvoiceBy('id', invoiceId); if (+co.notify_paid) notifyOwner(co, `Payment received: ${money(amount, inv.currency, inv.locale)} for ${inv.number}`, `${inv.contact_company || inv.contact_name} paid ${money(amount, inv.currency, inv.locale)} on invoice ${inv.number}.\n${after.balance > 0 ? 'Balance remaining: ' + money(after.balance, inv.currency, inv.locale) : 'The invoice is now paid in full.'}\n\n${cfg.BASE_URL}/#/invoice/${inv.id}`); }
 }
 // keep sent/paid in step with the real balance (after payments are added/removed or totals edited)
 function resync(invoiceId) {
@@ -735,7 +732,7 @@ api.get('/invoices/:id', wrap((req, res) => {
   inv.events = db.prepare('SELECT at,type,detail,by FROM invoice_events WHERE invoice_id=? ORDER BY id DESC').all(inv.id);
   inv.plan = inv.plan_quote_id ? db.prepare('SELECT id,number,plan_part,plan_parts,issue_date,status FROM invoices WHERE plan_quote_id=? ORDER BY plan_part').all(inv.plan_quote_id).map(p => ({ ...p, total: (getInvoiceBy('id', p.id) || {}).total })) : [];
   inv.credit_notes = db.prepare('SELECT id,number,date,reason FROM credit_notes WHERE invoice_id=? ORDER BY id').all(inv.id).map(c => ({ ...c, total: creditTotals(c.id).total }));
-  inv.pay_url = `${BASE_URL}/pay/${inv.token}`;
+  inv.pay_url = `${cfg.BASE_URL}/pay/${inv.token}`;
   res.json(inv);
 }));
 api.post('/invoices', wrap((req, res) => { const { recurring_id, ...body } = req.body || {}; void recurring_id; res.json({ id: createInvoice(body) }); }));   // recurring_id is set only by the recurring-billing job
@@ -1478,7 +1475,7 @@ app.post('/enquiry', express.urlencoded({ extended: false, limit: '30kb' }), wra
       db.prepare("INSERT INTO activities (deal_id,type,text,date,by) VALUES (?,'note',?,?,?)").run(id, values.message + (values.heard ? `\n\nHeard about us: ${values.heard}` : ''), today(), values.name);
       return id;
     })();
-    notifyOwner(co, `New enquiry from ${values.name}${values.company ? ' (' + values.company + ')' : ''}`, `${values.name}${values.company ? ', ' + values.company : ''}\n${values.email}${values.phone ? '\n' + values.phone : ''}\n\n${values.message}\n\n${BASE_URL}/#/deal/${id}`);
+    notifyOwner(co, `New enquiry from ${values.name}${values.company ? ' (' + values.company + ')' : ''}`, `${values.name}${values.company ? ', ' + values.company : ''}\n${values.email}${values.phone ? '\n' + values.phone : ''}\n\n${values.message}\n\n${cfg.BASE_URL}/#/deal/${id}`);
   }
   res.send(renderEnquiry(co, { thanks: true, values }));
 }));
@@ -1514,10 +1511,10 @@ api.post('/api-key', wrap((req, res) => {         // makes (or replaces) the key
 }));
 api.delete('/api-key', wrap((req, res) => { if (!authUser(req).is_admin) throw bad('Only an administrator can manage the API key', 403); setSetting('api_key_hash', ''); setSetting('api_key_at', ''); audit('api_key_removed', { user: authUser(req), ip: req.ip }); res.json({ on: false }); }));
 const adminOnly = req => { if (!authUser(req).is_admin) throw bad('Only an administrator can manage phone sync', 403); };
-api.get('/phone-sync', wrap((req, res) => { adminOnly(req); res.json({ on: !!getSettings().sync_key_hash, created: getSettings().sync_key_at || '', server: BASE_URL }); }));
+api.get('/phone-sync', wrap((req, res) => { adminOnly(req); res.json({ on: !!getSettings().sync_key_hash, created: getSettings().sync_key_at || '', server: cfg.BASE_URL }); }));
 api.post('/phone-sync', wrap((req, res) => {       // makes (or replaces) the phone-sync key; shown once, only a hash is kept
   adminOnly(req); const key = 'crm_ps_' + crypto.randomBytes(32).toString('base64url');
-  setSetting('sync_key_hash', sha256(key)); setSetting('sync_key_at', new Date().toISOString()); audit('phone_sync_key_created', { user: authUser(req), ip: req.ip }); res.json({ key, server: BASE_URL });
+  setSetting('sync_key_hash', sha256(key)); setSetting('sync_key_at', new Date().toISOString()); audit('phone_sync_key_created', { user: authUser(req), ip: req.ip }); res.json({ key, server: cfg.BASE_URL });
 }));
 api.delete('/phone-sync', wrap((req, res) => { adminOnly(req); setSetting('sync_key_hash', ''); setSetting('sync_key_at', ''); audit('phone_sync_key_removed', { user: authUser(req), ip: req.ip }); res.json({ on: false }); }));
 require('./carddav')({ app, express, db, getSettings, sha256, crypto, vcardOf: c => vcardOf(c), vcardOfOrg: o => vcardOfOrg(o) });
@@ -1620,7 +1617,7 @@ async function sendReportEmail(r) {
   const out = RB.runFor(JSON.parse(rep.def), r.company_id), lines = out.totals.map(t => `${t.currency}: ${t.count} invoice${t.count === 1 ? '' : 's'}, total ${money(t.total, t.currency)}, paid ${money(t.paid, t.currency)}, balance ${money(t.balance, t.currency)}`);
   const subject = `${rep.name}: invoice report for ${today()}`;
   const body = `Here is your report "${rep.name}" as of ${today()}.\n\n${out.count ? lines.join('\n') : 'No invoices match this report right now.'}\n\nThe full report is attached as a spreadsheet (CSV).`;
-  await sendMail({ co, to, subject, ...mailParts(co, body, `${BASE_URL}/#/reports/builder?id=${rep.id}`, 'Open the report'), attachments: [{ filename: `${rep.name.replace(/[^\w.-]+/g, '_')}-${today()}.csv`, content: RB.csvOf(out), contentType: 'text/csv; charset=utf-8' }] });
+  await sendMail({ co, to, subject, ...mailParts(co, body, `${cfg.BASE_URL}/#/reports/builder?id=${rep.id}`, 'Open the report'), attachments: [{ filename: `${rep.name.replace(/[^\w.-]+/g, '_')}-${today()}.csv`, content: RB.csvOf(out), contentType: 'text/csv; charset=utf-8' }] });
 }
 let schedBusy = false;
 async function runReportSchedules() {
@@ -1752,7 +1749,7 @@ const calOn = () => getSettings().cal_on === '1' && !!getSettings().cal_token;
 function buildIcs(co = null) {      // co: a company id, or null for everything
   const ev = [], stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
   const add = (uid, date, summary, desc, path) => { if (!/^\d{4}-\d\d-\d\d$/.test(date || '')) return; const next = new Date(date + 'T00:00:00Z'); next.setUTCDate(next.getUTCDate() + 1);
-    ev.push(['BEGIN:VEVENT', `UID:${uid}@crm`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${icsDay(date)}`, `DTEND;VALUE=DATE:${icsDay(next.toISOString().slice(0, 10))}`, `SUMMARY:${icsEsc(summary)}`, desc ? `DESCRIPTION:${icsEsc(desc)}` : '', `URL:${BASE_URL}/#${path}`, 'TRANSP:TRANSPARENT', 'END:VEVENT'].filter(Boolean)); };
+    ev.push(['BEGIN:VEVENT', `UID:${uid}@crm`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${icsDay(date)}`, `DTEND;VALUE=DATE:${icsDay(next.toISOString().slice(0, 10))}`, `SUMMARY:${icsEsc(summary)}`, desc ? `DESCRIPTION:${icsEsc(desc)}` : '', `URL:${cfg.BASE_URL}/#${path}`, 'TRANSP:TRANSPARENT', 'END:VEVENT'].filter(Boolean)); };
   for (const r of taskRows(co, 'open', 1000)) add(`task-${r.id}`, r.due_date, `Follow up: ${r.text.slice(0, 80)}`, `${r.about}\n\n${r.text}`, r.href.replace(/^#/, ''));
   for (const d of db.prepare("SELECT id,title,next_step,next_step_date FROM deals WHERE stage IN ('new','contacted','meeting','proposal') AND next_step_date<>'' AND (? IS NULL OR company_id=?)").all(co, co)) add(`deal-${d.id}`, d.next_step_date, `Lead: ${d.next_step || d.title}`, d.title, `/deal/${d.id}`);
   for (const i of db.prepare("SELECT i.id,i.number,i.due_date,c.name,c.company FROM invoices i JOIN contacts c ON c.id=i.contact_id WHERE i.status='sent' AND i.due_date<>'' AND (? IS NULL OR i.company_id=?)").all(co, co)) add(`inv-${i.id}`, i.due_date, `Invoice ${i.number} due: ${i.company || i.name}`, '', `/invoice/${i.id}`);
@@ -1766,7 +1763,7 @@ app.get('/calendar/:t.ics', (req, res) => {
   else { const c = db.prepare("SELECT id, cal_token FROM companies WHERE cal_token<>''").all().find(c => tokEq(t, c.cal_token)); if (!c) return res.status(404).send('Not found'); scope = c.id; }
   res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'private, max-age=300', 'X-Robots-Tag': 'noindex' }).send(buildIcs(scope));
 });
-const calUrl = t => `${BASE_URL}/calendar/${t}.ics`;
+const calUrl = t => `${cfg.BASE_URL}/calendar/${t}.ics`;
 api.get('/calendar/links', wrap((req, res) => {
   if (!actor.getStore()?.is_admin) throw bad('Admin only', 403);
   res.json({ all: calOn() ? calUrl(getSettings().cal_token) : '', companies: db.prepare('SELECT id,name,cal_token FROM companies ORDER BY id').all().map(c => ({ id: c.id, name: c.name, url: c.cal_token ? calUrl(c.cal_token) : '' })) });
@@ -1789,11 +1786,11 @@ api.post('/calendar/set', wrap((req, res) => {        // { company_id | 'all', o
 const STARTED = Date.now();
 api.get('/about', wrap((req, res) => {
   const me = authUser(req), out = { version: VERSION.version, build: VERSION.build, date: VERSION.date, node: process.version, uptime_s: Math.round((Date.now() - STARTED) / 1000) };
-  if (me.is_admin) { out.data_dir = dataDir; try { out.db_bytes = fs.statSync(path.join(dataDir, 'crm.db')).size; } catch { } out.base_url = BASE_URL; }
+  if (me.is_admin) { out.data_dir = dataDir; try { out.db_bytes = fs.statSync(path.join(dataDir, 'crm.db')).size; } catch { } out.base_url = cfg.BASE_URL; }
   res.json(out);
 }));
 
-api.get('/settings', wrap((req, res) => { const s = getSettings(); delete s.admin_hash; delete s.cal_token; s.stripe_enabled = !!stripe; s.smtp_enabled = mailAvailable(); s.smtp_from = MAIL_FROM || ''; s.base_url = BASE_URL; for (const k of Object.keys(s)) if (k.startsWith('int_') || /^(mc\d+_|bkd_)/.test(k)) delete s[k]; res.json(s); }));
+api.get('/settings', wrap((req, res) => { const s = getSettings(); delete s.admin_hash; delete s.cal_token; s.stripe_enabled = !!cfg.stripe; s.smtp_enabled = mailAvailable(); s.smtp_from = cfg.MAIL_FROM || ''; s.base_url = cfg.BASE_URL; for (const k of Object.keys(s)) if (k.startsWith('int_') || /^(mc\d+_|bkd_)/.test(k)) delete s[k]; res.json(s); }));
 api.put('/settings', wrap((req, res) => {
   const b = req.body, out = {};
   if (b.base_currency !== undefined) out.base_currency = S.enm(...CURRENCIES)(b.base_currency);
@@ -1819,12 +1816,12 @@ api.put('/settings', wrap((req, res) => {
     out.fx = JSON.stringify(clean);
   }
   for (const [k, v] of Object.entries(out)) setSetting(k, v);
-  tzCache.at = 0;
+  cfg.tzCache.at = 0;
   res.json({ ok: true });
 }));
 api.post('/password', wrap((req, res) => {
   const me = authUser(req), row = db.prepare('SELECT * FROM users WHERE id=?').get(me.id);
-  if (process.env.CRM_PASSWORD && me.id === ownerId) throw bad('The owner password is set by the CRM_PASSWORD environment variable');
+  if (process.env.CRM_PASSWORD && me.id === cfg.ownerId) throw bad('The owner password is set by the CRM_PASSWORD environment variable');
   if (!bcrypt.compareSync(String(req.body.current || ''), row.password_hash)) throw bad('Current password is wrong', 401);
   if (String(req.body.next || '').length < 10) throw bad('Use at least 10 characters');
   db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(req.body.next, 10), me.id);
@@ -1870,7 +1867,7 @@ const adminCount = (exceptUser = 0) => db.prepare('SELECT COUNT(*) n FROM users 
 const userRow = id => db.prepare('SELECT u.*, g.is_admin FROM users u JOIN user_groups g ON g.id=u.group_id WHERE u.id=?').get(id);
 const cleanLogin = v => { v = String(v ?? '').trim().toLowerCase(); if (!/^[^\s,;:<>"']{2,120}$/.test(v)) throw bad('Enter an email address (or a short username with no spaces)'); return v; };
 const groupJson = g => ({ id: g.id, name: g.name, is_admin: !!g.is_admin, perms: permsOf(g), members: db.prepare('SELECT COUNT(*) n FROM users WHERE group_id=?').get(g.id).n });
-api.get('/users', wrap((req, res) => res.json(db.prepare(`SELECT u.id,u.email,u.name,u.first_name,u.last_name,u.group_id,u.active,u.last_login,u.created_at,u.totp_enabled,g.name AS group_name,g.is_admin FROM users u JOIN user_groups g ON g.id=u.group_id ORDER BY u.name, u.email`).all().map(u => ({ ...u, is_admin: !!u.is_admin, owner: u.id === ownerId })))));
+api.get('/users', wrap((req, res) => res.json(db.prepare(`SELECT u.id,u.email,u.name,u.first_name,u.last_name,u.group_id,u.active,u.last_login,u.created_at,u.totp_enabled,g.name AS group_name,g.is_admin FROM users u JOIN user_groups g ON g.id=u.group_id ORDER BY u.name, u.email`).all().map(u => ({ ...u, is_admin: !!u.is_admin, owner: u.id === cfg.ownerId })))));
 api.post('/users', wrap((req, res) => {
   const me = authUser(req), b = req.body, email = cleanLogin(b.email), group = db.prepare('SELECT * FROM user_groups WHERE id=?').get(+b.group_id);
   if (!group) throw bad('Choose a group');
@@ -1899,7 +1896,7 @@ api.put('/users/:id', wrap((req, res) => {
   if (u.is_admin && u.active && !(willBeAdmin && willBeActive) && adminCount(u.id) === 0) throw bad('There must always be at least one active administrator');
   if (b.password) {
     if (String(b.password).length < 10) throw bad('Password must be at least 10 characters');
-    if (process.env.CRM_PASSWORD && u.id === ownerId) throw bad('The owner password is set by the CRM_PASSWORD environment variable');
+    if (process.env.CRM_PASSWORD && u.id === cfg.ownerId) throw bad('The owner password is set by the CRM_PASSWORD environment variable');
     set.password_hash = bcrypt.hashSync(b.password, 10);
   }
   const k = Object.keys(set);
@@ -1916,10 +1913,10 @@ api.post('/users/:id/reset-2fa', wrap((req, res) => {       // lost phone: an ad
 // ---------- integrations (administrators only: no permission rule → deny-by-default) ----------
 const intView = () => { const c = intConf(), k = c.stripe_key; return { base_url: c.base_url, smtp_host: c.smtp_host, smtp_port: c.smtp_port, smtp_user: c.smtp_user, smtp_from: c.smtp_from,
   smtp_pass_set: !!c.smtp_pass, stripe_key_set: !!k, stripe_key_hint: k ? '…' + k.slice(-4) : '', stripe_mode: !k ? '' : /_live_/.test(k) ? 'live' : 'test', stripe_webhook_set: !!c.stripe_webhook,
-  sso_google_id: c.sso_google_id, sso_google_set: !!c.sso_google_secret, sso_ms_id: c.sso_ms_id, sso_ms_set: !!c.sso_ms_secret, sso_ms_tenant: c.sso_ms_tenant, sso_domain: c.sso_domain, sso_redirect: `${BASE_URL}/auth/callback`,
-  mail_mode: oauthTransport(c) ? c.oauth_provider : mailer ? 'smtp' : '', mail_from: MAIL_FROM, mail_status: mailFor(0).status,
-  oauth_provider: c.oauth_provider, oauth_client_id: c.oauth_client_id, oauth_tenant: c.oauth_tenant, oauth_secret_set: !!c.oauth_client_secret, oauth_email: c.oauth_refresh ? c.oauth_email : '', oauth_connected: !!oauthTransport(c), redirect_uri: `${BASE_URL}/oauth/callback`,
-  src: c.src, lost: c.lost, webhook_url: `${BASE_URL}/stripe/webhook`, https: SECURE, smtp_ready: !!mailer }; };
+  sso_google_id: c.sso_google_id, sso_google_set: !!c.sso_google_secret, sso_ms_id: c.sso_ms_id, sso_ms_set: !!c.sso_ms_secret, sso_ms_tenant: c.sso_ms_tenant, sso_domain: c.sso_domain, sso_redirect: `${cfg.BASE_URL}/auth/callback`,
+  mail_mode: oauthTransport(c) ? c.oauth_provider : cfg.mailer ? 'smtp' : '', mail_from: cfg.MAIL_FROM, mail_status: mailFor(0).status,
+  oauth_provider: c.oauth_provider, oauth_client_id: c.oauth_client_id, oauth_tenant: c.oauth_tenant, oauth_secret_set: !!c.oauth_client_secret, oauth_email: c.oauth_refresh ? c.oauth_email : '', oauth_connected: !!oauthTransport(c), redirect_uri: `${cfg.BASE_URL}/oauth/callback`,
+  src: c.src, lost: c.lost, webhook_url: `${cfg.BASE_URL}/stripe/webhook`, https: cfg.SECURE, smtp_ready: !!cfg.mailer }; };
 api.get('/integrations', wrap((req, res) => {
   // first visit with no public address saved: take the address the administrator is using right now, so redirect addresses are never http://localhost on a real server
   if (!intConf().base_url && !/^(localhost|127\.|\[::1\])/.test(req.hostname || '')) {
@@ -1961,7 +1958,7 @@ api.post('/integrations/oauth/start', wrap((req, res) => {
   for (const [k, v] of oauthStates) if (v.exp < Date.now()) oauthStates.delete(k);
   const state = crypto.randomBytes(24).toString('hex'), verifier = crypto.randomBytes(48).toString('base64url');
   oauthStates.set(state, { provider, verifier, exp: Date.now() + 10 * 60e3 });
-  const q = new URLSearchParams({ client_id: c.oauth_client_id, redirect_uri: `${BASE_URL}/oauth/callback`, response_type: 'code', scope: p.scope, state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...p.extra });
+  const q = new URLSearchParams({ client_id: c.oauth_client_id, redirect_uri: `${cfg.BASE_URL}/oauth/callback`, response_type: 'code', scope: p.scope, state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...p.extra });
   res.json({ url: p.auth(c.oauth_tenant || 'common') + '?' + q });
 }));
 api.post('/integrations/oauth/disconnect', wrap((req, res) => { for (const k of ['oauth_refresh', 'oauth_email', 'oauth_provider', 'oauth_client_id', 'oauth_client_secret', 'oauth_tenant']) setSetting('int_' + k, ''); applyIntegrations(); res.json(intView()); }));
@@ -1981,7 +1978,7 @@ function companyMailView(id) {
   const own = ownMail(id), c = mailConf(id), m = mailFor(id);
   return { own, mode: !own ? '' : c.oauth_provider ? c.oauth_provider : 'smtp', smtp_host: own ? c.smtp_host : '', smtp_port: own ? c.smtp_port : '', smtp_user: own ? c.smtp_user : '', smtp_from: own ? c.smtp_from : '', smtp_pass_set: own && !!c.smtp_pass,
     oauth_provider: own ? c.oauth_provider : '', oauth_client_id: own ? c.oauth_client_id : '', oauth_tenant: own ? c.oauth_tenant : '', oauth_secret_set: own && !!c.oauth_client_secret, oauth_email: own && c.oauth_refresh ? c.oauth_email : '', oauth_connected: own && !!oauthTransport(c),
-    ready: !!m.mailer && !!m.from, from: m.from || '', status: m.status, lost: own ? c.lost : [], shared_from: mailFor(0).from || '', shared_ready: mailOk(0), redirect_uri: `${BASE_URL}/oauth/callback` };
+    ready: !!m.mailer && !!m.from, from: m.from || '', status: m.status, lost: own ? c.lost : [], shared_from: mailFor(0).from || '', shared_ready: mailOk(0), redirect_uri: `${cfg.BASE_URL}/oauth/callback` };
 }
 const mailCompany = req => { const id = +req.params.id, c = db.prepare('SELECT id FROM companies WHERE id=?').get(id); if (!c) throw bad('Company not found', 404); if (!actor.getStore()?.is_admin) throw bad('Only an administrator can change email connections', 403); return id; };
 api.get('/companies/:id/mail', wrap((req, res) => res.json(companyMailView(mailCompany(req)))));
@@ -2013,7 +2010,7 @@ api.post('/companies/:id/mail/oauth/start', wrap((req, res) => {
   for (const [k, v] of oauthStates) if (v.exp < Date.now()) oauthStates.delete(k);
   const state = crypto.randomBytes(24).toString('hex'), verifier = crypto.randomBytes(48).toString('base64url');
   oauthStates.set(state, { provider, verifier, company_id: id, exp: Date.now() + 10 * 60e3 });
-  const q = new URLSearchParams({ client_id: c.oauth_client_id, redirect_uri: `${BASE_URL}/oauth/callback`, response_type: 'code', scope: p.scope, state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...p.extra });
+  const q = new URLSearchParams({ client_id: c.oauth_client_id, redirect_uri: `${cfg.BASE_URL}/oauth/callback`, response_type: 'code', scope: p.scope, state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...p.extra });
   res.json({ url: p.auth(c.oauth_tenant || 'common') + '?' + q });
 }));
 api.post('/companies/:id/mail/oauth/disconnect', wrap((req, res) => { const id = mailCompany(req); for (const k of ['oauth_refresh', 'oauth_email']) setSetting(mcKey(id, k), ''); mailers.clear(); res.json(companyMailView(id)); }));
@@ -2027,20 +2024,20 @@ api.post('/companies/:id/mail/test', wrap(async (req, res) => {
 }));
 
 api.post('/integrations/stripe/test', wrap(async (req, res) => {
-  if (!stripe) throw bad('Save your Stripe secret key first');
-  try { const a = await stripe.accounts.retrieve(); res.json({ ok: true, name: a.settings?.dashboard?.display_name || a.business_profile?.name || a.email || 'your Stripe account', live: !/_test_/.test(intConf().stripe_key) }); }
+  if (!cfg.stripe) throw bad('Save your Stripe secret key first');
+  try { const a = await cfg.stripe.accounts.retrieve(); res.json({ ok: true, name: a.settings?.dashboard?.display_name || a.business_profile?.name || a.email || 'your Stripe account', live: !/_test_/.test(intConf().stripe_key) }); }
   catch (e) {
     if (e.type === 'StripeAuthenticationError') throw bad('Stripe rejected that key: ' + e.message);
-    try { await stripe.balance.retrieve(); res.json({ ok: true, name: 'your Stripe account', live: !/_test_/.test(intConf().stripe_key) }); } catch (e2) { throw bad('Could not reach Stripe: ' + e2.message); }
+    try { await cfg.stripe.balance.retrieve(); res.json({ ok: true, name: 'your Stripe account', live: !/_test_/.test(intConf().stripe_key) }); } catch (e2) { throw bad('Could not reach Stripe: ' + e2.message); }
   }
 }));
 api.post('/integrations/stripe/webhook', wrap(async (req, res) => {   // creates the webhook at Stripe and stores its signing secret, so nothing has to be copied by hand
-  if (!stripe) throw bad('Save your Stripe secret key first');
-  if (!SECURE) throw bad('Stripe needs a public https:// address. Enter it under "Public web address" first.');
-  const url = `${BASE_URL}/stripe/webhook`;
+  if (!cfg.stripe) throw bad('Save your Stripe secret key first');
+  if (!cfg.SECURE) throw bad('Stripe needs a public https:// address. Enter it under "Public web address" first.');
+  const url = `${cfg.BASE_URL}/stripe/webhook`;
   try {
-    for (const w of (await stripe.webhookEndpoints.list({ limit: 100 })).data) if (w.url === url) await stripe.webhookEndpoints.del(w.id);
-    const w = await stripe.webhookEndpoints.create({ url, enabled_events: ['checkout.session.completed'], description: 'CRM invoice payments' });
+    for (const w of (await cfg.stripe.webhookEndpoints.list({ limit: 100 })).data) if (w.url === url) await cfg.stripe.webhookEndpoints.del(w.id);
+    const w = await cfg.stripe.webhookEndpoints.create({ url, enabled_events: ['checkout.session.completed'], description: 'CRM invoice payments' });
     setSetting('int_stripe_webhook', seal(w.secret));
   } catch (e) { throw bad('Stripe said: ' + e.message); }
   applyIntegrations(); res.json(intView());
@@ -2050,7 +2047,7 @@ api.get('/setup-status', wrap((req, res) => {
   res.json({ dismissed: getSettings().setup_dismissed === '1', steps: [
     { key: 'company', done: !!(co.address && co.name && co.name !== 'My Company'), label: 'Add your business name, address and logo', href: '#/companies' },
     { key: 'email', done: mailAvailable(), label: 'Connect email so invoices can be sent', href: '#/settings' },
-    { key: 'pay', done: !!stripe || !!db.prepare("SELECT 1 FROM companies WHERE payment_url<>''").get(), label: 'Set up online payment', href: '#/settings' },
+    { key: 'pay', done: !!cfg.stripe || !!db.prepare("SELECT 1 FROM companies WHERE payment_url<>''").get(), label: 'Set up online payment', href: '#/settings' },
     { key: 'client', done: n('contacts') > 0, label: 'Add your first client', href: '#/contacts' },
     { key: 'invoice', done: n('invoices') > 0, label: 'Create your first invoice', href: '#/invoices' }] });
 }));
@@ -2366,7 +2363,7 @@ async function driveCallback(req, res, st) {
   if (!code || !dSecret(t, 'client_secret')) return back('drive_error', 'The sign-in did not complete. Start again.');
   try {
     const r = await fetch(oauthTokenUrl('google', {}), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(15000),
-      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: `${BASE_URL}/oauth/callback`, client_id: dGet(t, 'client_id'), client_secret: dSecret(t, 'client_secret'), code_verifier: st.verifier }) });
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: `${cfg.BASE_URL}/oauth/callback`, client_id: dGet(t, 'client_id'), client_secret: dSecret(t, 'client_secret'), code_verifier: st.verifier }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error_description || j.error || 'Google refused the request');
     if (!j.refresh_token) throw new Error('Google did not allow ongoing access. Remove this app from your Google account\'s connected apps and try again.');
@@ -2376,7 +2373,7 @@ async function driveCallback(req, res, st) {
     back('drive', email);
   } catch (e) { back('drive_error', e.message); }
 }
-api.get('/backups/drive', wrap((req, res) => { driveAdmin(); res.json({ redirect_uri: `${BASE_URL}/oauth/callback`, https: SECURE, keep: Math.max(1, +getSettings().backup_keep || 30), targets: driveTargets().map(driveView) }); }));
+api.get('/backups/drive', wrap((req, res) => { driveAdmin(); res.json({ redirect_uri: `${cfg.BASE_URL}/oauth/callback`, https: cfg.SECURE, keep: Math.max(1, +getSettings().backup_keep || 30), targets: driveTargets().map(driveView) }); }));
 api.put('/backups/drive/:t', wrap((req, res) => {
   driveAdmin(); const x = driveTarget(req.params.t), t = x.id, b = req.body || {};
   if (b.client_id !== undefined) { const v = String(b.client_id).trim(); if (v.length > 300 || /\s/.test(v)) throw bad('That client ID is not valid'); if (v !== dGet(t, 'client_id')) { for (const k of ['refresh', 'email', 'folder']) setSetting(dKey(t, k), ''); } setSetting(dKey(t, 'client_id'), v); }
@@ -2391,7 +2388,7 @@ api.post('/backups/drive/:t/oauth/start', wrap((req, res) => {
   for (const [k, v] of oauthStates) if (v.exp < Date.now()) oauthStates.delete(k);
   const state = crypto.randomBytes(24).toString('hex'), verifier = crypto.randomBytes(48).toString('base64url');
   oauthStates.set(state, { provider: 'google', purpose: 'drive', target: t, verifier, exp: Date.now() + 10 * 60e3 });
-  const q = new URLSearchParams({ client_id: dGet(t, 'client_id'), redirect_uri: `${BASE_URL}/oauth/callback`, response_type: 'code', scope: DRIVE_SCOPE, state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...OAUTH.google.extra });
+  const q = new URLSearchParams({ client_id: dGet(t, 'client_id'), redirect_uri: `${cfg.BASE_URL}/oauth/callback`, response_type: 'code', scope: DRIVE_SCOPE, state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...OAUTH.google.extra });
   res.json({ url: OAUTH.google.auth() + '?' + q });
 }));
 api.post('/backups/drive/:t/disconnect', wrap((req, res) => { driveAdmin(); const x = driveTarget(req.params.t); for (const k of ['refresh', 'email', 'folder', 'on', 'last_at', 'last_ok', 'last_msg']) setSetting(dKey(x.id, k), ''); res.json(driveView(x)); }));
@@ -2608,8 +2605,8 @@ function sendInvoicePdf(res, inv) {
   // how to pay: one clear button, then the bank details
   const bank = (co['bank_' + cur] || '').trim();
   const btn = (text, url) => { if (y > 730 + OFF) { doc.addPage(); topBar(); y = 50; } doc.roundedRect(50, y, 170, 30, 6).fill(acc); doc.font(F.b).fontSize(10.5).fillColor('#fff').text(text, 50, y + 9, { width: 170, align: 'center', link: url }); doc.link(50, y, 170, 30, url); y += 44; };
-  if (LO.show_pay_buttons && isQuote && ['sent', 'accepted'].includes(inv.status)) btn('View and respond online', `${BASE_URL}/quote/${inv.token}`);
-  if (LO.show_pay_buttons && !isQuote && !isCredit && inv.balance > 0 && stripe && inv.status === 'sent') btn('Pay online by card', `${BASE_URL}/pay/${inv.token}`);
+  if (LO.show_pay_buttons && isQuote && ['sent', 'accepted'].includes(inv.status)) btn('View and respond online', `${cfg.BASE_URL}/quote/${inv.token}`);
+  if (LO.show_pay_buttons && !isQuote && !isCredit && inv.balance > 0 && cfg.stripe && inv.status === 'sent') btn('Pay online by card', `${cfg.BASE_URL}/pay/${inv.token}`);
   if (LO.show_pay_buttons && !isQuote && !isCredit && inv.balance > 0 && inv.status === 'sent' && co.payment_url) btn(co.payment_label || 'Pay online', co.payment_url);
   if (LO.show_bank && !isQuote && inv.balance > 0 && bank) {
     const bh = doc.heightOfString(bank + `\nReference: ${inv.number}`, { width: W - 28 }) + 28;
@@ -2659,7 +2656,7 @@ function emailHtml(co, body, link, label, facts) {
   const parts = String(body).replace(/\r\n/g, '\n').split(/\n{2,}/).map(raw => { const t = raw.trim(), had = !!link && t.split('\n').some(l => l.trim() === link); return { had, p: lines(t) }; })
     .filter(x => x.had || (x.p && !(link && /:$/.test(x.p) && !x.p.includes('\n') && x.p.length < 90)));
   const para = parts.map(x => x.had && !x.p ? (placed = true, '@@BTN@@') : `<p style="margin:0 0 16px">${e(x.p).replace(/\n/g, '<br>').replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" style="color:${acc}">${u}</a>`)}</p>`).join('');
-  const logo = co.logo && SECURE ? `<img src="${e(BASE_URL)}/logo/${co.id}?v=${co.logo_v || 0}" alt="${e(co.name)}" style="max-height:44px;max-width:200px;display:block;border:0">` : `<span style="font:700 20px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#111">${e(co.name)}</span>`;
+  const logo = co.logo && cfg.SECURE ? `<img src="${e(cfg.BASE_URL)}/logo/${co.id}?v=${co.logo_v || 0}" alt="${e(co.name)}" style="max-height:44px;max-width:200px;display:block;border:0">` : `<span style="font:700 20px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#111">${e(co.name)}</span>`;
   const card = facts ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 22px;background:#f6f8fb;border-radius:12px"><tr><td style="padding:18px 20px;font:13px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667085">${e(facts.label)}<div style="font:700 28px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${acc};margin-top:2px">${e(facts.amount)}</div></td><td align="right" style="padding:18px 20px;font:13px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667085;vertical-align:top">${facts.rows.map(r => `${e(r[0])} <b style="color:#1c2330">${e(r[1])}</b>`).join('<br>')}</td></tr></table>` : '';
   const btn = link && label ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td style="background:${acc};border-radius:10px"><a href="${e(link)}" style="display:inline-block;padding:14px 30px;color:#fff;text-decoration:none;font-weight:600;font-size:16px">${e(label)}</a></td></tr></table>` : '';
   return `<!doctype html><html><body style="margin:0;padding:0;background:#f3f5f8"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f8;padding:24px 12px"><tr><td align="center">
@@ -2671,7 +2668,7 @@ const mailParts = (co, text, link, label, facts) => ({ text, ...(co.email_html =
 function fillTemplate(inv, kind) {
   const co = getCompany(inv.company_id), c = db.prepare('SELECT * FROM contacts WHERE id=?').get(inv.contact_id);
   const vars = { number: inv.number, company: co.name, first_name: firstOf(c), amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale),
-    due: fdate(inv.due_date, inv.locale), link: `${BASE_URL}/pay/${inv.token}` };
+    due: fdate(inv.due_date, inv.locale), link: `${cfg.BASE_URL}/pay/${inv.token}` };
   const f = t => t.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
   const sk = kind + '_subject', bk = kind + '_body';
   return { to: c.email || '', subject: f(co[sk] || TPL[sk]), body: f(co[bk] || TPL[bk]) };
@@ -2691,7 +2688,7 @@ async function sendInvoiceEmail(inv, { to, subject, body, kind = 'invoice' }) {
     var subj = subject || fillTemplate(inv, kind).subject, txt = body || fillTemplate(inv, kind).body;
     await sendMail({ copy: true, co,
       replyTo: co.email || undefined, to,
-      subject: subj, ...mailParts(co, txt, `${BASE_URL}/pay/${inv.token}`, inv.balance > 0 ? 'View and pay invoice' : 'View invoice', { label: inv.balance > 0 ? 'Amount due' : 'Total', amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale), rows: [['Invoice', inv.number], ['Due', fdate(inv.due_date, inv.locale)]] }),
+      subject: subj, ...mailParts(co, txt, `${cfg.BASE_URL}/pay/${inv.token}`, inv.balance > 0 ? 'View and pay invoice' : 'View invoice', { label: inv.balance > 0 ? 'Amount due' : 'Total', amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale), rows: [['Invoice', inv.number], ['Due', fdate(inv.due_date, inv.locale)]] }),
       attachments: [{ filename: `${inv.number}.pdf`, content: await pdfBuffer(inv), contentType: 'application/pdf' }, ...emailFiles('invoice', inv.id)],
     });
   } catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
@@ -2826,7 +2823,7 @@ api.get('/quotes', wrap((req, res) => {
 api.get('/quotes/:id', wrap((req, res) => {
   const q = getQuoteBy('id', req.params.id); if (!q) throw bad('Not found', 404);
   q.items = db.prepare('SELECT * FROM quote_items WHERE quote_id=? ORDER BY sort,id').all(q.id);
-  q.view_url = `${BASE_URL}/quote/${q.token}`;
+  q.view_url = `${cfg.BASE_URL}/quote/${q.token}`;
   res.json(q);
 }));
 api.post('/quotes', wrap((req, res) => { const id = createQuote(req.body); linkDealQuote(req.body.deal_id, id); res.json({ id }); }));
@@ -2913,7 +2910,7 @@ api.get('/quotes/:id/email-draft', wrap((req, res) => {
 }));
 function fillQuoteTemplate(q) {
   const co = getCompany(q.company_id), c = db.prepare('SELECT * FROM contacts WHERE id=?').get(q.contact_id);
-  const vars = { number: q.number, company: co.name, first_name: firstOf(c), amount: money(q.total, q.currency, q.locale), until: fdate(q.valid_until, q.locale), link: `${BASE_URL}/quote/${q.token}` };
+  const vars = { number: q.number, company: co.name, first_name: firstOf(c), amount: money(q.total, q.currency, q.locale), until: fdate(q.valid_until, q.locale), link: `${cfg.BASE_URL}/quote/${q.token}` };
   const f = t => t.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
   return { to: c.email || '', subject: f('Quote {number} from {company}'), body: f('Hi {first_name},\n\nThank you for the opportunity. Please find quote {number} for {amount}, valid until {until}.\n\nYou can review it and accept it online here:\n{link}\n\nThank you,\n{company}') };
 }
@@ -2924,7 +2921,7 @@ api.post('/quotes/:id/email', wrap(async (req, res) => {
   const to = parseRecipients(req.body.to), co = getCompany(q.company_id), d = fillQuoteTemplate(q);
   const subj = String(req.body.subject || '').slice(0, 300) || d.subject, txt = String(req.body.body || '').slice(0, 10000) || d.body;
   try { await sendMail({ copy: true, co, replyTo: co.email || undefined, to,
-    subject: subj, ...mailParts(co, txt, `${BASE_URL}/quote/${q.token}`, 'Review and accept quote', { label: 'Quote total', amount: money(q.total, q.currency, q.locale), rows: [['Quote', q.number], ['Valid until', fdate(q.due_date, q.locale)]] }),
+    subject: subj, ...mailParts(co, txt, `${cfg.BASE_URL}/quote/${q.token}`, 'Review and accept quote', { label: 'Quote total', amount: money(q.total, q.currency, q.locale), rows: [['Quote', q.number], ['Valid until', fdate(q.due_date, q.locale)]] }),
     attachments: [{ filename: `${q.number}.pdf`, content: await quotePdfBuffer(q), contentType: 'application/pdf' }, ...emailFiles('quote', q.id)] }); }
   catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
   logSentEmail({ contact_id: q.contact_id, to, subject: subj, text: txt, attach: `${q.number}.pdf` });
@@ -2985,7 +2982,7 @@ app.post('/quote/:token/respond', express.urlencoded({ extended: false, limit: '
   }
   const co = getCompany(q.company_id);
   if (mailOk(co.id) && co.email) sendMail({ co, to: co.email,
-    subject: `Quote ${q.number} ${action} by ${name}`, text: `${name} has ${action === 'accepted' ? 'accepted' : 'declined'} quote ${q.number} (${money(q.total, q.currency, q.locale)}).\n${note ? '\nComment: ' + note + '\n' : ''}\n${BASE_URL}/#/quote/${q.id}` }).catch(e => console.error('quote notice', e.message));
+    subject: `Quote ${q.number} ${action} by ${name}`, text: `${name} has ${action === 'accepted' ? 'accepted' : 'declined'} quote ${q.number} (${money(q.total, q.currency, q.locale)}).\n${note ? '\nComment: ' + note + '\n' : ''}\n${cfg.BASE_URL}/#/quote/${q.id}` }).catch(e => console.error('quote notice', e.message));
   back('?done=' + action);
 }));
 
@@ -3202,7 +3199,7 @@ if (require.main === module) {            // background jobs only run in the rea
   setInterval(safely(runReminders), 3600e3); setInterval(safely(runReportSchedules), 15 * 60e3);
   safely(runLateFees)(); setInterval(safely(runLateFees), 3600e3);
 }
-if (require.main === module) app.listen(PORT, () => console.log(`CRM v${VERSION.version} (build ${VERSION.build}) running at ${BASE_URL}  (Stripe ${stripe ? 'enabled' : 'not configured'}, email ${mailer ? 'enabled' : 'not configured'})`));
+if (require.main === module) app.listen(PORT, () => console.log(`CRM v${VERSION.version} (build ${VERSION.build}) running at ${cfg.BASE_URL}  (Stripe ${cfg.stripe ? 'enabled' : 'not configured'}, email ${cfg.mailer ? 'enabled' : 'not configured'})`));
 app.runLateFees = runLateFees; app.explainMailError = explainMailError;
 app.driveDaily = driveDaily;           // exposed so tests can run the scheduler's once-a-day check
 app.runReportSchedules = runReportSchedules;   // exposed so tests can run the scheduler
