@@ -47,4 +47,21 @@ with sync_playwright() as p:
     ec=row.locator('td').nth(ci('Email')); old=ec.inner_text(); ec.dblclick(); pg.fill('table.sheetgrid .ined','x@y.z'); pg.keyboard.press('Escape'); pg.wait_for_timeout(300); assert ec.inner_text()==old
     ec.dblclick(); pg.fill('table.sheetgrid .ined','not an email'); pg.keyboard.press('Enter'); pg.wait_for_timeout(600); assert ec.inner_text()==old, 'invalid email refused'
     pg.wait_for_timeout(300); row.locator('td').nth(ci('Country')).click(); pg.wait_for_timeout(500); assert '#/contact/' in pg.url, 'a single click on an ordinary cell still opens the person'
+    # bulk on leads (list), projects (list) and expenses
+    pg.evaluate("""async()=>{const j=(u,b)=>fetch('/api'+u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
+      for(const n of ['Bk One','Bk Two']) await j('/deals',{lead_name:n}); const c=(await j('/contacts',{name:'Bk Client'})).id;
+      for(const n of ['Bk P1','Bk P2']) await j('/projects',{contact_id:c,name:n}); for(const v of ['Bk V1','Bk V2']) await j('/expenses',{vendor:v,amount:1234});}""")
+    pg.evaluate("localStorage.setItem('leadView','list')"); pg.goto(B+'#/leads'); pg.wait_for_selector('#leadBody .cpick'); pg.fill('#q','Bk'); pg.wait_for_timeout(500)
+    pg.check('#cpAll'); pg.click('#cbulk [data-b=stage]'); pg.select_option('#modalRoot select[name=stage]','meeting'); pg.click('#modalRoot button:has-text("Move")'); pg.wait_for_timeout(900)
+    st=pg.evaluate("fetch('/api/deals').then(r=>r.json()).then(a=>a.filter(d=>d.title.startsWith('Bk ')).map(d=>d.stage).sort().join(','))"); print('lead stages',st); assert st=='meeting,meeting', st
+    pg.evaluate("localStorage.setItem('projView','list')"); pg.goto(B+'#/projects'); pg.wait_for_selector('.cpick'); pg.wait_for_timeout(300)
+    for r in pg.locator('tbody tr').filter(has_text='Bk P').all(): r.locator('.cpick').check()
+    pg.click('#cbulk [data-b=pstatus]'); pg.select_option('#modalRoot select[name=status]','done'); pg.click('#modalRoot button:has-text("Set status")'); pg.wait_for_timeout(900)
+    st=pg.evaluate("fetch('/api/projects').then(r=>r.json()).then(a=>a.filter(p=>p.name.startsWith('Bk P')).map(p=>p.status).join(','))"); print('project statuses',st); assert st=='done,done', st
+    pg.evaluate("localStorage.setItem('view:expenses','list')"); pg.goto(B+'#/expenses'); pg.wait_for_selector('.cpick'); pg.wait_for_timeout(300)
+    for r in pg.locator('tbody tr').filter(has_text='Bk V').all(): r.locator('.cpick').check()
+    pg.click('#cbulk [data-b=category]'); pg.fill('#modalRoot input[name=category]','Travel'); pg.keyboard.press('Enter'); pg.wait_for_timeout(900)
+    st=pg.evaluate("fetch('/api/expenses').then(r=>r.json()).then(a=>a.filter(e=>String(e.vendor).startsWith('Bk V')).map(e=>e.category).join(','))"); print('expense categories',st); assert st=='Travel,Travel', st
+    pg.locator('tbody tr').filter(has_text='Bk V').first.locator('.cpick').check(); pg.click('#cbulk [data-b=delete]'); pg.click('#modalRoot button:has-text("Confirm")'); pg.wait_for_timeout(900)
+    assert pg.evaluate("fetch('/api/expenses').then(r=>r.json()).then(a=>a.filter(e=>String(e.vendor).startsWith('Bk V')).length)")==1
     print('ERRS',errs); assert not errs
