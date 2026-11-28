@@ -25,6 +25,7 @@ step views views.py
 step views-interactive views_interact.py
 step account-menu account_menu.py
 step zoom zoom.py
+step formpages formpages.py
 step company-logo company_logo.py
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
 exit $FAIL
