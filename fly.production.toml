@@ -1,4 +1,4 @@
-# PRODUCTION: the live copy that holds real data. Deployed only from a release tag (build-N) after you approve it in GitHub.
+# PRODUCTION: the live copy that holds real data. Deployed only when you run the "Deploy production" workflow by hand.
 # One-time setup is in qa/README.md.
 app = "jturley8-crm"              # must be unique across Fly.io; change if taken
 primary_region = "lax"

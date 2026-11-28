@@ -42,7 +42,7 @@ Every workflow skips itself quietly until its secret or variable exists.
 4. Keep 30 days of automatic volume snapshots: `fly volumes list --app jturley8-crm`, then `fly volumes update <volume-id> --snapshot-retention 30`.
 5. `fly tokens create deploy --app jturley8-crm` and save it as secret `FLY_API_TOKEN_PROD`.
 6. In GitHub: Settings → Environments → New environment `production` → tick "Required reviewers" and add yourself. This is the approval button.
-7. Release: `npm run release`, then `git push origin main --follow-tags` (or `git push origin build-N`). The workflow waits for your approval, deploys, checks `/healthz` and notifies you.
+7. Release: GitHub → Actions → "Deploy production" → Run workflow (branch `main`). It deploys, checks `/healthz` and notifies you. Starting it by hand is the approval; on a paid GitHub plan you can also add required reviewers to the `production` environment.
 8. Roll back: Actions → "Deploy production" → run it on an older `build-N` tag.
 
 Before real data goes in: restore a backup once on staging, and sign up for a free uptime monitor (UptimeRobot, Better Stack) pointed at `https://<app>.fly.dev/healthz`.
