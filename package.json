@@ -26,6 +26,6 @@
     "stripe": "^23.2.0"
   },
   "devDependencies": {
-    "eslint": "^10.15.0"
+    "eslint": "^8.57.1"
   }
 }
