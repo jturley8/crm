@@ -1765,7 +1765,13 @@ const intView = () => { const c = intConf(), k = c.stripe_key; return { base_url
   mail_mode: oauthTransport(c) ? c.oauth_provider : mailer ? 'smtp' : '', mail_from: MAIL_FROM, mail_status: mailFor(0).status,
   oauth_provider: c.oauth_provider, oauth_client_id: c.oauth_client_id, oauth_tenant: c.oauth_tenant, oauth_secret_set: !!c.oauth_client_secret, oauth_email: c.oauth_refresh ? c.oauth_email : '', oauth_connected: !!oauthTransport(c), redirect_uri: `${BASE_URL}/oauth/callback`,
   src: c.src, lost: c.lost, webhook_url: `${BASE_URL}/stripe/webhook`, https: SECURE, smtp_ready: !!mailer }; };
-api.get('/integrations', wrap((req, res) => res.json(intView())));
+api.get('/integrations', wrap((req, res) => {
+  // first visit with no public address saved: take the address the administrator is using right now, so redirect addresses are never http://localhost on a real server
+  if (!intConf().base_url && !/^(localhost|127\.|\[::1\])/.test(req.hostname || '')) {
+    try { setSetting('int_base_url', new URL(`${req.protocol}://${req.get('host')}`).origin); applyIntegrations(); } catch { }
+  }
+  res.json(intView());
+}));
 api.put('/integrations', wrap((req, res) => {
   const b = req.body || {}, out = {}, one = (k, fn) => { if (b[k] !== undefined) out['int_' + k] = fn(String(b[k] ?? '').trim()); };
   one('base_url', v => { if (!v) return ''; let u; try { u = new URL(v); } catch { throw bad('Public address must look like https://crm.example.com'); } if (!/^https?:$/.test(u.protocol)) throw bad('Public address must start with https:// (or http:// for local use)'); return u.origin; });
