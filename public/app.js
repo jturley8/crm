@@ -481,7 +481,7 @@ async function organizationView(id) {
   const o = await get('/organizations/' + id);
   o.activities = can('contacts') ? await get('/activities?organization_id=' + id) : [];
   const byCur = {}; for (const i of o.invoices) if (i.balance > 0 && i.status === 'sent') byCur[i.currency] = (byCur[i.currency] || 0) + i.balance;
-  view(`<div class="bar"><h1 class="grow">${esc(o.name)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="addPerson">+ Person</button><button class="btn" id="newDeal">+ Lead</button></div>
+  view(`<div class="bar"><h1 class="grow">${esc(o.name)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="share">Share</button><button class="btn" id="addPerson">+ Person</button><button class="btn" id="newDeal">+ Lead</button></div>
   <div class="two"><div class="card"><div class="kv"><div>Website</div><div>${o.website ? `<a href="${/^https?:\/\//i.test(o.website) ? esc(o.website) : '#'}" target="_blank" rel="noopener">${esc(o.website)}</a>` : ''}</div><div>Phone</div><div>${o.phone ? `<a href="tel:${telHref(o.phone)}">${esc(o.phone)}</a>` : ''}</div>${pointRows(o.points)}<div>Country</div><div>${esc(cname(o.country))}</div><div>Tax ID</div><div>${esc(o.tax_id)}</div><div>Address</div><div style="white-space:pre-line">${esc(o.address)}</div><div>Notes</div><div style="white-space:pre-line">${esc(o.notes)}</div></div></div>
   <div class="card"><b>Owes you</b><p style="font-size:1.4em;margin:.3em 0">${Object.keys(byCur).length ? Object.entries(byCur).map(([c, v]) => money(v, c)).join(' · ') : '<span class="muted">Nothing outstanding</span>'}</p><span class="muted">${o.people.length} ${o.people.length === 1 ? 'person' : 'people'} · ${o.projects.length} project${o.projects.length === 1 ? '' : 's'} · ${o.invoices.length} invoice${o.invoices.length === 1 ? '' : 's'}</span></div></div>
   ${notesCard({ organization_id: o.id }, o.activities, { showAbout: true })}${filesCard('organization', o.id)}
@@ -493,8 +493,15 @@ async function organizationView(id) {
   wireNotes(() => organizationView(id)); wireDeals(() => organizationView(id));
   $('#newDeal').onclick = guard(async () => { const d = await editDeal({ organization_id: o.id, lead_company: o.name }); if (d) location.hash = '#/deal/' + d; });
   $('#edit').onclick = guard(async () => { if (await editOrg(o)) organizationView(id); });
+  $('#share').onclick = guard(() => shareCard('organizations', o.id, o.name));
   $('#addPerson').onclick = guard(async () => { const cid = await editContact({ organization_id: o.id, company: o.name, ...Object.fromEntries(ADDR_KEYS.map(k => [k, o[k] || ''])), tax_id: o.tax_id, phone: o.phone, ...(o.country && o.country !== 'other' ? { country: o.country, ...countryFor(o.country) } : {}) }); if (cid) organizationView(id); });
   $('#delo').onclick = guard(async () => { if (await confirmBox('Delete this organization? (Only possible when it has no people.)')) { await del('/organizations/' + id); location.hash = '#/contacts?tab=orgs'; } });
+}
+async function shareCard(kind, id, name) {       // kind: 'contacts' | 'organizations'
+  const v = await modal('Share ' + name, [{ type: 'note', html: 'Sends or saves a contact card (.vcf) that opens in Apple Contacts, Google Contacts and Outlook.' }, { name: 'act', label: 'What next?', type: 'select', options: [['email', 'Email it to someone'], ['download', 'Download the card']] }, { name: 'to', label: 'Send to (email)', placeholder: 'only for “Email it”' }, { name: 'message', label: 'Message (optional)', type: 'textarea' }], { act: 'email' }, { submit: 'Continue' });
+  if (!v) return;
+  if (v.act === 'download') { location.href = `/api/${kind}/${id}/vcard.vcf`; return; }
+  await post(`/${kind}/${id}/vcard/email`, { to: v.to, message: v.message }); toast('Contact card sent');
 }
 async function contactView(id) {
   const c = await get('/contacts/' + id), L = c.locale;
@@ -512,12 +519,7 @@ async function contactView(id) {
   $('#quickC').onclick = guard(() => quickInvoice(c.id));
   $('#edit').onclick = guard(async () => { if (await editContact(c)) contactView(id); });
   $('#addProj').onclick = guard(async () => { await newProject(c); contactView(id); });
-  $('#share').onclick = guard(async () => {
-    const v = await modal('Share ' + c.name, [{ type: 'note', html: 'Sends or saves a contact card (.vcf) that opens in Apple Contacts, Google Contacts and Outlook.' }, { name: 'act', label: 'What next?', type: 'select', options: [['email', 'Email it to someone'], ['download', 'Download the card']] }, { name: 'to', label: 'Send to (email)', placeholder: 'only for “Email it”' }, { name: 'message', label: 'Message (optional)', type: 'textarea' }], { act: 'email' }, { submit: 'Continue' });
-    if (!v) return;
-    if (v.act === 'download') { location.href = `/api/contacts/${id}/vcard.vcf`; return; }
-    await post(`/contacts/${id}/vcard/email`, { to: v.to, message: v.message }); toast('Contact card sent');
-  });
+  $('#share').onclick = guard(() => shareCard('contacts', id, c.name));
   $('#portal') && ($('#portal').onclick = guard(async () => {
     let p = await get(`/contacts/${id}/portal`);
     if (!p.enabled) { if (!await modal('Turn on the client portal?', [{ type: 'note', html: 'Gives this client one private link where they can see their open and paid invoices, quotes and statement, and pay online. Anyone with the link can view it.' }], {}, { submit: 'Turn on' })) return; p = await post(`/contacts/${id}/portal`); }

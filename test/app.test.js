@@ -428,6 +428,8 @@ describe('exports, backups, PDFs', () => {
     assert.match(txt, /EMAIL[^:]*:ap@example\.com/); assert.match(txt, /TEL;TYPE=CELL[^:]*:\+1 555 0111/); assert.match(txt, /X-LABEL=Accounts/);
     const all = await (await T.raw('GET', '/api/contacts/vcards.vcf')).text(); assert.ok((all.match(/BEGIN:VCARD/g) || []).length > 1);
     assert.equal((await api.get('/contacts/999999/vcard.vcf')).status, 404);
+    const oid = (await api.post('/organizations', { name: 'Acme, Inc', phone: '+1 555 0199' })).data.id;
+    const ot = await (await T.raw('GET', `/api/organizations/${oid}/vcard.vcf`)).text(); assert.match(ot, /X-ABShowAs:COMPANY/); assert.match(ot, /FN:Acme\\, Inc/); assert.match(ot, /TEL;TYPE=WORK:\+1 555 0199/);
     assert.equal((await api.post(`/contacts/${c}/vcard/email`, { to: '' })).status, 400);
   });
   test('statement PDF and search work', async () => {
