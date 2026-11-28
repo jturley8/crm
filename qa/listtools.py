@@ -1,0 +1,37 @@
+import sys
+from playwright.sync_api import sync_playwright
+B=sys.argv[1] if len(sys.argv)>1 else 'http://localhost:3951/'
+with sync_playwright() as p:
+    b=p.chromium.launch(); errs=[]
+    ctx=b.new_context(viewport={'width':1360,'height':860},accept_downloads=True); pg=ctx.new_page(); pg.on('pageerror',lambda e:errs.append(str(e)))
+    pg.goto(B); pg.wait_for_selector('#login:not(.hidden), #shell:not(.hidden)')
+    if pg.locator('#login:not(.hidden)').count(): pg.fill('#email','admin'); pg.fill('#pw','testpassword123'); pg.click('#loginBtn')
+    pg.wait_for_selector('#shell:not(.hidden)'); pg.wait_for_timeout(400); pg.keyboard.press('Escape')
+    pg.evaluate("""async()=>{for(const [n,s] of [['Lt Ann','lead'],['Lt Bob','client'],['Lt Cat','lead'],['Lt Dan','client']]) await fetch('/api/contacts',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n,email:n.split(' ')[1].toLowerCase()+'@lt.example',status:s})})}""")
+    pg.evaluate("localStorage.setItem('contactsTab','people')")
+    pg.goto(B+'#/contacts?tab=people&q=Lt&status=lead'); pg.wait_for_selector('.cpick'); pg.wait_for_timeout(400)
+    assert pg.locator('tbody tr').count()==2, pg.locator('tbody tr').count()
+    # sort by name descending, then save the view
+    th=pg.locator('thead th.sortable').filter(has_text='Name').first; th.click(); th.click(); pg.wait_for_timeout(150)
+    pg.click('.svmenu summary'); pg.click('.svmenu [data-save]'); pg.fill('#modalRoot input[name=name]','Leads named Lt'); pg.keyboard.press('Enter'); pg.wait_for_timeout(300)
+    pg.goto(B+'#/contacts?tab=people'); pg.wait_for_selector('.cpick'); pg.wait_for_timeout(300); assert pg.locator('tbody tr').count()>2
+    pg.click('.svmenu summary'); pg.click('.svmenu .svgo'); pg.wait_for_timeout(700)
+    names=pg.locator('tbody tr td:nth-child(2)').all_inner_texts(); print('after view',pg.url,names)
+    assert 'status=lead' in pg.url and len(names)==2 and 'Lt Cat' in names[0], names
+    # bulk: tick both, set status client
+    pg.check('#cpAll'); assert pg.is_visible('#cbulk'); assert 'selected' in pg.inner_text('#cbulkN')
+    with pg.expect_download() as d: pg.click('#cbulk [data-b=csv]')
+    path=d.value.path(); txt=open(path,encoding='utf-8-sig').read(); print(txt.splitlines()[0][:40]); assert 'Lt Ann' in txt and 'Lt Cat' in txt
+    with pg.expect_download() as d: pg.click('#cbulk [data-b=vcf]')
+    v=open(d.value.path()).read(); assert v.count('BEGIN:VCARD')==2
+    pg.click('#cbulk [data-b=status]'); pg.select_option('#modalRoot select[name=status]','client'); pg.click('#modalRoot button:has-text("Set status")'); pg.wait_for_timeout(900)
+    st=pg.evaluate("fetch('/api/contacts').then(r=>r.json()).then(a=>a.filter(c=>c.name.startsWith('Lt ')).map(c=>c.status).join(','))"); print('statuses',st); assert st=='client,client,client,client', st
+    # a tick does not open the person
+    pg.goto(B+'#/contacts?tab=people&q=Lt'); pg.wait_for_selector('.cpick'); pg.locator('.cpick').first.click(); pg.wait_for_timeout(300); assert '#/contacts' in pg.url
+    # keyboard: j j Enter opens the second row
+    pg.click('#main h1'); pg.keyboard.press('j'); pg.keyboard.press('j'); assert pg.locator('tr.kbsel').count()==1
+    href=pg.get_attribute('tr.kbsel','data-href'); pg.keyboard.press('x'); assert pg.is_checked('tr.kbsel .cpick')
+    pg.keyboard.press('Enter'); pg.wait_for_timeout(500); assert pg.url.endswith(href), (pg.url, href)
+    # grid with tick boxes
+    pg.evaluate("localStorage.setItem('view:contacts:people','grid')"); pg.goto(B+'#/contacts?tab=people&q=Lt'); pg.wait_for_selector('table.sheetgrid .cpick'); pg.screenshot(path='/tmp/lt_grid.png')
+    print('ERRS',errs); assert not errs
