@@ -25,3 +25,5 @@ jobs:
           gh pr merge "$pr" --squash --repo "$REPO"
           # a merge made with the built-in token does not start CI by itself, so start it: staging deploys after CI passes on main
           gh workflow run ci.yml --ref main --repo "$REPO"
+          # CI on main started this way does not trigger the staging deploy (GitHub suppresses chained runs), and CI already passed on this PR, so start the deploy directly
+          gh workflow run deploy-staging.yml --ref main --repo "$REPO"
