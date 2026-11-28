@@ -20,6 +20,7 @@ with sync_playwright() as p:
     # save, reload, load it back
     pg.click('#rbSave'); pg.fill('.modal input, #modalRoot input','Beta by client'); pg.keyboard.press('Enter'); pg.wait_for_selector('#rbDel:not(.hidden)')
     pg.reload(); pg.wait_for_selector('#rbOut table'); assert pg.input_value('#rbGroup')=='client'; print('saved ok', pg.url)
+    pg.click('#rbAddSched'); pg.wait_for_selector('text=How often'); assert pg.locator('[name=recipients]').count()==1; pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
     pg.click('#rbDel'); pg.click('text=Confirm'); pg.wait_for_timeout(600); assert 'id=' not in pg.url
     # mobile width
     pg.set_viewport_size({'width':390,'height':780}); pg.wait_for_timeout(300); pg.screenshot(path='/tmp/rb2.png')

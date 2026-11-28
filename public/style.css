@@ -857,5 +857,6 @@ main{max-width:none;padding-left:clamp(20px,3.2vw,64px);padding-right:clamp(20px
 /* phone: the nav is a scrolling strip that clips anything absolutely positioned inside it, so the + New menu opens fixed, full width, above everything */
 @media (max-width:700px){#nav #quick{flex:none}#nav #quick .pop{position:fixed;left:10px;right:10px;top:var(--quick-top,104px);min-width:0;max-height:calc(100vh - var(--quick-top,104px) - 16px);overflow:auto;z-index:90}#nav #quick .pop button{padding:14px 14px;font-size:16px}}
 
+.rbs{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)}.rbsb{display:flex;gap:6px;flex-wrap:wrap}
 /* invoice layout card */
 .lygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px 18px;margin:6px 0 14px}.lygrid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}.lygrid label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--text)}.lygrid label.chk input{width:auto;margin:0;flex:none}#lyCard h4{margin:14px 0 4px;font-size:14px}
