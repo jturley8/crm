@@ -45,3 +45,9 @@ test('a CSV import is logged against the person who ran it', async () => {
   const e = rows.find(x => x.action === 'import');
   assert.ok(e, 'import is in the activity log'); assert.ok(e.user_name, 'with a user');
 });
+
+test('per-company email settings get their own permission rule (it used to be shadowed by the general companies rule)', () => {
+  const app = require('../server.js'), r = app.ruleFor('/companies/1/mail');
+  assert.deepEqual(r[1], ['settings']); assert.deepEqual(r[2], ['settings']);
+  assert.deepEqual(app.ruleFor('/companies/1')[1], [], 'everyone may still read companies');
+});

@@ -1,0 +1,116 @@
+// Recurring billing, notes, follow-ups, extra emails and phones
+// Part of server.js, split out unchanged; see server.js for the load order. Shared names come in through ctx.
+module.exports = ctx => {
+const {
+  S, addDays, addMonths, api, authUser, bad, can, clampStr, createInvoice, db, fmtPhone, getInvoiceBy, invScoped, logEvent, mailOk, scope, today, wrap
+} = ctx;
+// ---------- recurring ----------
+let recurringBusy = false;
+const STEP = { monthly: 1, quarterly: 3, yearly: 12 };
+function nextOccurrence(r) {                // anchored to the original start date so Jan 31 → Feb 28 → Mar 31 (no drift)
+  const step = STEP[r.interval] || 1, start = r.start_date || r.next_date;
+  const [y1, m1] = start.split('-').map(Number), [y2, m2] = r.cur.split('-').map(Number);
+  let k = Math.max(0, Math.floor(((y2 - y1) * 12 + (m2 - m1)) / step));
+  while (addMonths(start, k * step) <= r.cur) k++;
+  return addMonths(start, k * step);
+}
+async function runRecurring() {
+  if (recurringBusy) return 0;
+  recurringBusy = true;
+  let made = 0;
+  try {
+    const todayStr = today();
+    for (const r of db.prepare('SELECT * FROM recurring WHERE active=1 AND next_date<=?').all(todayStr)) {
+      const dates = []; let cur = r.next_date;
+      while (cur <= todayStr && dates.length < 600) { dates.push(cur); cur = nextOccurrence({ ...r, cur }); }
+      const create = dates.slice(-3);                 // after a long outage only the most recent invoices are created
+      const ids = db.transaction(() => {
+        const out = create.map(d => createInvoice({ contact_id: r.contact_id, project_id: r.project_id, issue_date: d, due_date: addDays(d, r.terms_days ?? 30),
+          status: r.auto_send ? 'sent' : 'draft', recurring_id: r.id, items: [{ description: r.description, qty: 1, unit_price: r.amount }] }));
+        db.prepare('UPDATE recurring SET next_date=? WHERE id=?').run(cur, r.id);
+        return out;
+      })();
+      made += ids.length;
+      if (dates.length > create.length) console.warn(`recurring #${r.id}: skipped ${dates.length - create.length} old invoices after downtime`);
+      if (r.auto_send) for (const id of ids) {          // "send automatically" really emails the invoice
+        const inv = getInvoiceBy('id', id), to = db.prepare('SELECT email FROM contacts WHERE id=?').get(inv.contact_id).email;
+        if (mailOk(inv.company_id) && to && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { try { await ctx.sendInvoiceEmail(inv, { to: [to] }); } catch (e) { logEvent(id, 'warning', 'Auto-send email failed: ' + e.message); } }
+        else logEvent(id, 'warning', 'Marked as sent but not emailed (email is not configured, or the client has no email address)');
+      }
+    }
+  } finally { recurringBusy = false; }
+  return made;
+}
+api.post('/recurring/run', wrap(async (req, res) => res.json({ created: await runRecurring() })));
+
+// ---------- notes, follow-ups, extra emails/phones ----------
+const POINT_KINDS = ['email', 'phone'];
+function cleanPoints(list, country) {                       // validate first, save after: a bad entry must not leave a half-saved record
+  if (!Array.isArray(list)) throw bad('Extra emails and phone numbers must be a list');
+  if (list.length > 20) throw bad('Too many extra emails and phone numbers (max 20)');
+  return list.map(p => {
+    const kind = POINT_KINDS.includes(p?.kind) ? p.kind : null;
+    if (!kind) throw bad('Each extra entry must be an email or a phone number');
+    const value = S.str(200)(p.value), label = S.str(30)(p.label);
+    if (!value) return null;
+    if (kind === 'email') S.email(value);
+    return { kind, label, value: kind === 'phone' ? fmtPhone(value, country) : value };
+  }).filter(Boolean);
+}
+function savePoints(owner, id, rows) {            // owner is 'contact' or 'organization' (never user input)
+  db.prepare(`DELETE FROM contact_points WHERE ${owner}_id=?`).run(id);
+  rows.forEach((r, i) => db.prepare(`INSERT INTO contact_points (${owner}_id,kind,label,value,sort) VALUES (?,?,?,?,?)`).run(id, r.kind, r.label, r.value, i));
+}
+const pointsOf = (owner, id) => db.prepare(`SELECT kind,label,value FROM contact_points WHERE ${owner}_id=? ORDER BY sort,id`).all(id);
+
+const nowSql = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
+const NOTE_SQL = `SELECT a.*, c.name AS contact_name, c.company AS contact_company, p.name AS project_name, o.name AS org_name, d.title AS deal_title
+  FROM activities a LEFT JOIN contacts c ON c.id=a.contact_id LEFT JOIN projects p ON p.id=a.project_id LEFT JOIN organizations o ON o.id=a.organization_id LEFT JOIN deals d ON d.id=a.deal_id`;
+const noteHref = a => a.deal_id ? `#/deal/${a.deal_id}` : a.project_id ? `#/project/${a.project_id}` : a.contact_id ? `#/contact/${a.contact_id}` : a.organization_id ? `#/organization/${a.organization_id}` : '';
+const noteAbout = a => a.deal_id ? (a.deal_title || 'Lead') : a.project_id ? (a.project_name || 'Project') : a.contact_id ? (a.contact_company ? `${a.contact_name} (${a.contact_company})` : a.contact_name) : (a.org_name || '');
+const noteOut = a => ({ ...a, href: noteHref(a), about: noteAbout(a) });
+const notesFor = (where, ...args) => db.prepare(`${NOTE_SQL} WHERE ${where} ORDER BY a.pinned DESC, a.date DESC, a.id DESC LIMIT 500`).all(...args).map(noteOut);
+api.get('/activities', wrap((req, res) => {
+  const q = req.query, id = +(q.contact_id || q.organization_id || q.project_id || q.deal_id);
+  if (!id) throw bad('Say which person, organization, project or lead the notes are for');
+  if (q.contact_id) return res.json(notesFor('a.contact_id=? OR a.deal_id IN (SELECT id FROM deals WHERE contact_id=?)', id, id));
+  if (q.organization_id) return res.json(notesFor('a.organization_id=? OR a.contact_id IN (SELECT id FROM contacts WHERE organization_id=?) OR a.deal_id IN (SELECT id FROM deals WHERE organization_id=?)', id, id, id));
+  if (q.project_id) return res.json(notesFor('a.project_id=?', id));
+  res.json(notesFor('a.deal_id=?', id));
+}));
+// every email the CRM has sent, newest first, across all people and leads
+api.get('/emails', wrap((req, res) => {
+  const co = scope(req), q = clampStr(req.query.q).toLowerCase(), cid = +req.query.contact_id || 0, did = +req.query.deal_id || 0;
+  let rows = db.prepare(`SELECT a.id, a.date, a.text, a.by, a.contact_id, a.deal_id, c.name AS contact_name, c.company AS contact_company, c.company_id AS cco,
+      d.lead_name, d.lead_company, d.contact_id AS deal_contact
+    FROM activities a LEFT JOIN contacts c ON c.id=a.contact_id LEFT JOIN deals d ON d.id=a.deal_id
+    WHERE a.type='email' AND (?=0 OR a.contact_id=? OR d.contact_id=?) AND (?=0 OR a.deal_id=?) ORDER BY a.date DESC, a.id DESC LIMIT 2000`).all(cid, cid, cid, did, did);
+  if (co) rows = rows.filter(r => !r.cco || r.cco === co);
+  const out = rows.map(r => {
+    const m = String(r.text).match(/^To: (.*)\nSubject: (.*?)(?:\nAttached: (.*?))?\n\n([\s\S]*)$/);
+    return { id: r.id, date: r.date, by: r.by, to: m ? m[1] : '', subject: m ? m[2] : '(email)', attached: m && m[3] || '', body: m ? m[4] : r.text,
+      contact_id: r.contact_id, deal_id: r.deal_id, who: r.contact_name || r.lead_name || '', org: r.contact_company || r.lead_company || '' };
+  }).filter(r => !q || [r.to, r.subject, r.body, r.who, r.org, r.attached].some(v => String(v || '').toLowerCase().includes(q)));
+  res.json(out.slice(0, 300));
+}));
+function taskRows(co, f, limit = 300) {
+  const t = today();
+  const where = f === 'done' ? "a.done=1 AND a.type<>'system'" : "a.done=0 AND a.type<>'system' AND (a.due_date<>'' OR a.type='task')";
+  const rows = db.prepare(`${NOTE_SQL} LEFT JOIN contacts pc ON pc.id=p.contact_id WHERE ${where} AND (? IS NULL OR COALESCE(c.company_id, pc.company_id, d.company_id) IS NULL OR COALESCE(c.company_id, pc.company_id, d.company_id)=?)
+    ORDER BY ${f === 'done' ? 'a.done_at DESC, a.id DESC' : "(a.due_date='') , a.due_date, a.id"} LIMIT ?`).all(co, co, limit).map(noteOut);
+  for (const r of rows) r.bucket = !r.due_date ? 'nodate' : r.due_date < t ? 'overdue' : r.due_date === t ? 'today' : r.due_date <= addDays(t, 7) ? 'week' : 'later';
+  return f === 'soon' ? rows.filter(r => ['overdue', 'today', 'week'].includes(r.bucket)) : rows;
+}
+api.get('/tasks', wrap((req, res) => res.json({ today: today(), rows: taskRows(scope(req), req.query.f === 'done' ? 'done' : 'open') })));
+// small counts for the sidebar badges: follow-ups due or late, and overdue invoices (only for areas this person can see)
+api.get('/nav/badges', wrap((req, res) => {
+  const u = authUser(req), out = {};
+  if (can(u, 'contacts')) out.tasks = taskRows(scope(req), 'open').filter(r => r.bucket === 'overdue' || r.bucket === 'today').length;
+  if (can(u, 'invoices')) out.overdue = invScoped(req).filter(i => i.display_status === 'overdue').length;
+  res.json(out);
+}));
+
+Object.assign(ctx, {
+  cleanPoints, notesFor, nowSql, pointsOf, runRecurring, savePoints, taskRows
+});
+};

@@ -1,0 +1,146 @@
+// Email templates and styling, overdue reminders, saved line items
+// Part of server.js, split out unchanged; see server.js for the load order. Shared names come in through ctx.
+module.exports = ctx => {
+const {
+  PassThrough, S, api, bad, blank, cfg, db, esc, explainMailError, fdate, firstOf, getCompany, getInvoiceBy, hexOk, hourNow, listInvoices, logEvent,
+  logSentEmail, mailAvailable, mailOk, money, sendInvoicePdf, sendMail, today, wrap
+} = ctx;
+// ---------- email (SMTP) ----------
+const TPL = {
+  invoice_subject: 'Invoice {number} from {company}',
+  invoice_body: 'Hi {first_name},\n\nHere is invoice {number} for {amount}, due {due}. The PDF is attached, and you can view it or pay online at the link below.\n\n{link}\n\nThank you,\n{company}',
+  reminder_subject: 'Reminder: invoice {number} from {company}',
+  reminder_body: 'Hi {first_name},\n\nA quick reminder that invoice {number} for {amount} was due on {due}. If you have already paid, thank you, and please ignore this note.\n\n{link}\n\nThank you,\n{company}',
+};
+// ---- styled HTML version of the emails (the plain-text version is always sent too, so every mail client can read it) ----
+function emailHtml(co, body, link, label, facts) {
+  const acc = hexOk(co.accent) ? co.accent : '#3b6cf6', e = esc;
+  // the button carries the link, so a line that is only that link (and the sentence leading into it) is left out of the styled version; the plain-text version keeps it
+  const lines = p => link ? p.split('\n').filter(l => l.trim() !== link).join('\n').trim() : p;
+  // the button sits where the link was in the text; with no link in the text it goes after the message
+  let placed = false;
+  const parts = String(body).replace(/\r\n/g, '\n').split(/\n{2,}/).map(raw => { const t = raw.trim(), had = !!link && t.split('\n').some(l => l.trim() === link); return { had, p: lines(t) }; })
+    .filter(x => x.had || (x.p && !(link && /:$/.test(x.p) && !x.p.includes('\n') && x.p.length < 90)));
+  const para = parts.map(x => x.had && !x.p ? (placed = true, '@@BTN@@') : `<p style="margin:0 0 16px">${e(x.p).replace(/\n/g, '<br>').replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" style="color:${acc}">${u}</a>`)}</p>`).join('');
+  const logo = co.logo && cfg.SECURE ? `<img src="${e(cfg.BASE_URL)}/logo/${co.id}?v=${co.logo_v || 0}" alt="${e(co.name)}" style="max-height:44px;max-width:200px;display:block;border:0">` : `<span style="font:700 20px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#111">${e(co.name)}</span>`;
+  const card = facts ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 22px;background:#f6f8fb;border-radius:12px"><tr><td style="padding:18px 20px;font:13px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667085">${e(facts.label)}<div style="font:700 28px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${acc};margin-top:2px">${e(facts.amount)}</div></td><td align="right" style="padding:18px 20px;font:13px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667085;vertical-align:top">${facts.rows.map(r => `${e(r[0])} <b style="color:#1c2330">${e(r[1])}</b>`).join('<br>')}</td></tr></table>` : '';
+  const btn = link && label ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td style="background:${acc};border-radius:10px"><a href="${e(link)}" style="display:inline-block;padding:14px 30px;color:#fff;text-decoration:none;font-weight:600;font-size:16px">${e(label)}</a></td></tr></table>` : '';
+  return `<!doctype html><html><body style="margin:0;padding:0;background:#f3f5f8"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f8;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:14px;border:1px solid #e7eaf0;border-top:5px solid ${acc}"><tr><td style="padding:28px 32px 8px">${logo}</td></tr>
+<tr><td style="padding:12px 32px 8px;font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2330">${card}${placed ? para.replace('@@BTN@@', btn) : para + btn}</td></tr>
+<tr><td style="padding:16px 32px 26px;font:12.5px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667;border-top:1px solid #eef1f6">${e(co.name)}${co.email ? ` · <a href="mailto:${e(co.email)}" style="color:#667">${e(co.email)}</a>` : ''}</td></tr></table></td></tr></table></body></html>`;
+}
+const mailParts = (co, text, link, label, facts) => ({ text, ...(co.email_html == null || +co.email_html ? { html: emailHtml(co, text, link, label, facts) } : {}) });
+function fillTemplate(inv, kind) {
+  const co = getCompany(inv.company_id), c = db.prepare('SELECT * FROM contacts WHERE id=?').get(inv.contact_id);
+  const vars = { number: inv.number, company: co.name, first_name: firstOf(c), amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale),
+    due: fdate(inv.due_date, inv.locale), link: `${cfg.BASE_URL}/pay/${inv.token}` };
+  const f = t => t.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+  const sk = kind + '_subject', bk = kind + '_body';
+  return { to: c.email || '', subject: f(co[sk] || TPL[sk]), body: f(co[bk] || TPL[bk]) };
+}
+api.get('/invoices/:id/email-draft', wrap((req, res) => {
+  const inv = getInvoiceBy('id', req.params.id); if (!inv) throw bad('Not found', 404);
+  res.json({ ...fillTemplate(inv, req.query.kind === 'reminder' ? 'reminder' : 'invoice'), enabled: mailOk(inv.company_id) });
+}));
+const pdfBuffer = inv => new Promise((resolve, reject) => {
+  const pt = new PassThrough(), chunks = [];
+  pt.on('data', c => chunks.push(c)); pt.on('end', () => resolve(Buffer.concat(chunks))); pt.on('error', reject);
+  sendInvoicePdf(pt, inv);
+});
+async function sendInvoiceEmail(inv, { to, subject, body, kind = 'invoice' }) {
+  const co = getCompany(inv.company_id);
+  try {
+    var subj = subject || fillTemplate(inv, kind).subject, txt = body || fillTemplate(inv, kind).body;
+    await sendMail({ copy: true, co,
+      replyTo: co.email || undefined, to,
+      subject: subj, ...mailParts(co, txt, `${cfg.BASE_URL}/pay/${inv.token}`, inv.balance > 0 ? 'View and pay invoice' : 'View invoice', { label: inv.balance > 0 ? 'Amount due' : 'Total', amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale), rows: [['Invoice', inv.number], ['Due', fdate(inv.due_date, inv.locale)]] }),
+      attachments: [{ filename: `${inv.number}.pdf`, content: await pdfBuffer(inv), contentType: 'application/pdf' }, ...ctx.emailFiles('invoice', inv.id)],
+    });
+  } catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
+  logEvent(inv.id, 'emailed', `${kind} to ${to.join(', ')}`);
+  logSentEmail({ contact_id: inv.contact_id, to, subject: subj, text: txt, attach: `${inv.number}.pdf` });
+  if (kind === 'invoice' && inv.status === 'draft') { db.prepare("UPDATE invoices SET status='sent' WHERE id=?").run(inv.id); logEvent(inv.id, 'sent'); }
+}
+const parseRecipients = v => {
+  const to = String(v || '').split(/[,;]\s*/).map(s => s.trim()).filter(Boolean);
+  if (!to.length || to.length > 10 || to.some(a => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a))) throw bad('Enter a valid recipient email');
+  return to;
+};
+api.post('/invoices/:id/email', wrap(async (req, res) => {
+  const inv = getInvoiceBy('id', req.params.id); if (!inv) throw bad('Not found', 404);
+  if (!mailOk(inv.company_id)) throw bad('Email is not set up for this company yet. Add it on the Companies page, or under Settings → Email');
+  if (inv.status === 'void') throw bad('This invoice is void');
+  await sendInvoiceEmail(inv, { to: parseRecipients(req.body.to), subject: String(req.body.subject || '').slice(0, 300), body: String(req.body.body || '').slice(0, 10000), kind: req.body.kind === 'reminder' ? 'reminder' : 'invoice' });
+  res.json({ ok: true });
+}));
+
+// ---------- automatic overdue reminders ----------
+let remindersBusy = false;
+async function runReminders(force = false) {       // force = the user pressed "run now": skip the business-hours check
+  if (!mailAvailable() || remindersBusy) return 0;
+  const h = hourNow();
+  if (!force && (h < 8 || h >= 18)) return 0;                       // only during business hours (business timezone)
+  remindersBusy = true; let sent = 0;
+  try {
+    for (const co of db.prepare('SELECT * FROM companies WHERE reminders_on=1').all().filter(c => mailOk(c.id))) {
+      const days = String(co.reminder_days || '').split(',').map(Number).filter(n => n >= 0);
+      if (!days.length) continue;
+      for (const inv of listInvoices("WHERE i.company_id=? AND i.status='sent' AND i.reminders_paused=0", co.id)) {
+        if (inv.balance <= 0 || inv.due_date >= today()) continue;
+        const overdue = Math.round((Date.parse(today()) - Date.parse(inv.due_date)) / 864e5);
+        const n = db.prepare("SELECT COUNT(*) n FROM invoice_events WHERE invoice_id=? AND type='auto_reminder'").get(inv.id).n;
+        if (n >= days.length || overdue < days[n]) continue;
+        // never more than one reminder (manual or automatic) in 3 days, and no retry storm after a failure
+        if (db.prepare("SELECT 1 FROM invoice_events WHERE invoice_id=? AND ((type='auto_reminder') OR (type='emailed' AND detail LIKE 'reminder%')) AND at > datetime('now','-3 days')").get(inv.id)) continue;
+        if (db.prepare("SELECT 1 FROM invoice_events WHERE invoice_id=? AND type='warning' AND detail LIKE 'Auto reminder%' AND at > datetime('now','-1 day')").get(inv.id)) continue;
+        const to = db.prepare('SELECT email FROM contacts WHERE id=?').get(inv.contact_id).email;
+        if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) continue;
+        try { await sendInvoiceEmail(inv, { to: [to], kind: 'reminder' }); logEvent(inv.id, 'auto_reminder', `#${n + 1} sent to ${to} (${overdue} days overdue)`); sent++; }
+        catch (e) { logEvent(inv.id, 'warning', 'Auto reminder failed: ' + e.message); }
+      }
+    }
+  } finally { remindersBusy = false; }
+  return sent;
+}
+api.post('/reminders/run', wrap(async (req, res) => { if (!mailAvailable()) throw bad('Email is not configured'); res.json({ sent: await runReminders(true) }); }));
+
+// ---------- saved items + smart suggestions for line-item descriptions ----------
+api.get('/catalog', wrap((req, res) => res.json(db.prepare('SELECT * FROM catalog_items ORDER BY description').all())));
+const catFields = (b, partial) => {
+  const o = {}, take = (k, fn) => { if (!partial || k in b) o[k] = fn(b[k]); };
+  take('description', S.str(300, true)); take('unit_price', S.int(-1e11, 1e11)); take('details', S.str(1000)); take('unit', S.str(30));
+  take('kind', v => (v === 'product' ? 'product' : 'service')); take('active', v => (partial && blank(v) ? 1 : S.bool(v)));
+  return o;
+};
+api.post('/catalog', wrap((req, res) => {            // also used by the ★ on an invoice line: an existing name just gets its price updated
+  const b = { kind: 'service', active: 1, ...req.body }, o = catFields(b, false);
+  const r = db.prepare(`INSERT INTO catalog_items (description, unit_price, details, unit, kind, active) VALUES (@description,@unit_price,@details,@unit,@kind,@active)
+    ON CONFLICT(description) DO UPDATE SET unit_price=excluded.unit_price`).run(o);
+  res.json({ ok: true, id: r.lastInsertRowid || db.prepare('SELECT id FROM catalog_items WHERE description=?').get(o.description).id });
+}));
+api.put('/catalog/:id', wrap((req, res) => {
+  const row = db.prepare('SELECT * FROM catalog_items WHERE id=?').get(req.params.id); if (!row) throw bad('Not found', 404);
+  const o = { ...row, ...catFields(req.body, true) };
+  if (db.prepare('SELECT 1 FROM catalog_items WHERE description=? AND id<>?').get(o.description, row.id)) throw bad('Another item already has that name');
+  db.prepare('UPDATE catalog_items SET description=@description, unit_price=@unit_price, details=@details, unit=@unit, kind=@kind, active=@active WHERE id=@id').run(o);
+  res.json({ ok: true });
+}));
+api.delete('/catalog/:id', wrap((req, res) => { db.prepare('DELETE FROM catalog_items WHERE id=?').run(req.params.id); res.json({ ok: true }); }));
+// ranked: saved items first, then this client's past lines (most recent price), then everything else by how often it's used
+api.get('/item-suggestions', wrap((req, res) => {
+  const cid = +req.query.contact_id || 0, out = new Map();
+  const add = (d, p, source) => { const k = String(d).trim().toLowerCase(); if (k && !out.has(k)) out.set(k, { description: String(d).trim(), unit_price: p, source }); };
+  for (const r of db.prepare('SELECT description, unit_price FROM catalog_items WHERE active=1 ORDER BY description').all()) add(r.description, r.unit_price, 'saved');
+  const hist = `SELECT description, unit_price, COUNT(*) n, MAX(id) last FROM (
+      SELECT ii.id, ii.description, ii.unit_price, i.contact_id FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.status<>'void'
+      UNION ALL SELECT qi.id+1000000000, qi.description, qi.unit_price, q.contact_id FROM quote_items qi JOIN quotes q ON q.id=qi.quote_id) WHERE description<>''`;
+  if (cid) for (const r of db.prepare(`${hist} AND contact_id=? GROUP BY lower(description) ORDER BY last DESC LIMIT 100`).all(cid)) add(r.description, r.unit_price, 'client');
+  for (const r of db.prepare(`${hist} GROUP BY lower(description) ORDER BY n DESC, last DESC LIMIT 200`).all()) add(r.description, r.unit_price, 'history');
+  res.json([...out.values()].slice(0, 300));
+}));
+
+Object.assign(ctx, {
+  mailParts, parseRecipients, runReminders, sendInvoiceEmail
+});
+};

@@ -1,0 +1,351 @@
+// People, organizations, projects, time, expenses: create/edit/delete, duplicates, vCards
+// Part of server.js, split out unchanged; see server.js for the load order. Shared names come in through ctx.
+module.exports = ctx => {
+const {
+  CURRENCIES, LOCALES, S, actor, api, audit, authUser, bad, blank, can, clean, createInvoice, db, explainMailError, getCompany, getSettings,
+  listInvoices, mailOk, parseAddress, scope, sendMail, today, wrap
+} = ctx;
+// ---------- generic CRUD ----------
+const SCHEMAS = {
+  contacts: { company_id: S.fk('companies'), name: S.str(200, true), company: S.str(200), email: S.email, phone: S.str(60), address: S.str(1000), country: v => countryCode(v), currency: S.enm(...CURRENCIES), locale: S.enm(...LOCALES),
+    tax_id: S.str(60), rate: S.int(0, 1e9), terms_days: S.int(0, 365, true), status: v => { if (blank(v)) return undefined; const ok = ctx.contactStatuses().find(x => x.toLowerCase() === String(v).trim().toLowerCase()); if (!ok) throw bad(`"${v}" is not one of your contact statuses`); return ok; }, notes: S.str(10000),
+    organization_id: S.fk('organizations', true), job_title: S.str(120), first_name: S.str(100), last_name: S.str(100), street: S.str(300), address2: S.str(300), city: S.str(100), region: S.str(100), postcode: S.str(20), tags: S.tags, custom: S.custom },
+  projects: { contact_id: S.fk('contacts'), name: S.str(200, true), status: S.enm('proposed', 'active', 'on_hold', 'done'), rate: S.int(0, 1e9), budget: S.int(0, 1e12), start_date: S.date(true), due_date: S.date(true), notes: S.str(10000) },
+  time_entries: { project_id: S.fk('projects'), date: S.date(), hours: S.num(0, 1000), description: S.str(1000), rate: S.int(0, 1e9) },
+  activities: { contact_id: S.fk('contacts', true), organization_id: S.fk('organizations', true), project_id: S.fk('projects', true), deal_id: S.fk('deals', true), type: S.enm('note', 'call', 'email', 'meeting', 'task'), text: S.str(10000), date: S.date(), due_date: S.date(true), done: S.bool, pinned: S.bool },
+  expenses: { company_id: S.fk('companies'), contact_id: S.fk('contacts', true), billable: S.bool, date: S.date(), vendor: S.str(200), category: S.str(60), amount: S.int(0, 1e12), currency: S.enm(...CURRENCIES), notes: S.str(5000), miles: S.num(0, 100000), mile_rate: S.int(0, 1e7) },
+  recurring: { contact_id: S.fk('contacts'), project_id: S.fk('projects', true), description: S.str(1000, true), amount: S.int(0, 1e12), interval: S.enm('monthly', 'quarterly', 'yearly'), next_date: S.date(), terms_days: S.int(0, 365, true), auto_send: S.bool, active: S.bool },
+};
+const REQUIRED = { contacts: ['name'], projects: ['contact_id', 'name'], time_entries: ['project_id'], activities: ['text'], expenses: [], recurring: ['contact_id', 'description', 'amount', 'next_date'] };
+const rateFor = projectId => {          // hourly rate fallback: project → client → system default
+  const r = db.prepare('SELECT p.rate pr, c.rate cr FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.id=?').get(projectId);
+  return (r && (r.pr || r.cr)) || Math.round(+getSettings().default_rate || 0);
+};
+const mileageAmount = (d, row = {}) => { if (!('miles' in d) && !('mile_rate' in d)) return; const m = d.miles ?? row.miles, r = d.mile_rate ?? row.mile_rate; if (m > 0 && r > 0) d.amount = Math.round(m * r); };      // distance × rate sets the amount
+function createRow(t, body) {
+  const schema = SCHEMAS[t];
+    if (t === 'contacts' && blank(body.name) && (body.first_name || body.last_name)) body.name = [body.first_name, body.last_name].filter(Boolean).join(' ').trim();
+    for (const k of REQUIRED[t]) if (blank(body[k]) || (typeof body[k] === 'string' && !body[k].trim())) throw bad(`${k.replace(/_/g, ' ')} is required`);
+    const d = clean(body, schema), pts = t === 'contacts' && body.points !== undefined ? ctx.cleanPoints(body.points, d.country) : null;
+    if (t === 'contacts') { contactParts(d); applyCountryDefaults(d, body.country); linkOrganization(d); }
+    if (t === 'expenses') { mileageAmount(d); d.company_id ??= getCompany().id; d.date ??= today(); d.currency ??= getSettings().base_currency; }
+    if (t === 'projects' && !d.rate) d.rate = db.prepare('SELECT rate FROM contacts WHERE id=?').get(d.contact_id)?.rate || 0;
+    if (t === 'time_entries') { d.date ??= today(); d.hours ??= 0; if (!d.rate) d.rate = rateFor(d.project_id); }
+    if (t === 'activities') { d.date ??= today(); d.by = actor.getStore()?.name || ''; if (!['contact_id', 'organization_id', 'project_id', 'deal_id'].some(k => d[k])) throw bad('A note has to belong to a person, organization, project or lead'); if (d.done) d.done_at = ctx.nowSql(); }
+    if (t === 'recurring') { d.start_date = d.next_date; d.terms_days ??= 30; }
+    if (t === 'recurring' && d.project_id && db.prepare('SELECT contact_id FROM projects WHERE id=?').get(d.project_id).contact_id !== d.contact_id) throw bad('That project belongs to a different client');
+    const keys = Object.keys(d);
+    const r = db.prepare(`INSERT INTO ${t} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...Object.values(d));
+    if (pts) ctx.savePoints('contact', r.lastInsertRowid, pts);
+    return r.lastInsertRowid;
+}
+for (const [t, schema] of Object.entries(SCHEMAS)) {
+  api.post('/' + t, wrap((req, res) => res.json({ id: createRow(t, req.body) })));
+  api.put('/' + t + '/:id', wrap((req, res) => {
+    const row = db.prepare(`SELECT * FROM ${t} WHERE id=?`).get(req.params.id);
+    if (!row) throw bad('Not found', 404);
+    if (t === 'time_entries' && row.billed_invoice_id) throw bad('This time has been billed — void the invoice to edit it');
+    const d = clean(req.body, schema), pts = t === 'contacts' && req.body.points !== undefined ? ctx.cleanPoints(req.body.points, d.country ?? row.country) : null;
+    if (t === 'contacts') { contactParts(d, row); linkOrganization(d, true); }
+    if (t === 'expenses') mileageAmount(d, row);
+    if (t === 'activities' && 'done' in d) d.done_at = d.done ? ctx.nowSql() : '';
+    for (const k of REQUIRED[t]) if (k in d && !d[k] && d[k] !== 0) throw bad(`${k.replace(/_/g, ' ')} is required`);
+    if (t === 'time_entries' && 'rate' in d && !d.rate) d.rate = rateFor(row.project_id);
+    if (t === 'recurring' && d.next_date && d.next_date !== row.next_date) d.start_date = d.next_date;
+    if (t === 'recurring' && 'terms_days' in d && d.terms_days === null) d.terms_days = 30;
+    const keys = Object.keys(d);
+    if (keys.length) db.prepare(`UPDATE ${t} SET ${keys.map(k => k + '=?').join(',')} WHERE id=?`).run(...Object.values(d), row.id);
+    if (pts) ctx.savePoints('contact', row.id, pts);
+    res.json({ ok: true });
+  }));
+  api.delete('/' + t + '/:id', wrap((req, res) => {
+    const row = db.prepare(`SELECT * FROM ${t} WHERE id=?`).get(req.params.id);
+    if (!row) throw bad('Not found', 404);
+    if (t === 'contacts' && db.prepare('SELECT 1 FROM invoices WHERE contact_id=?').get(row.id)) throw bad('This client has invoices — mark them inactive instead of deleting');
+    if (t === 'time_entries' && row.billed_invoice_id) throw bad('This time has been billed — void the invoice first');
+    if (t === 'projects' && db.prepare('SELECT 1 FROM invoices WHERE project_id=?').get(row.id)) throw bad('This project has invoices — mark it done instead of deleting');
+    db.transaction(() => {
+      if (t === 'contacts') { db.prepare('DELETE FROM activities WHERE contact_id=?').run(row.id); db.prepare('DELETE FROM recurring WHERE contact_id=?').run(row.id); for (const p of db.prepare('SELECT id FROM projects WHERE contact_id=?').all(row.id)) { db.prepare('DELETE FROM time_entries WHERE project_id=?').run(p.id); db.prepare('DELETE FROM recurring WHERE project_id=?').run(p.id); db.prepare('DELETE FROM projects WHERE id=?').run(p.id); } }
+      if (t === 'projects') { db.prepare('DELETE FROM time_entries WHERE project_id=?').run(row.id); db.prepare('UPDATE recurring SET project_id=NULL WHERE project_id=?').run(row.id); }
+      db.prepare(`DELETE FROM ${t} WHERE id=?`).run(row.id);
+    })();
+    res.json({ ok: true });
+  }));
+}
+function applyCountryDefaults(d) {
+  const s = getSettings();
+  d.company_id ??= getCompany().id;
+  d.country = d.country ? (ISO_COUNTRIES.has(String(d.country).toUpperCase()) ? String(d.country).toUpperCase() : 'other') : '';
+  if (d.country === 'GB') { d.currency ??= 'GBP'; d.locale ??= 'en-GB'; }
+  else if (d.country === 'US') { d.currency ??= 'USD'; d.locale ??= 'en-US'; }
+  else { d.currency ??= s.default_currency; d.locale ??= s.default_locale; }
+  d.rate ??= Math.round(+s.default_rate || 0);
+}
+
+// name and address are stored in parts AND as one combined text (name, address) that invoices, PDFs and emails keep using
+const ADDR_PARTS = ['street', 'address2', 'city', 'region', 'postcode'];
+const splitName = n => { n = String(n || '').trim().replace(/\s+/g, ' '); const i = n.lastIndexOf(' '); return i < 0 ? { first_name: n, last_name: '' } : { first_name: n.slice(0, i), last_name: n.slice(i + 1) }; };
+// first + last name for any person (a lead, a staff user): send first_name/last_name, or just a full name to be split; the full name is always kept in step
+function namePartsOf(d, row = {}, f = 'first_name', l = 'last_name', full = 'name') {
+  if (f in d || l in d) {
+    d[f] = String(f in d ? d[f] : row[f] || '').trim(); d[l] = String(l in d ? d[l] : row[l] || '').trim();
+    d[full] = [d[f], d[l]].filter(Boolean).join(' ');
+  } else if (typeof d[full] === 'string' && d[full].trim() && (!row.id || d[full].trim() !== row[full])) { const p = splitName(d[full]); d[f] = p.first_name; d[l] = p.last_name; }
+}
+const firstOf = o => (o && (o.first_name || String(o.name || '').trim().split(/\s+/)[0])) || 'there';
+function composeAddress(d, row = {}) {
+  if (!ADDR_PARTS.some(k => k in d)) {                          // old-style callers that only send one address text
+    if (typeof d.address === 'string') Object.assign(d, parseAddress(d.address));
+    return;
+  }
+  const g = k => String((k in d ? d[k] : row[k]) || '').trim();
+  d.address = [g('street'), g('address2'), [[g('city'), g('region')].filter(Boolean).join(', '), g('postcode')].filter(Boolean).join(' ')].filter(Boolean).join('\n');
+}
+const { parsePhoneNumberFromString, getCountries } = require('libphonenumber-js/max');
+const ISO_COUNTRIES = new Set(getCountries());
+const phoneCountry = c => { c = String(c || '').toUpperCase(); if (ISO_COUNTRIES.has(c)) return c; const dc = String(getSettings().default_country || '').toUpperCase(); return ISO_COUNTRIES.has(dc) ? dc : 'US'; };
+let COUNTRY_NAMES = null;
+function countryCode(text) {                      // "United Kingdom", "UK", "de", "Germany" → GB / GB / DE / DE; anything unrecognised → 'other'
+  const t = String(text || '').trim(); if (!t) return '';
+  const up = t.toUpperCase(); if (up === 'UK') return 'GB'; if (up === 'USA') return 'US';
+  if (/^[A-Z]{2}$/.test(up) && ISO_COUNTRIES.has(up)) return up;
+  if (!COUNTRY_NAMES) { const dn = new Intl.DisplayNames(['en'], { type: 'region' }); COUNTRY_NAMES = new Map([...ISO_COUNTRIES].map(c => [String(dn.of(c)).toLowerCase(), c])); [['england', 'GB'], ['scotland', 'GB'], ['wales', 'GB'], ['northern ireland', 'GB'], ['great britain', 'GB'], ['united states of america', 'US'], ['america', 'US'], ['holland', 'NL'], ['uae', 'AE']].forEach(([k, v]) => COUNTRY_NAMES.set(k, v)); }
+  return COUNTRY_NAMES.get(t.toLowerCase()) || 'other';
+}
+let COUNTRY_LIST = null;
+function countryList() {                          // United States and United Kingdom first, then A to Z
+  if (!COUNTRY_LIST) { const dn = new Intl.DisplayNames(['en'], { type: 'region' }); const rest = [...ISO_COUNTRIES].filter(c => c !== 'US' && c !== 'GB').map(c => [c, String(dn.of(c))]).sort((x, y) => x[1].localeCompare(y[1])); COUNTRY_LIST = [['US', 'United States'], ['GB', 'United Kingdom'], ...rest, ['other', 'Other']]; }
+  return COUNTRY_LIST;
+}
+function fmtPhone(raw, country) {                 // "(415) 555-2671" or "07911 123456" → "+1 415 555 2671" / "+44 7911 123456". Numbers that don't parse are kept as typed.
+  raw = String(raw || '').trim(); if (!raw) return '';
+  const p = parsePhoneNumberFromString(raw, phoneCountry(country));
+  return p && p.isValid() ? p.formatInternational() : raw.replace(/\s+/g, ' ');
+}
+function contactParts(d, row = {}) {
+  if ('phone' in d) d.phone = fmtPhone(d.phone, d.country ?? row.country);
+  if ('first_name' in d || 'last_name' in d) {
+    d.first_name = String('first_name' in d ? d.first_name : row.first_name || '').trim(); d.last_name = String('last_name' in d ? d.last_name : row.last_name || '').trim();
+    d.name = [d.first_name, d.last_name].filter(Boolean).join(' ');
+  } else if (typeof d.name === 'string' && d.name.trim() && (!row.id || d.name.trim() !== row.name)) Object.assign(d, splitName(d.name));
+  composeAddress(d, row);
+}
+// a person's organization: pick one, or type a name (an existing organization with that name is reused, else one is created)
+function linkOrganization(d, isUpdate) {
+  if ('organization_id' in d && d.organization_id) { const o = db.prepare('SELECT name FROM organizations WHERE id=?').get(d.organization_id); if (!o) throw bad('That organization no longer exists'); d.company = o.name; return; }
+  if ('organization_id' in d && !d.organization_id) { d.organization_id = null; if (!('company' in d) || isUpdate) d.company = ''; return; }
+  if (typeof d.company === 'string' && d.company.trim()) {
+    const name = d.company.trim(), o = db.prepare('SELECT id,name FROM organizations WHERE LOWER(name)=LOWER(?)').get(name);
+    d.organization_id = o ? o.id : db.prepare('INSERT INTO organizations (name,phone,address,street,address2,city,region,postcode,country,tax_id) VALUES (?,?,?,?,?,?,?,?,?,?)').run(name, d.phone || '', d.address || '', d.street || '', d.address2 || '', d.city || '', d.region || '', d.postcode || '', d.country || '', d.tax_id || '').lastInsertRowid;
+    d.company = o ? o.name : name;
+  }
+}
+api.get('/organizations', wrap((req, res) => {
+  res.json(db.prepare(`SELECT o.*, (SELECT COUNT(*) FROM contacts WHERE organization_id=o.id) AS people,
+    (SELECT COUNT(*) FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE c.organization_id=o.id AND p.status IN ('active','proposed')) AS open_projects,
+    (SELECT GROUP_CONCAT(name, ', ') FROM (SELECT name FROM contacts WHERE organization_id=o.id ORDER BY id LIMIT 3)) AS people_names
+    FROM organizations o ORDER BY LOWER(o.name)`).all());
+}));
+api.get('/organizations/:id', wrap((req, res) => {
+  const o = db.prepare('SELECT * FROM organizations WHERE id=?').get(req.params.id);
+  if (!o) throw bad('Not found', 404);
+  const u = authUser(req);
+  o.people = db.prepare('SELECT id,name,job_title,email,phone,status,currency,locale FROM contacts WHERE organization_id=? ORDER BY name').all(o.id);
+  const ids = o.people.map(p => p.id), ph = ids.map(() => '?').join(',');
+  o.projects = ids.length && can(u, 'projects') ? db.prepare(`SELECT p.*, c.name AS contact_name FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.contact_id IN (${ph}) ORDER BY p.id DESC`).all(...ids) : [];
+  o.invoices = ids.length && can(u, 'invoices') ? listInvoices(`WHERE i.contact_id IN (${ph})`, ...ids) : [];
+  o.points = can(u, 'contacts') ? ctx.pointsOf('organization', o.id) : [];
+  o.deals = can(u, 'contacts') ? db.prepare(`${ctx.DEAL_SQL} WHERE d.organization_id=? ORDER BY d.id DESC`).all(o.id).map(ctx.dealOut) : [];
+  if (!can(u, 'contacts')) o.notes = '';
+  res.json(o);
+}));
+const ORG_SCHEMA = { name: S.str(200, true), website: S.str(200), phone: S.str(60), address: S.str(1000), street: S.str(300), address2: S.str(300), city: S.str(100), region: S.str(100), postcode: S.str(20), country: v => countryCode(v), tax_id: S.str(60), notes: S.str(10000) };
+api.post('/organizations', wrap((req, res) => {
+  const d = clean(req.body, ORG_SCHEMA), pts = req.body.points !== undefined ? ctx.cleanPoints(req.body.points, d.country) : null; if (!d.name || !d.name.trim()) throw bad('name is required');
+  if ('phone' in d) d.phone = fmtPhone(d.phone, d.country);
+  composeAddress(d); d.name = d.name.trim(); if (db.prepare('SELECT 1 FROM organizations WHERE LOWER(name)=LOWER(?)').get(d.name)) throw bad('An organization with that name already exists');
+  const k = Object.keys(d), id = db.prepare(`INSERT INTO organizations (${k.join(',')}) VALUES (${k.map(() => '?').join(',')})`).run(...Object.values(d)).lastInsertRowid;
+  if (pts) ctx.savePoints('organization', id, pts);
+  res.json({ id });
+}));
+api.put('/organizations/:id', wrap((req, res) => {
+  const o = db.prepare('SELECT * FROM organizations WHERE id=?').get(req.params.id); if (!o) throw bad('Not found', 404);
+  const d = clean(req.body, ORG_SCHEMA), pts = req.body.points !== undefined ? ctx.cleanPoints(req.body.points, d.country ?? o.country) : null; composeAddress(d, o);
+  if ('phone' in d) d.phone = fmtPhone(d.phone, d.country ?? o.country);
+  if ('name' in d) { d.name = (d.name || '').trim(); if (!d.name) throw bad('name is required'); if (db.prepare('SELECT 1 FROM organizations WHERE LOWER(name)=LOWER(?) AND id<>?').get(d.name, o.id)) throw bad('An organization with that name already exists'); }
+  db.transaction(() => {
+    const k = Object.keys(d); if (k.length) db.prepare(`UPDATE organizations SET ${k.map(x => x + '=?').join(',')} WHERE id=?`).run(...Object.values(d), o.id);
+    if (pts) ctx.savePoints('organization', o.id, pts);
+    if (d.name) db.prepare('UPDATE contacts SET company=? WHERE organization_id=?').run(d.name, o.id);        // everywhere a person shows their company, it follows the rename
+  })();
+  res.json({ ok: true });
+}));
+api.delete('/organizations/:id', wrap((req, res) => {
+  const o = db.prepare('SELECT * FROM organizations WHERE id=?').get(req.params.id); if (!o) throw bad('Not found', 404);
+  if (db.prepare('SELECT 1 FROM contacts WHERE organization_id=?').get(o.id)) throw bad('This organization still has people. Move or delete them first.');
+  db.prepare('DELETE FROM organizations WHERE id=?').run(o.id); res.json({ ok: true });
+}));
+api.get('/contacts', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT c.*,
+  (SELECT COUNT(*) FROM projects WHERE contact_id=c.id AND status IN ('active','proposed')) AS open_projects
+  FROM contacts c WHERE (? IS NULL OR c.company_id=?) ORDER BY LOWER(COALESCE(NULLIF(c.company,''),c.name))`).all(co, co)); }));
+// ---- duplicates and merging people ----
+const digits = v => String(v || '').replace(/\D/g, '');
+const normName = v => String(v || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+api.get('/phone/format', wrap((req, res) => {     // used by the forms to tidy a number as soon as it is typed
+  const raw = String(req.query.number || '').slice(0, 60), p = raw.trim() ? parsePhoneNumberFromString(raw, phoneCountry(req.query.country)) : null;
+  res.json({ value: fmtPhone(raw, req.query.country), valid: !!(p && p.isValid()), type: p && p.isValid() ? (p.getType() || '').toLowerCase() : '', country: p && p.country || '' });
+}));
+api.get('/duplicates', wrap((req, res) => {
+  const co = scope(req);
+  const rows = db.prepare(`SELECT c.id,c.name,c.company,c.email,c.phone,c.status,c.company_id,
+    (SELECT COUNT(*) FROM invoices WHERE contact_id=c.id) invoices, (SELECT COUNT(*) FROM projects WHERE contact_id=c.id) projects
+    FROM contacts c WHERE (? IS NULL OR c.company_id=? OR c.company_id IS NULL) ORDER BY c.id`).all(co, co);
+  const keys = new Map();               // union-find so a person matched twice lands in one group
+  const parent = new Map(rows.map(r => [r.id, r.id]));
+  const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  const why = new Map();
+  const link = (k, r, reason) => { if (!k) return; const o = keys.get(k); if (o === undefined) { keys.set(k, r.id); return; } const a = find(o), b = find(r.id); if (a !== b) parent.set(b, a); (why.get(a) || why.set(a, new Set()).get(a)).add(reason); };
+  for (const r of rows) {
+    link(r.email.trim() && 'e:' + r.email.trim().toLowerCase(), r, 'same email');
+    link(digits(r.phone).length >= 7 && 'p:' + digits(r.phone).slice(-9), r, 'same phone');
+    link(normName(r.name).includes(' ') && 'n:' + normName(r.name) + '|' + normName(r.company), r, 'same name');
+  }
+  const groups = new Map();
+  for (const r of rows) { const g = find(r.id); (groups.get(g) || groups.set(g, []).get(g)).push(r); }
+  const out = [];
+  for (const [g, list] of groups) if (list.length > 1) {
+    const reasons = new Set(); for (const [k, v] of why) if (find(k) === g) v.forEach(x => reasons.add(x));
+    out.push({ reasons: [...reasons], people: list });
+  }
+  res.json(out);
+}));
+api.post('/contacts/merge', wrap((req, res) => {
+  const keep = Number(req.body.keep_id), ids = [...new Set((req.body.merge_ids || []).map(Number))].filter(x => x && x !== keep);
+  if (!keep || !ids.length) throw bad('Pick who to keep and who to merge into them');
+  const k = db.prepare('SELECT * FROM contacts WHERE id=?').get(keep); if (!k) throw bad('Not found', 404);
+  const tables = db.prepare("SELECT m.name t FROM sqlite_master m WHERE m.type='table' AND m.name<>'contacts' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name='contact_id')").all().map(r => r.t);
+  db.transaction(() => {
+    for (const id of ids) {
+      const m = db.prepare('SELECT * FROM contacts WHERE id=?').get(id); if (!m) throw bad('Person ' + id + ' not found', 404);
+      for (const t of tables) db.prepare(`UPDATE ${t} SET contact_id=? WHERE contact_id=?`).run(keep, id);
+      db.prepare("UPDATE files SET owner_id=? WHERE owner_type='contact' AND owner_id=?").run(keep, id);
+      const fill = {};                                                                  // anything the kept record lacks comes from the merged one
+      for (const f of ['company', 'email', 'phone', 'address', 'street', 'address2', 'city', 'region', 'postcode', 'tax_id', 'job_title']) if (!String(k[f] || '').trim() && String(m[f] || '').trim()) fill[f] = m[f];
+      if (!k.organization_id && m.organization_id) fill.organization_id = m.organization_id;
+      if (!k.rate && m.rate) fill.rate = m.rate;
+      const tg = S.tags([k.tags, m.tags].filter(Boolean).join(',')); if (tg !== (k.tags || '')) fill.tags = tg;
+      try { const kc = JSON.parse(k.custom || '{}'), mc = JSON.parse(m.custom || '{}'), merged = { ...mc, ...kc }; if (JSON.stringify(merged) !== JSON.stringify(kc)) fill.custom = JSON.stringify(merged); } catch { }
+      if (m.notes && m.notes.trim()) fill.notes = [k.notes, m.notes].filter(x => x && x.trim()).join('\n\n');
+      const cols = Object.keys(fill);
+      if (cols.length) { db.prepare(`UPDATE contacts SET ${cols.map(c => c + '=?').join(',')} WHERE id=?`).run(...cols.map(c => fill[c]), keep); Object.assign(k, fill); }
+      // keep the other address as an extra point so nothing is lost
+      for (const [kind, v] of [['email', m.email], ['phone', m.phone]]) if (v && v.trim() && v.trim().toLowerCase() !== String(k[kind] || '').trim().toLowerCase() && !db.prepare('SELECT 1 FROM contact_points WHERE contact_id=? AND kind=? AND lower(value)=lower(?)').get(keep, kind, v.trim())) db.prepare('INSERT INTO contact_points (contact_id,kind,label,value) VALUES (?,?,?,?)').run(keep, kind, 'merged', v.trim());
+      db.prepare('DELETE FROM contacts WHERE id=?').run(id);
+      audit('contact.merge', { user: req.user, detail: `kept #${keep}, merged ${m.name} (#${id})`, ip: req.ip });
+    }
+  })();
+  res.json({ ok: true, id: keep });
+}));
+// ---------- vCard (.vcf): send a contact to someone, or import into Apple / Google / Outlook contacts ----------
+const vEsc = v => String(v ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+const vFold = line => { const out = []; let cur = ''; for (const ch of line) { if (Buffer.byteLength(cur + ch) > 74) { out.push(cur); cur = ' ' + ch; } else cur += ch; } out.push(cur); return out.join('\r\n'); };
+function vcardOf(c, pts = ctx.pointsOf('contact', c.id), uid = 'crm-contact-') {
+  const org = c.organization_id ? db.prepare('SELECT name FROM organizations WHERE id=?').get(c.organization_id) : null;
+  const first = c.first_name || '', last = c.last_name || (first ? '' : c.name || '');
+  const L = ['BEGIN:VCARD', 'VERSION:3.0', `UID:${uid}${c.id}`, `FN:${vEsc(c.name)}`, `N:${vEsc(last)};${vEsc(first)};;;`];
+  const orgName = (org && org.name) || c.company; if (orgName) L.push(`ORG:${vEsc(orgName)}`);
+  if (c.job_title) L.push(`TITLE:${vEsc(c.job_title)}`);
+  const type = (kind, label) => { const l = String(label || '').toLowerCase(), t = [kind === 'email' ? 'INTERNET' : null, /home/.test(l) ? 'HOME' : /work|office|accounts|assistant/.test(l) || !l ? 'WORK' : null, kind === 'phone' && /mobile|cell/.test(l) ? 'CELL' : null].filter(Boolean); return t.length ? ';TYPE=' + t.join(',') : ''; };
+  const seen = new Set();
+  const add = (kind, value, label) => { const v = String(value || '').trim(); if (!v || seen.has(kind + v.toLowerCase())) return; seen.add(kind + v.toLowerCase()); L.push(`${kind === 'email' ? 'EMAIL' : 'TEL'}${type(kind, label)}${label && !/^(work|home|mobile|cell)$/i.test(label) ? `;X-LABEL=${vEsc(label)}` : ''}:${kind === 'email' ? v : vEsc(v)}`); };
+  add('email', c.email, 'Work'); add('phone', c.phone, 'Work'); for (const x of pts) add(x.kind, x.value, x.label);
+  const street = [c.street, c.address2].filter(Boolean).join(', ');
+  if (street || c.city || c.region || c.postcode) L.push(`ADR;TYPE=WORK:;;${vEsc(street)};${vEsc(c.city)};${vEsc(c.region)};${vEsc(c.postcode)};${vEsc(c.country && c.country !== 'other' ? c.country : '')}`);
+  else if (c.address) L.push(`ADR;TYPE=WORK:;;${vEsc(String(c.address).replace(/\r?\n/g, ', '))};;;;`);
+  if (c.notes) L.push(`NOTE:${vEsc(c.notes)}`);
+  L.push('END:VCARD'); return L.map(vFold).join('\r\n');
+}
+const vcardFile = (res, name, cards) => { res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(cards.map(c => vcardOf(c)).join('\r\n') + '\r\n'); };
+function vcardOfOrg(o) {          // an organization as a company card (shows as a company in Apple / Google contacts)
+  const L = ['BEGIN:VCARD', 'VERSION:3.0', `UID:crm-organization-${o.id}`, `FN:${vEsc(o.name)}`, `N:;;;;`, `ORG:${vEsc(o.name)}`, 'X-ABShowAs:COMPANY'];
+  const seen = new Set(), add = (kind, value, label) => { const v = String(value || '').trim(); if (!v || seen.has(kind + v.toLowerCase())) return; seen.add(kind + v.toLowerCase()); const l = String(label || '').toLowerCase(); L.push(`${kind === 'email' ? 'EMAIL;TYPE=INTERNET' : 'TEL;TYPE=WORK'}${label && !/^(work|home|mobile|cell)$/i.test(label) ? `;X-LABEL=${vEsc(label)}` : ''}:${kind === 'email' ? v : vEsc(v)}`); };
+  add('phone', o.phone, 'Work'); for (const x of ctx.pointsOf('organization', o.id)) add(x.kind, x.value, x.label);
+  const street = [o.street, o.address2].filter(Boolean).join(', ');
+  if (street || o.city || o.region || o.postcode) L.push(`ADR;TYPE=WORK:;;${vEsc(street)};${vEsc(o.city)};${vEsc(o.region)};${vEsc(o.postcode)};${vEsc(o.country && o.country !== 'other' ? o.country : '')}`);
+  else if (o.address) L.push(`ADR;TYPE=WORK:;;${vEsc(String(o.address).replace(/\r?\n/g, ', '))};;;;`);
+  if (o.website) L.push(`URL:${vEsc(o.website)}`);
+  if (o.notes) L.push(`NOTE:${vEsc(o.notes)}`);
+  L.push('END:VCARD'); return L.map(vFold).join('\r\n');
+}
+api.get('/organizations/:id/vcard.vcf', wrap((req, res) => { const o = db.prepare('SELECT * FROM organizations WHERE id=?').get(req.params.id); if (!o) throw bad('Not found', 404); res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${o.name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(vcardOfOrg(o) + '\r\n'); }));
+api.post('/organizations/:id/vcard/email', wrap(async (req, res) => {
+  const o = db.prepare('SELECT * FROM organizations WHERE id=?').get(req.params.id); if (!o) throw bad('Not found', 404);
+  const co = getCompany(db.prepare('SELECT company_id FROM contacts WHERE organization_id=? AND company_id IS NOT NULL LIMIT 1').get(o.id)?.company_id);
+  if (!mailOk(co.id)) throw bad('Email is not connected yet for this company. Connect it under Settings → Email & payments.');
+  const to = ctx.parseRecipients(req.body.to), note = String(req.body.message || '').slice(0, 2000).trim(), subject = `Contact details: ${o.name}`;
+  const text = `${note ? note + '\n\n' : ''}The contact card for ${o.name} is attached. Open it to add them to your address book.\n\n${co.name}`;
+  try { await sendMail({ copy: true, co, replyTo: co.email || undefined, to, subject, text, attachments: [{ filename: `${o.name.replace(/[^\w.-]+/g, '_')}.vcf`, content: vcardOfOrg(o), contentType: 'text/vcard; charset=utf-8' }] }); }
+  catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
+  ctx.logSentEmail({ to, subject, text, attach: `${o.name}.vcf` }); res.json({ ok: true });
+}));
+api.get('/contacts/vcards.vcf', wrap((req, res) => {          // everything in the list the person is looking at (same status filter as the list)
+  const co = scope(req), st = String(req.query.status || '');
+  const rows = db.prepare(`SELECT * FROM contacts WHERE (? IS NULL OR company_id=?) AND (?='' OR status=?) ORDER BY name`).all(co, co, st, st);
+  vcardFile(res, 'contacts', rows);
+}));
+api.get('/contacts/:id/vcard.vcf', wrap((req, res) => { const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(req.params.id); if (!c) throw bad('Not found', 404); vcardFile(res, c.name, [c]); }));
+api.post('/contacts/:id/vcard/email', wrap(async (req, res) => {
+  const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(req.params.id); if (!c) throw bad('Not found', 404);
+  const co = getCompany(c.company_id);
+  if (!mailOk(co.id)) throw bad('Email is not connected yet for this company. Connect it under Settings → Email & payments.');
+  const to = ctx.parseRecipients(req.body.to), note = String(req.body.message || '').slice(0, 2000).trim(), subject = `Contact details: ${c.name}`;
+  const text = `${note ? note + '\n\n' : ''}The contact card for ${c.name} is attached. Open it to add them to your address book.\n\n${co.name}`;
+  try { await sendMail({ copy: true, co, replyTo: co.email || undefined, to, subject, text, attachments: [{ filename: `${c.name.replace(/[^\w.-]+/g, '_')}.vcf`, content: vcardOf(c), contentType: 'text/vcard; charset=utf-8' }] }); }
+  catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
+  ctx.logSentEmail({ contact_id: c.id, to, subject, text, attach: `${c.name}.vcf` }); res.json({ ok: true });
+}));
+api.get('/contacts/:id', wrap((req, res) => {
+  const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(req.params.id);
+  if (!c) throw bad('Not found', 404);
+  const u = authUser(req);                    // this endpoint bundles several areas: include only what the viewer is allowed to see
+  c.projects = can(u, 'projects') ? db.prepare('SELECT * FROM projects WHERE contact_id=? ORDER BY id DESC').all(c.id) : [];
+  c.activities = can(u, 'contacts') ? ctx.notesFor('a.contact_id=? OR a.deal_id IN (SELECT id FROM deals WHERE contact_id=?)', c.id, c.id) : [];
+  c.points = can(u, 'contacts') ? ctx.pointsOf('contact', c.id) : [];
+  c.deals = can(u, 'contacts') ? db.prepare(`${ctx.DEAL_SQL} WHERE d.contact_id=? ORDER BY d.id DESC`).all(c.id).map(ctx.dealOut) : [];
+  c.invoices = can(u, 'invoices') ? listInvoices('WHERE i.contact_id=?', c.id) : [];
+  c.recurring = can(u, 'recurring') ? db.prepare('SELECT * FROM recurring WHERE contact_id=?').all(c.id) : [];
+  if (!can(u, 'contacts')) { c.notes = ''; }
+  res.json(c);
+}));
+api.get('/projects', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale,
+  COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id),0) AS hours,
+  COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id AND billed_invoice_id IS NULL),0) AS unbilled_hours
+  FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY p.id DESC`).all(co, co)); }));
+api.get('/projects/:id', wrap((req, res) => {
+  const p = db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.id=?`).get(req.params.id);
+  if (!p) throw bad('Not found', 404);
+  const u = authUser(req);
+  p.time = can(u, 'time') ? db.prepare('SELECT * FROM time_entries WHERE project_id=? ORDER BY date DESC, id DESC').all(p.id) : [];
+  p.invoices = can(u, 'invoices') ? listInvoices('WHERE i.project_id=?', p.id) : [];
+  res.json(p);
+}));
+api.get('/time', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT t.*, p.name AS project_name, c.name AS contact_name, c.company AS contact_company
+  FROM time_entries t JOIN projects p ON p.id=t.project_id JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY t.date DESC, t.id DESC LIMIT 500`).all(co, co)); }));
+
+api.get('/recurring', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT r.*, c.name AS contact_name, c.company AS contact_company, c.currency, c.locale FROM recurring r JOIN contacts c ON c.id=r.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY r.next_date`).all(co, co)); }));
+
+// bill unbilled time on a project
+api.post('/projects/:id/bill-time', wrap((req, res) => {
+  const p = db.prepare('SELECT p.*, c.currency FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.id=?').get(req.params.id);
+  if (!p) throw bad('Not found', 404);
+  const entries = db.prepare('SELECT * FROM time_entries WHERE project_id=? AND billed_invoice_id IS NULL ORDER BY date').all(p.id);
+  if (!entries.length) throw bad('No unbilled time');
+  const items = entries.map(e => ({ description: `${e.date} — ${e.description || p.name}`, qty: e.hours, unit_price: e.rate || rateFor(p.id), time_entry_ids: [e.id] }));
+  res.json({ id: createInvoice({ contact_id: p.contact_id, project_id: p.id, items, notes: '' }) });
+}));
+
+Object.assign(ctx, {
+  applyCountryDefaults, contactParts, countryCode, countryList, createRow, firstOf, fmtPhone, linkOrganization, namePartsOf, splitName, vcardOf,
+  vcardOfOrg
+});
+};
