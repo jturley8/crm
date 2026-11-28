@@ -890,3 +890,8 @@ main{max-width:none;padding-left:clamp(20px,3.2vw,64px);padding-right:clamp(20px
 #main table.sheetgrid.pick1 th:nth-child(2){z-index:3;background:var(--surface2)}
 #main table.sheetgrid.pick1 th:first-child,#main table.sheetgrid.pick1 td:first-child{text-overflow:clip;box-shadow:none}
 #main table.sheetgrid.pick1 th:first-child .gres{display:none}
+
+/* saved views, people bulk bar, keyboard row */
+.svmenu .pop{min-width:230px}.svrow{display:flex;align-items:center;gap:4px}.svrow .svgo{flex:1;text-align:left;background:none;border:0;padding:8px 10px;border-radius:8px;font:inherit;color:var(--text);cursor:pointer}.svrow .svgo:hover{background:var(--hover)}.svrow .svdel{background:none;border:0;color:var(--muted);font-size:18px;line-height:1;padding:4px 8px;border-radius:6px;cursor:pointer}.svrow .svdel:hover{color:var(--danger);background:var(--hover)}.svmenu [data-save]{margin:8px 6px 4px}
+th.pickc,td.pickc{width:34px;padding-right:4px!important}
+#main tr.kbsel td,#main .vcard.kbsel{box-shadow:inset 3px 0 0 var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--surface))!important}

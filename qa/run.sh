@@ -33,6 +33,7 @@ step mobile-new mobile_new.py
 step report-builder report_builder.py
 step paging paging.py
 step list-views listviews.py
+step list-tools listtools.py
 step reports-print reports_print.py
 step company-logo company_logo.py
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"

@@ -25,7 +25,7 @@ with sync_playwright() as p:
     print('asc',vals(), th.get_attribute('aria-sort')); th.click(); print('desc',vals()); th.click(); print('none',vals())
     pg.locator('th:has-text("Due")').click(); print('due asc',[t.inner_text() for t in pg.locator('#main tbody tr td:nth-child(5)').all()])
     # column chooser
-    pg.click('.colpick summary'); pg.uncheck('.colpick input[data-c="2"]'); print('hidden col display',pg.locator('#main thead th').nth(3).evaluate("e=>e.style.display"))
+    pg.click('.colpick:not(.denspick):not(.svmenu) summary'); pg.uncheck('.colpick:not(.denspick):not(.svmenu) input[data-c="2"]'); print('hidden col display',pg.locator('#main thead th').nth(3).evaluate("e=>e.style.display"))
     go('invoices'); print('persist',pg.locator('#main thead th').nth(3).evaluate("e=>e.style.display"), pg.locator('#main thead th').nth(3).inner_text())
     pg.screenshot(path='v_cols.png')
     # calendar

@@ -252,6 +252,7 @@
     if (page === 'tasks' && qs().get('f') === 'done') return;
     bar.dataset.vw = '1';
     const pref = prefName(P, page), mode = modeOf(P, page), h1 = bar.querySelector('h1');
+    window.vwCurrent = { page, key: P.key ? P.key() : page, pref, mode, modes: P.modes.map(x => x[0]) };    // read by saved views (listtools.js)
     if (!P.own && h1) {
       h1.insertAdjacentHTML('afterend', `<div class="seg" role="group" aria-label="View">${P.modes.map(([k, l]) => `<button type="button" data-v="${k}" class="${k === mode ? 'on' : ''}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div>`);
       bar.querySelector('.seg[aria-label="View"]').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && b.dataset.v !== mode) { setPref(pref, b.dataset.v); route(); } };
