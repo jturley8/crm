@@ -667,3 +667,34 @@ body{--area-now:var(--area,#6366f1)}
 .formpage .note{margin:0 0 8px}
 @media (max-width:640px){.fp-grid{padding:6px 16px 18px;grid-template-columns:1fr}.fp-head .actions{width:100%}.fp-head .actions .btn{flex:1}}
 .bar .mkbtns{display:inline-flex;gap:10px;margin-left:auto;flex-wrap:wrap}
+
+/* one brand colour: sections no longer have their own colours (the sidebar icons keep theirs) */
+body[data-area]{--area:var(--accent);--area-now:var(--accent)}
+body{--area:var(--accent);--area-now:var(--accent)}
+#pane{background:var(--bg)}
+#topbar{background:var(--surface);border-bottom:1px solid var(--border)}
+#areaTag{color:var(--text)}
+#areaTag i{box-shadow:0 0 0 4px var(--accent-soft)}
+#nav{background:var(--nav);border-right:1px solid var(--border)}
+#nav a:hover{background:var(--surface2);color:var(--text)}
+#nav a.on{background:var(--accent-soft);color:var(--accent-ink);box-shadow:inset 3px 0 0 var(--accent)}
+.card,.tile,table,.fp-grid{border-color:var(--border)}
+th{background:var(--surface2);color:var(--muted);border-bottom:1px solid var(--border)}
+tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--surface2) 45%,var(--surface))}
+#main tbody tr:hover td{background:var(--surface2)}
+.seg{border-color:var(--border2);background:var(--surface)}
+.seg button{color:var(--text)}
+.seg button+button{border-left-color:var(--border)}
+.seg button:hover:not(.on){background:var(--surface2)}
+.fp-grid .fsec{color:var(--text);border-bottom-color:var(--border)}
+.setnav{border-color:var(--border);background:var(--surface)}
+.setnav button{border-color:var(--border2);color:var(--text)}
+.setnav button:hover{background:var(--surface2);color:var(--text)}
+#foot{border-top:1px solid var(--border);background:var(--surface)}
+#foot a{color:var(--accent-ink)}
+#foot .zoomctl{border-color:var(--border)}
+#main thead th{background:var(--surface2);color:var(--muted)}
+#main tbody tr:hover{background:var(--surface2)}
+.stat b{color:var(--text)}
+.crumbs a{color:var(--accent-ink)}
+.btn:not(.primary):not(.danger):hover{color:var(--text)}
