@@ -34,6 +34,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf "https://$APP.fly.dev/healthz" && echo " staging is up" && exit 0; sleep 5; done
           echo "staging did not come up"; exit 1
       - name: Notify
+        continue-on-error: true
         if: always() && env.FLY_API_TOKEN != ''
         uses: ./.github/actions/notify
         with:

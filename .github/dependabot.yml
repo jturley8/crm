@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: eslint            # v9+ dropped the config format our lint script uses; migrate deliberately
+        update-types: [version-update:semver-major]
     groups:
       minor-and-patch: { update-types: [minor, patch] }
   - package-ecosystem: github-actions
@@ -12,3 +15,6 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: monthly }
+    ignore:
+      - dependency-name: node            # stay on the 22 LTS; the SQLite native module must support the version
+        update-types: [version-update:semver-major]
