@@ -22,7 +22,7 @@ with sync_playwright() as pw:
             el=els[i]
             try:
                 t=(el.inner_text() or '').strip()
-                if SKIP.search(t) or 'danger' in (el.get_attribute('class') or '') or not el.is_visible(): continue
+                if SKIP.search(t) or 'danger' in (el.get_attribute('class') or '') or not el.is_visible() or not el.is_enabled(): continue
                 href=el.get_attribute('href') or ''
                 if href.startswith('http') or href.startswith('/') or href.startswith('mailto') or el.get_attribute('download') is not None: continue
                 el.click(timeout=2000);clicked+=1;pg.wait_for_timeout(350)
