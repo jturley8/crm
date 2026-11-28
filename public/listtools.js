@@ -1,5 +1,5 @@
 /* List tools, on top of the list screens (loads before views.js so the tick-box column is in place before Grid/Cards read the table):
-   1. Saved views: the filters, view, columns, density and sort of a list, saved by name ("Overdue UK clients") and kept in this browser.
+   1. Saved views: the filters, view, columns, density and sort of a list, saved by name ("Overdue UK clients") to your account.
    2. Bulk actions on People: tick rows, then tag, set status, email, export (CSV or vCard) or delete.
    3. Keyboard: j / k move through the rows, Enter (or o) opens, x ticks.
    4. Grid view: double-click a person's email, phone or status (or an organization's phone) to change it in place. */
@@ -10,8 +10,18 @@
   const typing = el => !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
   const pageOf = () => (location.hash.match(LIST) || [])[1];
   const KEY = 'savedviews';
-  const all = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
-  const store = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { toast('This browser is not keeping saved views', true); } };
+  let VIEWS = null, loading = null;           // saved views live in your account; views saved by an earlier version in this browser move there once
+  const loadViews = () => loading ??= get('/account/views').then(async v => {
+    VIEWS = v && typeof v === 'object' ? v : {};
+    let local = {}; try { local = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { /* nothing to move */ }
+    if (Object.keys(local).length) {
+      for (const [p, l] of Object.entries(local)) { const have = new Set((VIEWS[p] || []).map(x => x.name.toLowerCase())); VIEWS[p] = [...(VIEWS[p] || []), ...(Array.isArray(l) ? l : []).filter(x => x && x.name && !have.has(x.name.toLowerCase()))]; }
+      VIEWS = await put('/account/views', { views: VIEWS }); try { localStorage.removeItem(KEY); } catch { /* fine */ }
+    }
+    return VIEWS;
+  }).catch(() => { loading = null; return VIEWS || {}; });
+  const all = () => VIEWS || {};
+  const store = async v => { VIEWS = v; try { VIEWS = await put('/account/views', { views: v }); } catch (e) { toast(e.message || 'Could not save that view', true); } };
   const PENDING = 'savedview:sort';
 
   /* ---------- 1. saved views ---------- */
@@ -45,17 +55,17 @@
         ${list.length ? list.map((v, i) => `<div class="svrow"><button type="button" class="svgo" data-i="${i}">${esc(v.name)}</button><button type="button" class="svdel" data-del="${i}" aria-label="Delete ${esc(v.name)}" title="Delete">×</button></div>`).join('') : '<p class="muted" style="margin:4px 8px">No saved views yet.</p>'}
         <button type="button" class="btn sm primary" data-save>Save this view…</button></div>`;
     };
-    paint();
+    paint(); loadViews().then(() => { if (d.isConnected) paint(); });
     d.addEventListener('click', guard(async e => {
       const go = e.target.closest('[data-i]'), rm = e.target.closest('[data-del]');
       if (go) { d.open = false; apply(mine()[+go.dataset.i]); return; }
-      if (rm) { e.preventDefault(); const A = all(), v = mine()[+rm.dataset.del]; if (!(await confirmBox(`Delete the saved view “${v.name}”?`))) return; A[page] = mine().filter((_, i) => i !== +rm.dataset.del); store(A); paint(); d.open = true; return; }
+      if (rm) { e.preventDefault(); const A = all(), v = mine()[+rm.dataset.del]; if (!(await confirmBox(`Delete the saved view “${v.name}”?`))) return; A[page] = mine().filter((_, i) => i !== +rm.dataset.del); await store(A); paint(); d.open = true; return; }
       if (e.target.closest('[data-save]')) {
         d.open = false;
-        const r = await modal('Save this view', [{ type: 'note', html: 'Keeps the filters, search, view, columns, density and sort you have now. Saved views are kept in this browser.' }, { name: 'name', label: 'Name' }], {}, { submit: 'Save' });
+        const r = await modal('Save this view', [{ type: 'note', html: 'Keeps the filters, search, view, columns, density and sort you have now. Saved to your account, so it is on every device you sign in to.' }, { name: 'name', label: 'Name' }], {}, { submit: 'Save' });
         if (!r || !String(r.name || '').trim()) return;
         const A = all(), list = (A[page] || []).filter(x => x.name.toLowerCase() !== r.name.trim().toLowerCase());
-        list.push({ name: r.name.trim().slice(0, 60), ...capture() }); A[page] = list.slice(-30); store(A); toast('View saved'); paint();
+        list.push({ name: r.name.trim().slice(0, 60), ...capture() }); A[page] = list.slice(-30); await store(A); toast('View saved'); paint();
       }
     }));
     document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });

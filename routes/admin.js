@@ -57,6 +57,23 @@ api.post('/password', wrap((req, res) => {
 
 // ---------- my account: two-factor, sessions ----------
 const myRow = req => db.prepare('SELECT * FROM users WHERE id=?').get(authUser(req).id);
+// saved list views: { page: [{ name, hash, mode, ... }] } — validated and size-limited, never executed
+const VIEW_PAGES = ['contacts', 'projects', 'invoices', 'quotes', 'time', 'expenses', 'tasks', 'products'];
+function cleanViews(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad('Saved views must be an object');
+  const out = {}, str = (x, n) => String(x ?? '').slice(0, n);
+  for (const [page, list] of Object.entries(v)) {
+    if (!VIEW_PAGES.includes(page) || !Array.isArray(list)) continue;
+    out[page] = list.slice(-30).filter(x => x && typeof x === 'object' && str(x.name, 60).trim() && /^#\/[\w-]+(\?[^\s]*)?$/.test(String(x.hash || ''))).map(x => ({
+      name: str(x.name, 60).trim(), hash: str(x.hash, 1000), mode: str(x.mode, 20), modePref: str(x.modePref, 80), colsPref: str(x.colsPref, 80), cols: str(x.cols, 2000), density: ['compact', 'standard', 'cozy'].includes(x.density) ? x.density : 'standard',
+      sort: x.sort && typeof x.sort === 'object' ? { col: str(x.sort.col, 80), dir: x.sort.dir === 'descending' ? 'descending' : 'ascending' } : null,
+    }));
+  }
+  if (JSON.stringify(out).length > 100000) throw bad('That is too many saved views');
+  return out;
+}
+api.get('/account/views', wrap((req, res) => { const u = authUser(req); if (!u.id) return res.json({}); let v = {}; try { v = JSON.parse(myRow(req).saved_views || '{}'); } catch { /* start again */ } res.json(v); }));
+api.put('/account/views', wrap((req, res) => { const u = authUser(req); if (!u.id) throw bad('Sign in to save views', 403); const v = cleanViews(req.body.views); db.prepare('UPDATE users SET saved_views=? WHERE id=?').run(JSON.stringify(v), u.id); res.json(v); }));
 api.get('/account', wrap((req, res) => {
   const u = myRow(req), cur = cookie(req).sid;
   res.json({ name: u.name, email: u.email, totp_enabled: !!u.totp_enabled, recovery_left: JSON.parse(u.recovery_codes || '[]').length,
