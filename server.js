@@ -269,6 +269,7 @@ const RULES = [   // [regex, areas needed to read, areas needed to write]   ('a|
   [/^\/(duplicates|contacts\/merge)$/, ['contacts'], ['contacts']],
   [/^\/contacts\/\d+\/statement\.pdf$/, ['contacts', 'invoices']],
   [/^\/contacts\/\d+\/portal(\/reset)?$/, ['contacts'], ['contacts']],
+  [/^\/contacts\/(vcards\.vcf|\d+\/vcard\.vcf)$/, ['contacts']], [/^\/contacts\/\d+\/vcard\/email$/, ['contacts'], ['contacts']], [/^\/organizations\/\d+\/vcard\.vcf$/, ['contacts']], [/^\/organizations\/\d+\/vcard\/email$/, ['contacts'], ['contacts']],
   [/^\/organizations(\/\d+)?$/, ['contacts|invoices|quotes|projects|time|recurring|expenses'], ['contacts']],
   [/^\/contacts(\/\d+)?$/, ['contacts|invoices|quotes|projects|time|recurring|expenses'], ['contacts']],    // other screens need to pick a client
   [/^\/(contacts|activities)(\/|$)/, ['contacts']],
@@ -1021,6 +1022,64 @@ api.post('/contacts/merge', wrap((req, res) => {
     }
   })();
   res.json({ ok: true, id: keep });
+}));
+// ---------- vCard (.vcf): send a contact to someone, or import into Apple / Google / Outlook contacts ----------
+const vEsc = v => String(v ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+const vFold = line => { const out = []; let cur = ''; for (const ch of line) { if (Buffer.byteLength(cur + ch) > 74) { out.push(cur); cur = ' ' + ch; } else cur += ch; } out.push(cur); return out.join('\r\n'); };
+function vcardOf(c) {
+  const org = c.organization_id ? db.prepare('SELECT name FROM organizations WHERE id=?').get(c.organization_id) : null;
+  const first = c.first_name || '', last = c.last_name || (first ? '' : c.name || '');
+  const L = ['BEGIN:VCARD', 'VERSION:3.0', `UID:crm-contact-${c.id}`, `FN:${vEsc(c.name)}`, `N:${vEsc(last)};${vEsc(first)};;;`];
+  const orgName = (org && org.name) || c.company; if (orgName) L.push(`ORG:${vEsc(orgName)}`);
+  if (c.job_title) L.push(`TITLE:${vEsc(c.job_title)}`);
+  const type = (kind, label) => { const l = String(label || '').toLowerCase(), t = [kind === 'email' ? 'INTERNET' : null, /home/.test(l) ? 'HOME' : /work|office|accounts|assistant/.test(l) || !l ? 'WORK' : null, kind === 'phone' && /mobile|cell/.test(l) ? 'CELL' : null].filter(Boolean); return t.length ? ';TYPE=' + t.join(',') : ''; };
+  const pts = pointsOf('contact', c.id), seen = new Set();
+  const add = (kind, value, label) => { const v = String(value || '').trim(); if (!v || seen.has(kind + v.toLowerCase())) return; seen.add(kind + v.toLowerCase()); L.push(`${kind === 'email' ? 'EMAIL' : 'TEL'}${type(kind, label)}${label && !/^(work|home|mobile|cell)$/i.test(label) ? `;X-LABEL=${vEsc(label)}` : ''}:${kind === 'email' ? v : vEsc(v)}`); };
+  add('email', c.email, 'Work'); add('phone', c.phone, 'Work'); for (const x of pts) add(x.kind, x.value, x.label);
+  const street = [c.street, c.address2].filter(Boolean).join(', ');
+  if (street || c.city || c.region || c.postcode) L.push(`ADR;TYPE=WORK:;;${vEsc(street)};${vEsc(c.city)};${vEsc(c.region)};${vEsc(c.postcode)};${vEsc(c.country && c.country !== 'other' ? c.country : '')}`);
+  else if (c.address) L.push(`ADR;TYPE=WORK:;;${vEsc(String(c.address).replace(/\r?\n/g, ', '))};;;;`);
+  if (c.notes) L.push(`NOTE:${vEsc(c.notes)}`);
+  L.push('END:VCARD'); return L.map(vFold).join('\r\n');
+}
+const vcardFile = (res, name, cards) => { res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(cards.map(vcardOf).join('\r\n') + '\r\n'); };
+function vcardOfOrg(o) {          // an organization as a company card (shows as a company in Apple / Google contacts)
+  const L = ['BEGIN:VCARD', 'VERSION:3.0', `UID:crm-organization-${o.id}`, `FN:${vEsc(o.name)}`, `N:;;;;`, `ORG:${vEsc(o.name)}`, 'X-ABShowAs:COMPANY'];
+  const seen = new Set(), add = (kind, value, label) => { const v = String(value || '').trim(); if (!v || seen.has(kind + v.toLowerCase())) return; seen.add(kind + v.toLowerCase()); const l = String(label || '').toLowerCase(); L.push(`${kind === 'email' ? 'EMAIL;TYPE=INTERNET' : 'TEL;TYPE=WORK'}${label && !/^(work|home|mobile|cell)$/i.test(label) ? `;X-LABEL=${vEsc(label)}` : ''}:${kind === 'email' ? v : vEsc(v)}`); };
+  add('phone', o.phone, 'Work'); for (const x of pointsOf('organization', o.id)) add(x.kind, x.value, x.label);
+  const street = [o.street, o.address2].filter(Boolean).join(', ');
+  if (street || o.city || o.region || o.postcode) L.push(`ADR;TYPE=WORK:;;${vEsc(street)};${vEsc(o.city)};${vEsc(o.region)};${vEsc(o.postcode)};${vEsc(o.country && o.country !== 'other' ? o.country : '')}`);
+  else if (o.address) L.push(`ADR;TYPE=WORK:;;${vEsc(String(o.address).replace(/\r?\n/g, ', '))};;;;`);
+  if (o.website) L.push(`URL:${vEsc(o.website)}`);
+  if (o.notes) L.push(`NOTE:${vEsc(o.notes)}`);
+  L.push('END:VCARD'); return L.map(vFold).join('\r\n');
+}
+api.get('/organizations/:id/vcard.vcf', wrap((req, res) => { const o = db.prepare('SELECT * FROM organizations WHERE id=?').get(req.params.id); if (!o) throw bad('Not found', 404); res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${o.name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(vcardOfOrg(o) + '\r\n'); }));
+api.post('/organizations/:id/vcard/email', wrap(async (req, res) => {
+  const o = db.prepare('SELECT * FROM organizations WHERE id=?').get(req.params.id); if (!o) throw bad('Not found', 404);
+  const co = getCompany(db.prepare('SELECT company_id FROM contacts WHERE organization_id=? AND company_id IS NOT NULL LIMIT 1').get(o.id)?.company_id);
+  if (!mailOk(co.id)) throw bad('Email is not connected yet for this company. Connect it under Settings → Email & payments.');
+  const to = parseRecipients(req.body.to), note = String(req.body.message || '').slice(0, 2000).trim(), subject = `Contact details: ${o.name}`;
+  const text = `${note ? note + '\n\n' : ''}The contact card for ${o.name} is attached. Open it to add them to your address book.\n\n${co.name}`;
+  try { await sendMail({ copy: true, co, replyTo: co.email || undefined, to, subject, text, attachments: [{ filename: `${o.name.replace(/[^\w.-]+/g, '_')}.vcf`, content: vcardOfOrg(o), contentType: 'text/vcard; charset=utf-8' }] }); }
+  catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
+  logSentEmail({ to, subject, text, attach: `${o.name}.vcf` }); res.json({ ok: true });
+}));
+api.get('/contacts/vcards.vcf', wrap((req, res) => {          // everything in the list the person is looking at (same status filter as the list)
+  const co = scope(req), st = String(req.query.status || '');
+  const rows = db.prepare(`SELECT * FROM contacts WHERE (? IS NULL OR company_id=?) AND (?='' OR status=?) ORDER BY name`).all(co, co, st, st);
+  vcardFile(res, 'contacts', rows);
+}));
+api.get('/contacts/:id/vcard.vcf', wrap((req, res) => { const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(req.params.id); if (!c) throw bad('Not found', 404); vcardFile(res, c.name, [c]); }));
+api.post('/contacts/:id/vcard/email', wrap(async (req, res) => {
+  const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(req.params.id); if (!c) throw bad('Not found', 404);
+  const co = getCompany(c.company_id);
+  if (!mailOk(co.id)) throw bad('Email is not connected yet for this company. Connect it under Settings → Email & payments.');
+  const to = parseRecipients(req.body.to), note = String(req.body.message || '').slice(0, 2000).trim(), subject = `Contact details: ${c.name}`;
+  const text = `${note ? note + '\n\n' : ''}The contact card for ${c.name} is attached. Open it to add them to your address book.\n\n${co.name}`;
+  try { await sendMail({ copy: true, co, replyTo: co.email || undefined, to, subject, text, attachments: [{ filename: `${c.name.replace(/[^\w.-]+/g, '_')}.vcf`, content: vcardOf(c), contentType: 'text/vcard; charset=utf-8' }] }); }
+  catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
+  logSentEmail({ contact_id: c.id, to, subject, text, attach: `${c.name}.vcf` }); res.json({ ok: true });
 }));
 api.get('/contacts/:id', wrap((req, res) => {
   const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(req.params.id);
