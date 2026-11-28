@@ -23,7 +23,7 @@ jobs:
       - name: Skip when previews are not set up
         if: env.FLY_API_TOKEN == '' || env.PREVIEW_PASSWORD == ''
         run: echo "FLY_API_TOKEN_ORG / PREVIEW_PASSWORD not set, skipping."
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: env.FLY_API_TOKEN != '' && env.PREVIEW_PASSWORD != ''
       - uses: superfly/flyctl-actions/setup-flyctl@master
         if: env.FLY_API_TOKEN != '' && env.PREVIEW_PASSWORD != ''

@@ -18,7 +18,7 @@ jobs:
       - name: Skip when Fly.io is not set up yet
         if: env.FLY_API_TOKEN == ''
         run: echo "FLY_API_TOKEN secret not set, skipping deploy."
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: env.FLY_API_TOKEN != ''
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
