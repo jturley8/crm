@@ -1042,7 +1042,7 @@ function vcardOf(c, pts = pointsOf('contact', c.id), uid = 'crm-contact-') {
   if (c.notes) L.push(`NOTE:${vEsc(c.notes)}`);
   L.push('END:VCARD'); return L.map(vFold).join('\r\n');
 }
-const vcardFile = (res, name, cards) => { res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(cards.map(vcardOf).join('\r\n') + '\r\n'); };
+const vcardFile = (res, name, cards) => { res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(cards.map(c => vcardOf(c)).join('\r\n') + '\r\n'); };
 function vcardOfOrg(o) {          // an organization as a company card (shows as a company in Apple / Google contacts)
   const L = ['BEGIN:VCARD', 'VERSION:3.0', `UID:crm-organization-${o.id}`, `FN:${vEsc(o.name)}`, `N:;;;;`, `ORG:${vEsc(o.name)}`, 'X-ABShowAs:COMPANY'];
   const seen = new Set(), add = (kind, value, label) => { const v = String(value || '').trim(); if (!v || seen.has(kind + v.toLowerCase())) return; seen.add(kind + v.toLowerCase()); const l = String(label || '').toLowerCase(); L.push(`${kind === 'email' ? 'EMAIL;TYPE=INTERNET' : 'TEL;TYPE=WORK'}${label && !/^(work|home|mobile|cell)$/i.test(label) ? `;X-LABEL=${vEsc(label)}` : ''}:${kind === 'email' ? v : vEsc(v)}`); };
