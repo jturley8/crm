@@ -75,6 +75,7 @@ function buildQuick() {
   pop.innerHTML = items.map((q, i) => `<button type="button" data-q="${i}">${q[0]}</button>`).join('');
   pop.onclick = guard(async e => { const b = e.target.closest('[data-q]'); if (!b) return; box.open = false; await items[+b.dataset.q][2](); });
 }
+$('#quick')?.addEventListener('toggle', e => { const n = $('#nav'); if (e.target.open && n) e.target.style.setProperty('--quick-top', Math.round(n.getBoundingClientRect().bottom + 6) + 'px'); });   // phone: the menu is fixed below the nav strip
 document.addEventListener('keydown', e => {
   if (e.key !== 'n' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || document.querySelector('#modalRoot .back')) return;
   const box = $('#quick'); if (!box || box.classList.contains('hidden') || $('#shell').classList.contains('hidden')) return;

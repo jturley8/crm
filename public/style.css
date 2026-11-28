@@ -841,3 +841,6 @@ main{max-width:none;padding-left:clamp(20px,3.2vw,64px);padding-right:clamp(20px
 .stepper .muted{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .stepper .btn[disabled]{opacity:.35;pointer-events:none}
 @media print{.stepper{display:none}}
+
+/* phone: the nav is a scrolling strip that clips anything absolutely positioned inside it, so the + New menu opens fixed, full width, above everything */
+@media (max-width:700px){#nav #quick{flex:none}#nav #quick .pop{position:fixed;left:10px;right:10px;top:var(--quick-top,104px);min-width:0;max-height:calc(100vh - var(--quick-top,104px) - 16px);overflow:auto;z-index:90}#nav #quick .pop button{padding:14px 14px;font-size:16px}}
