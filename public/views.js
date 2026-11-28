@@ -87,7 +87,7 @@
     d.onchange = e => { const k = e.target.dataset.c; if (k === undefined) return; const n = opts[+k].n; hidden = e.target.checked ? hidden.filter(x => x !== n) : [...hidden, n]; setPref(pk, JSON.stringify(hidden)); apply(); };
     d.querySelector('[data-reset]').onclick = () => { hidden = []; setPref(pk, '[]'); d.querySelectorAll('input[data-c]').forEach(x => x.checked = true); apply(); };
     document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
-    bar.insertBefore(d, bar.querySelector('.btn.primary') || null); apply();
+    bar.insertBefore(d, bar.querySelector('.mkbtns') || bar.querySelector('.btn.primary') || null); apply();
   }
 
   /* ---------- cards and boards (re-presenting the rendered table) ---------- */

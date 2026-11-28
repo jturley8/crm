@@ -666,3 +666,4 @@ body{--area-now:var(--area,#6366f1)}
 .formpage input.bad{border-color:#d9822b;background:#fff8ee}
 .formpage .note{margin:0 0 8px}
 @media (max-width:640px){.fp-grid{padding:6px 16px 18px;grid-template-columns:1fr}.fp-head .actions{width:100%}.fp-head .actions .btn{flex:1}}
+.bar .mkbtns{display:inline-flex;gap:10px;margin-left:auto;flex-wrap:wrap}
