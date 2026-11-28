@@ -57,7 +57,6 @@
   <div id="pane">
     <header id="topbar">
       <div id="areaTag"><i></i><span id="areaName"></span><span id="envTag" class="hidden"></span></div>
-      <div class="zoomctl" role="group" aria-label="Interface size"><button type="button" id="zoomDn" aria-label="Smaller text" title="Smaller">A&minus;</button><input type="range" id="zoomRange" min="80" max="150" step="5" aria-label="Interface size"><button type="button" id="zoomUp" aria-label="Larger text" title="Larger">A+</button><button type="button" id="zoomReset" title="Reset to 100%"><output id="zoomVal">100%</output></button></div>
       <details class="menu" id="userMenu"><summary id="userBtn" aria-haspopup="true"></summary>
         <div class="pop" id="userPop" role="menu">
           <div class="uwho" id="userWho"></div>
@@ -71,7 +70,7 @@
       </details>
     </header>
     <main id="main"></main>
-    <footer id="foot"><span id="footInfo"></span><nav aria-label="Footer"><a href="#/contacts">Contacts</a><a href="#/invoices">Invoices</a><a href="#/time">Time</a><a href="#/settings">Settings</a></nav></footer>
+    <footer id="foot"><span id="footInfo"></span><div class="zoomctl" role="group" aria-label="Interface size"><button type="button" id="zoomDn" aria-label="Smaller text" title="Smaller">A&minus;</button><input type="range" id="zoomRange" min="75" max="150" step="5" aria-label="Interface size"><button type="button" id="zoomUp" aria-label="Larger text" title="Larger">A+</button><button type="button" id="zoomReset" title="Reset to 100%"><output id="zoomVal">100%</output></button></div></footer>
   </div>
 </div>
 <div id="modalRoot"></div>

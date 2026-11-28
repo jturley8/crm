@@ -27,13 +27,13 @@ document.querySelector('#userPop').addEventListener('click', e => { const b = e.
 applyTheme();
 function applyZoom(z) {
   if (z != null) setPref('zoom', String(z));
-  const v = Math.min(150, Math.max(80, parseInt(getPref('zoom', '100'), 10) || 100));
+  const v = Math.min(150, Math.max(75, parseInt(getPref('zoom', '100'), 10) || 100));
   document.documentElement.style.zoom = v === 100 ? '' : String(v / 100);
   const r = $('#zoomRange'); if (r) r.value = v;
   const o = $('#zoomVal'); if (o) o.textContent = v + '%';
   return v;
 }
-{ const step = d => applyZoom(Math.min(150, Math.max(80, applyZoom() + d)));
+{ const step = d => applyZoom(Math.min(150, Math.max(75, applyZoom() + d)));
   $('#zoomDn').onclick = () => step(-5); $('#zoomUp').onclick = () => step(5);
   $('#zoomReset').onclick = () => applyZoom(100);
   $('#zoomRange').oninput = e => applyZoom(+e.target.value); }
