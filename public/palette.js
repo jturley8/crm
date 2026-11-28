@@ -50,7 +50,8 @@
   function mark() { list.querySelectorAll('[data-i]').forEach(el => { const on = +el.dataset.i === sel; el.setAttribute('aria-selected', on); if (on) { el.scrollIntoView({ block: 'nearest' }); input.setAttribute('aria-activedescendant', el.id); } }); }
   async function refresh() {
     const q = input.value.trim(), my = ++token;
-    const base = commands().map(c => [score(c, q), c]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).map(x => x[1]).slice(0, q ? 8 : 12);
+    const recent = (typeof window.recentItems === 'function' ? window.recentItems() : []).map(x => ({ group: 'Recent', label: x.label, sub: x.type, kw: x.type, run: () => { location.hash = x.href; } }));
+    const base = [...recent.map(c => [score(c, q), c]).filter(x => x[0] > 0).map(x => x[1]).slice(0, q ? 3 : 5), ...commands().map(c => [score(c, q), c]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).map(x => x[1]).slice(0, q ? 8 : 12)];
     items = base; sel = 0; render();
     if (q.length >= 3 && typeof get === 'function') {
       try {
