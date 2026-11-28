@@ -2381,60 +2381,93 @@ function sendInvoicePdf(res, inv) {
   const F = setupFonts(doc, co.name, co.address, co.invoice_footer, co.terms_text, co.late_fee_label, c.name, c.company, c.address, inv.notes, inv.tax_label, items.map(i => i.description + ' ' + (i.details || '')).join(' '), co['bank_' + cur]);
   if (res.setHeader) { res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `inline; filename="${inv.number.replace(/[^\w.-]/g, '_')}.pdf"`); }
   doc.pipe(res);
-  const W = doc.page.width - 100, R = 50 + W;
-  let ly = 50;
-  if (co.logo) { try { doc.image(co.logo, 50, 45, { fit: [190, 60] }); ly = 112; } catch (e) { console.error('logo render', e.message); } }
-  if (ly === 50) { doc.font(F.b).fontSize(20).text(co.name, 50, 50); ly = 76; }
-  else doc.font(F.b).fontSize(10).fillColor('#000').text(co.name, 50, ly - 2);
-  doc.font(F.r).fontSize(9).fillColor('#555').text([co.address, co.email, co.tax_id && 'Tax ID: ' + co.tax_id].filter(Boolean).join('\n'), 50, ly === 76 ? 76 : doc.y, { width: 250 });
-  const billY = Math.max(doc.y, 120) + 22;
-  doc.fillColor(acc).font(F.b).fontSize(22).text(label.toUpperCase(), 300, 50, { width: W - 250, align: 'right' });
-  doc.fillColor('#000').fontSize(10).text(inv.number + (inv.display_status === 'paid' ? '  (PAID)' : ''), 300, 78, { width: W - 250, align: 'right' });
-  doc.font(F.r).fontSize(9).fillColor('#555').text(isCredit ? `Issued ${fdate(inv.issue_date, L)}\nAgainst invoice ${inv.invoice_number}` : `Issued ${fdate(inv.issue_date, L)}\n${isQuote ? 'Valid until' : 'Due'} ${fdate(inv.due_date, L)}`, 300, 94, { width: W - 250, align: 'right' });
-  doc.fillColor('#555').fontSize(9).text('BILL TO', 50, billY);
-  doc.fillColor('#000').font(F.b).fontSize(11).text(c.company || c.name, 50, billY + 14);
-  doc.font(F.r).fontSize(10);
-  if (c.company) doc.text(c.name);
-  if (c.address) doc.text(c.address);
-  if (c.tax_id) doc.fillColor('#555').text('Tax ID: ' + c.tax_id).fillColor('#000');
-  let y = doc.y + 24;
+  const W = doc.page.width - 100, R = 50 + W, INK = '#1c2330', SOFT = '#667085', HAIR = '#e6e9f0';
+  const mix = (hex, t) => { const n = parseInt(hex.slice(1), 16); return '#' + [16, 8, 0].map(sh => Math.round(((n >> sh) & 255) * t + 255 * (1 - t)).toString(16).padStart(2, '0')).join(''); };
+  const TINT = mix(acc, 0.09);
+  const topBar = () => doc.rect(0, 0, doc.page.width, 7).fill(acc);
+  topBar();
+  // letterhead: logo or company name on the left, document type and number on the right
+  let ly = 44;
+  if (co.logo) { try { doc.image(co.logo, 50, 38, { fit: [180, 56] }); ly = 100; } catch (e) { console.error('logo render', e.message); } }
+  if (ly === 44) { doc.font(F.b).fontSize(18).fillColor(INK).text(co.name, 50, 42, { width: 280 }); ly = doc.y + 4; }
+  else doc.font(F.b).fontSize(10).fillColor(INK).text(co.name, 50, ly - 2, { width: 280 });
+  doc.font(F.r).fontSize(8.5).fillColor(SOFT).text([co.address, co.email, co.tax_id && 'Tax ID: ' + co.tax_id].filter(Boolean).join('\n'), 50, doc.y + 2, { width: 260, lineGap: 1.5 });
+  const headEnd = doc.y;
+  doc.font(F.b).fontSize(9).fillColor(acc).text(label.toUpperCase(), 330, 44, { width: R - 330, align: 'right', characterSpacing: 2 });
+  doc.font(F.b).fontSize(22).fillColor(INK).text(inv.number, 330, 58, { width: R - 330, align: 'right' });
+  if (inv.display_status === 'paid') doc.font(F.b).fontSize(9).fillColor('#14703a').text('PAID', 330, 88, { width: R - 330, align: 'right', characterSpacing: 1.5 });
+  else if (inv.display_status === 'overdue' && !isQuote && !isCredit) doc.font(F.b).fontSize(9).fillColor('#a01919').text('OVERDUE', 330, 88, { width: R - 330, align: 'right', characterSpacing: 1.5 });
+  // facts row: who it is for, the dates, and the amount that matters
+  let y = Math.max(headEnd, 104) + 18;
+  doc.moveTo(50, y).lineTo(R, y).lineWidth(0.75).strokeColor(HAIR).stroke();
+  y += 14;
+  const fy = y, cap = (t, x, w, al) => doc.font(F.b).fontSize(7.5).fillColor(SOFT).text(t.toUpperCase(), x, fy, { width: w, align: al || 'left', characterSpacing: 1 });
+  cap(isCredit ? 'Credited to' : 'Billed to', 50, 200);
+  doc.font(F.b).fontSize(10.5).fillColor(INK).text(c.company || c.name, 50, fy + 13, { width: 200 });
+  doc.font(F.r).fontSize(9).fillColor(SOFT);
+  if (c.company) doc.text(c.name, { width: 200 });
+  if (c.address) doc.text(c.address, { width: 200, lineGap: 1 });
+  if (c.tax_id) doc.text('Tax ID: ' + c.tax_id, { width: 200 });
+  const leftEnd = doc.y;
+  cap('Issued', 270, 80);
+  doc.font(F.r).fontSize(10).fillColor(INK).text(fdate(inv.issue_date, L), 270, fy + 13, { width: 80 });
+  if (isCredit) doc.font(F.r).fontSize(8.5).fillColor(SOFT).text('Against ' + inv.invoice_number, 270, fy + 28, { width: 110 });
+  else { cap(isQuote ? 'Valid until' : 'Due', 355, 80); doc.font(F.r).fontSize(10).fillColor(INK).text(fdate(inv.due_date, L), 355, fy + 13, { width: 80 }); }
+  const amtLabel = isQuote ? 'Total' : isCredit ? 'Credit' : inv.balance > 0 ? 'Amount due' : 'Total';
+  const amtVal = isQuote || isCredit || inv.balance <= 0 ? inv.total : inv.balance;
+  cap(amtLabel, 440, R - 440, 'right');
+  doc.font(F.b).fontSize(15).fillColor(acc).text(money(amtVal, cur, L), 440, fy + 11, { width: R - 440, align: 'right' });
+  y = Math.max(leftEnd, fy + 40) + 22;
   const hdr = () => {
-    doc.font(F.b).fontSize(8).fillColor('#555');
-    doc.text('DESCRIPTION', 50, y); doc.text('QTY', 330, y, { width: 40, align: 'right' }); doc.text('RATE', 380, y, { width: 75, align: 'right' }); doc.text('AMOUNT', 465, y, { width: R - 465, align: 'right' });
-    doc.moveTo(50, y + 13).lineTo(R, y + 13).lineWidth(1.5).strokeColor(acc).stroke().lineWidth(1); y += 20; doc.fillColor('#000').font(F.r).fontSize(10);
+    doc.roundedRect(50, y - 6, W, 22, 4).fill(TINT);
+    doc.font(F.b).fontSize(7.5).fillColor(SOFT);
+    doc.text('DESCRIPTION', 60, y, { characterSpacing: 1 }); doc.text('QTY', 330, y, { width: 40, align: 'right', characterSpacing: 1 }); doc.text('RATE', 380, y, { width: 75, align: 'right', characterSpacing: 1 }); doc.text('AMOUNT', 465, y, { width: R - 475, align: 'right', characterSpacing: 1 });
+    y += 24; doc.fillColor(INK).font(F.r).fontSize(10);
   };
   hdr();
   for (const it of items) {
-    const dt = String(it.details || '').trim(), h0 = doc.heightOfString(it.description, { width: 270 });
-    doc.fontSize(8.5); const hd = dt ? doc.heightOfString(dt, { width: 270 }) + 2 : 0; doc.fontSize(10);
+    const dt = String(it.details || '').trim(), h0 = doc.heightOfString(it.description, { width: 262 });
+    doc.fontSize(8.5); const hd = dt ? doc.heightOfString(dt, { width: 262 }) + 2 : 0; doc.fontSize(10);
     const h = h0 + hd;
-    if (y + h > 740) { doc.addPage(); y = 50; hdr(); }
-    doc.text(it.description, 50, y, { width: 270 });
-    if (dt) { doc.font(F.r).fontSize(8.5).fillColor('#666').text(dt, 50, y + h0 + 2, { width: 270 }); doc.fillColor('#000').fontSize(10); }
-    doc.text(String(+it.qty), 330, y, { width: 40, align: 'right' }); doc.text(money(it.unit_price, cur, L), 380, y, { width: 75, align: 'right' });
-    doc.text(money(lineAmt(it.qty, it.unit_price), cur, L), 465, y, { width: R - 465, align: 'right' });
-    y += Math.max(h, 12) + 8;
+    if (y + h > 730) { doc.addPage(); topBar(); y = 50; hdr(); }
+    doc.font(F.r).fontSize(10).fillColor(INK).text(it.description, 60, y, { width: 262 });
+    if (dt) { doc.font(F.r).fontSize(8.5).fillColor(SOFT).text(dt, 60, y + h0 + 2, { width: 262 }); }
+    doc.font(F.r).fontSize(10).fillColor(INK).text(String(+it.qty), 330, y, { width: 40, align: 'right' }); doc.text(money(it.unit_price, cur, L), 380, y, { width: 75, align: 'right' });
+    doc.text(money(lineAmt(it.qty, it.unit_price), cur, L), 465, y, { width: R - 475, align: 'right' });
+    y += Math.max(h, 12) + 9;
+    doc.moveTo(50, y - 4).lineTo(R, y - 4).lineWidth(0.5).strokeColor(HAIR).stroke();
   }
-  if (y > 640) { doc.addPage(); y = 50; }
-  doc.moveTo(300, y).lineTo(R, y).strokeColor('#bbb').stroke(); y += 8;
-  const line = (label, val, bold) => { doc.font(bold ? F.b : F.r).fontSize(bold ? 12 : 10).text(label, 300, y, { width: 120 }).text(val, 420, y, { width: R - 420, align: 'right' }); y += bold ? 20 : 16; };
+  if (y > 640) { doc.addPage(); topBar(); y = 50; }
+  y += 6;
+  const line = (lab, val) => { doc.font(F.r).fontSize(10).fillColor(SOFT).text(lab, 330, y, { width: 110 }); doc.fillColor(INK).text(val, 440, y, { width: R - 450, align: 'right' }); y += 17; };
   line('Subtotal', money(inv.subtotal, cur, L));
   if (inv.tax_rate) line(`${inv.tax_label} (${+inv.tax_rate}%)`, money(inv.tax, cur, L));
-  if (isQuote || isCredit) { doc.fillColor(acc); line(isCredit ? 'Total credited' : 'Total', money(inv.total, cur, L), true); doc.fillColor('#000'); }
+  const grand = (lab, val) => { y += 4; doc.roundedRect(320, y - 6, R - 320, 30, 5).fill(TINT); doc.font(F.b).fontSize(11).fillColor(INK).text(lab, 332, y + 2, { width: 100 }); doc.fillColor(acc).fontSize(13).text(val, 430, y + 1, { width: R - 442, align: 'right' }); y += 38; };
+  if (isQuote || isCredit) grand(isCredit ? 'Total credited' : 'Total', money(inv.total, cur, L));
   else {
     line('Total', money(inv.total, cur, L));
-    for (const p of pays) line(`Paid ${fdate(p.date, L)}`, '-' + money(p.amount, cur, L));
-    doc.fillColor(acc); line('Balance due', money(inv.balance, cur, L), true); doc.fillColor('#000');
+    for (const p of pays) line(`Paid ${fdate(p.date, L)}`, '−' + money(p.amount, cur, L));
+    grand('Balance due', money(inv.balance, cur, L));
   }
-  y += 10;
+  // how to pay: one clear button, then the bank details
   const bank = (co['bank_' + cur] || '').trim();
-  if (!isQuote && inv.balance > 0 && bank) { doc.font(F.b).fontSize(10).text(`Pay by bank transfer (${cur})`, 50, y); doc.font(F.r).fontSize(10).text(bank + `\nReference: ${inv.number}`, 50, doc.y + 2, { width: 300 }); y = doc.y + 10; }
-  if (isQuote && ['sent', 'accepted'].includes(inv.status)) { const u = `${BASE_URL}/quote/${inv.token}`; doc.fillColor('#2f5ae0').text('View and respond online: ' + u, 50, y, { link: u, underline: true }); doc.fillColor('#000'); y = doc.y + 10; }
-  if (!isQuote && inv.balance > 0 && stripe && inv.status === 'sent') { doc.fillColor('#2f5ae0').text('Pay online by card: ' + `${BASE_URL}/pay/${inv.token}`, 50, y, { link: `${BASE_URL}/pay/${inv.token}`, underline: true }); doc.fillColor('#000'); y = doc.y + 10; }
-  if (!isQuote && inv.balance > 0 && inv.status === 'sent' && co.payment_url) { doc.fillColor('#2f5ae0').text((co.payment_label || 'Pay online') + ': ' + co.payment_url, 50, y, { link: co.payment_url, underline: true }); doc.fillColor('#000'); y = doc.y + 10; }
-  if (inv.notes) { doc.font(F.r).fontSize(10).text(inv.notes, 50, y, { width: W }); y = doc.y + 10; }
-  if (!isQuote && !isCredit && co.terms_text) { doc.font(F.b).fontSize(9).fillColor('#555').text('Terms', 50, y); doc.font(F.r).fontSize(8.5).text(co.terms_text, 50, doc.y + 2, { width: W }); doc.fillColor('#000'); y = doc.y + 10; }
-  doc.fillColor('#555').fontSize(9).text(co.invoice_footer || '', 50, Math.max(y + 10, 760), { width: W, align: 'center' });
+  const btn = (text, url) => { if (y > 730) { doc.addPage(); topBar(); y = 50; } doc.roundedRect(50, y, 170, 30, 6).fill(acc); doc.font(F.b).fontSize(10.5).fillColor('#fff').text(text, 50, y + 9, { width: 170, align: 'center', link: url }); doc.link(50, y, 170, 30, url); y += 44; };
+  if (isQuote && ['sent', 'accepted'].includes(inv.status)) btn('View and respond online', `${BASE_URL}/quote/${inv.token}`);
+  if (!isQuote && !isCredit && inv.balance > 0 && stripe && inv.status === 'sent') btn('Pay online by card', `${BASE_URL}/pay/${inv.token}`);
+  if (!isQuote && !isCredit && inv.balance > 0 && inv.status === 'sent' && co.payment_url) btn(co.payment_label || 'Pay online', co.payment_url);
+  if (!isQuote && inv.balance > 0 && bank) {
+    const bh = doc.heightOfString(bank + `\nReference: ${inv.number}`, { width: W - 28 }) + 28;
+    if (y + bh > 750) { doc.addPage(); topBar(); y = 50; }
+    doc.roundedRect(50, y, W, bh, 6).fill('#f6f8fb');
+    doc.font(F.b).fontSize(9.5).fillColor(INK).text(`Pay by bank transfer (${cur})`, 64, y + 12, { width: W - 28 });
+    doc.font(F.r).fontSize(9.5).fillColor(INK).text(bank + `\nReference: ${inv.number}`, 64, doc.y + 3, { width: W - 28 });
+    y += bh + 14;
+  }
+  if (inv.notes) { doc.font(F.r).fontSize(9.5).fillColor(INK).text(inv.notes, 50, y, { width: W }); y = doc.y + 12; }
+  if (!isQuote && !isCredit && co.terms_text) { doc.font(F.b).fontSize(8).fillColor(SOFT).text('TERMS', 50, y, { characterSpacing: 1 }); doc.font(F.r).fontSize(8.5).fillColor(SOFT).text(co.terms_text, 50, doc.y + 3, { width: W }); y = doc.y + 10; }
+  const fy2 = Math.max(y + 12, 765);
+  doc.moveTo(50, fy2 - 8).lineTo(R, fy2 - 8).lineWidth(0.5).strokeColor(HAIR).stroke();
+  doc.font(F.r).fontSize(8.5).fillColor(SOFT).text(co.invoice_footer || '', 50, fy2, { width: W, align: 'center' });
   doc.end();
 }
 app.get('/pay/:token/pdf', wrap((req, res) => {
@@ -2448,22 +2481,29 @@ api.get('/invoices/:id/pdf', wrap((req, res) => { const inv = getInvoiceBy('id',
 // ---------- email (SMTP) ----------
 const TPL = {
   invoice_subject: 'Invoice {number} from {company}',
-  invoice_body: 'Hi {first_name},\n\nPlease find invoice {number} for {amount}, due {due}.\n\nYou can view it and pay online here:\n{link}\n\nThank you,\n{company}',
+  invoice_body: 'Hi {first_name},\n\nHere is invoice {number} for {amount}, due {due}. The PDF is attached, and you can view it or pay online at the link below.\n\n{link}\n\nThank you,\n{company}',
   reminder_subject: 'Reminder: invoice {number} from {company}',
-  reminder_body: 'Hi {first_name},\n\nA friendly reminder that invoice {number} for {amount} was due on {due}. If it has already been paid, please disregard this note.\n\nYou can view and pay it online here:\n{link}\n\nThank you,\n{company}',
+  reminder_body: 'Hi {first_name},\n\nA quick reminder that invoice {number} for {amount} was due on {due}. If you have already paid, thank you, and please ignore this note.\n\n{link}\n\nThank you,\n{company}',
 };
 // ---- styled HTML version of the emails (the plain-text version is always sent too, so every mail client can read it) ----
-function emailHtml(co, body, link, label) {
-  const acc = hexOk(co.accent) ? co.accent : '#0a7f55', e = esc;
-  const para = String(body).replace(/\r\n/g, '\n').split(/\n{2,}/).map(p => `<p style="margin:0 0 16px">${e(p.trim()).replace(/\n/g, '<br>').replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" style="color:${acc}">${u}</a>`)}</p>`).join('');
+function emailHtml(co, body, link, label, facts) {
+  const acc = hexOk(co.accent) ? co.accent : '#3b6cf6', e = esc;
+  // the button carries the link, so a line that is only that link (and the sentence leading into it) is left out of the styled version; the plain-text version keeps it
+  const lines = p => link ? p.split('\n').filter(l => l.trim() !== link).join('\n').trim() : p;
+  // the button sits where the link was in the text; with no link in the text it goes after the message
+  let placed = false;
+  const parts = String(body).replace(/\r\n/g, '\n').split(/\n{2,}/).map(raw => { const t = raw.trim(), had = !!link && t.split('\n').some(l => l.trim() === link); return { had, p: lines(t) }; })
+    .filter(x => x.had || (x.p && !(link && /:$/.test(x.p) && !x.p.includes('\n') && x.p.length < 90)));
+  const para = parts.map(x => x.had && !x.p ? (placed = true, '@@BTN@@') : `<p style="margin:0 0 16px">${e(x.p).replace(/\n/g, '<br>').replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" style="color:${acc}">${u}</a>`)}</p>`).join('');
   const logo = co.logo && SECURE ? `<img src="${e(BASE_URL)}/logo/${co.id}?v=${co.logo_v || 0}" alt="${e(co.name)}" style="max-height:44px;max-width:200px;display:block;border:0">` : `<span style="font:700 20px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#111">${e(co.name)}</span>`;
-  const btn = link && label ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td style="background:${acc};border-radius:8px"><a href="${e(link)}" style="display:inline-block;padding:13px 26px;color:#fff;text-decoration:none;font-weight:600;font-size:16px">${e(label)}</a></td></tr></table>` : '';
+  const card = facts ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 22px;background:#f6f8fb;border-radius:12px"><tr><td style="padding:18px 20px;font:13px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667085">${e(facts.label)}<div style="font:700 28px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${acc};margin-top:2px">${e(facts.amount)}</div></td><td align="right" style="padding:18px 20px;font:13px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667085;vertical-align:top">${facts.rows.map(r => `${e(r[0])} <b style="color:#1c2330">${e(r[1])}</b>`).join('<br>')}</td></tr></table>` : '';
+  const btn = link && label ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td style="background:${acc};border-radius:10px"><a href="${e(link)}" style="display:inline-block;padding:14px 30px;color:#fff;text-decoration:none;font-weight:600;font-size:16px">${e(label)}</a></td></tr></table>` : '';
   return `<!doctype html><html><body style="margin:0;padding:0;background:#f3f5f8"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f8;padding:24px 12px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:10px;border-top:4px solid ${acc}"><tr><td style="padding:28px 32px 8px">${logo}</td></tr>
-<tr><td style="padding:12px 32px 8px;font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2330">${para}${btn}</td></tr>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:14px;border:1px solid #e7eaf0;border-top:5px solid ${acc}"><tr><td style="padding:28px 32px 8px">${logo}</td></tr>
+<tr><td style="padding:12px 32px 8px;font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2330">${card}${placed ? para.replace('@@BTN@@', btn) : para + btn}</td></tr>
 <tr><td style="padding:16px 32px 26px;font:12.5px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667;border-top:1px solid #eef1f6">${e(co.name)}${co.email ? ` · <a href="mailto:${e(co.email)}" style="color:#667">${e(co.email)}</a>` : ''}</td></tr></table></td></tr></table></body></html>`;
 }
-const mailParts = (co, text, link, label) => ({ text, ...(co.email_html == null || +co.email_html ? { html: emailHtml(co, text, link, label) } : {}) });
+const mailParts = (co, text, link, label, facts) => ({ text, ...(co.email_html == null || +co.email_html ? { html: emailHtml(co, text, link, label, facts) } : {}) });
 function fillTemplate(inv, kind) {
   const co = getCompany(inv.company_id), c = db.prepare('SELECT * FROM contacts WHERE id=?').get(inv.contact_id);
   const vars = { number: inv.number, company: co.name, first_name: firstOf(c), amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale),
@@ -2487,7 +2527,7 @@ async function sendInvoiceEmail(inv, { to, subject, body, kind = 'invoice' }) {
     var subj = subject || fillTemplate(inv, kind).subject, txt = body || fillTemplate(inv, kind).body;
     await sendMail({ copy: true, co,
       replyTo: co.email || undefined, to,
-      subject: subj, ...mailParts(co, txt, `${BASE_URL}/pay/${inv.token}`, 'View and pay invoice'),
+      subject: subj, ...mailParts(co, txt, `${BASE_URL}/pay/${inv.token}`, inv.balance > 0 ? 'View and pay invoice' : 'View invoice', { label: inv.balance > 0 ? 'Amount due' : 'Total', amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale), rows: [['Invoice', inv.number], ['Due', fdate(inv.due_date, inv.locale)]] }),
       attachments: [{ filename: `${inv.number}.pdf`, content: await pdfBuffer(inv), contentType: 'application/pdf' }, ...emailFiles('invoice', inv.id)],
     });
   } catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
@@ -2720,7 +2760,7 @@ api.post('/quotes/:id/email', wrap(async (req, res) => {
   const to = parseRecipients(req.body.to), co = getCompany(q.company_id), d = fillQuoteTemplate(q);
   const subj = String(req.body.subject || '').slice(0, 300) || d.subject, txt = String(req.body.body || '').slice(0, 10000) || d.body;
   try { await sendMail({ copy: true, co, replyTo: co.email || undefined, to,
-    subject: subj, ...mailParts(co, txt, `${BASE_URL}/quote/${q.token}`, 'Review and accept quote'),
+    subject: subj, ...mailParts(co, txt, `${BASE_URL}/quote/${q.token}`, 'Review and accept quote', { label: 'Quote total', amount: money(q.total, q.currency, q.locale), rows: [['Quote', q.number], ['Valid until', fdate(q.due_date, q.locale)]] }),
     attachments: [{ filename: `${q.number}.pdf`, content: await quotePdfBuffer(q), contentType: 'application/pdf' }, ...emailFiles('quote', q.id)] }); }
   catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
   logSentEmail({ contact_id: q.contact_id, to, subject: subj, text: txt, attach: `${q.number}.pdf` });
