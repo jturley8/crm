@@ -1528,7 +1528,7 @@ async function companyView(id, tab) {
   $('#save').onclick = guard(async () => {
     const body = {}; document.querySelectorAll('[data-k]').forEach(el => body[el.dataset.k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.type === 'number' ? +el.value || 0 : el.value);
     if (!body.name.trim()) return toast('Company name required', true);
-    if (!isNew && $('#lyCard')) body.invoice_layout = JSON.stringify(layoutRead());
+    if (!isNew && document.querySelector('#lyCard')) body.invoice_layout = JSON.stringify(layoutRead());
     if (isNew) { const r = await post('/companies', body); await refreshCompanies(); toast('Company created — add its logo'); location.hash = '#/company/' + r.id; }
     else { await put('/companies/' + id, body); await refreshCompanies(); toast('Saved'); companyView(id); }
   });
