@@ -15,7 +15,7 @@ jobs:
       - name: Skip when not configured
         if: env.STAGING_URL == ''
         run: echo "Repository variable STAGING_URL not set, skipping."
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: env.STAGING_URL != ''
       - name: Is it up
         if: env.STAGING_URL != ''
