@@ -34,4 +34,12 @@ with sync_playwright() as p:
     pg.keyboard.press('Enter'); pg.wait_for_timeout(500); assert pg.url.endswith(href), (pg.url, href)
     # grid with tick boxes
     pg.evaluate("localStorage.setItem('view:contacts:people','grid')"); pg.goto(B+'#/contacts?tab=people&q=Lt'); pg.wait_for_selector('table.sheetgrid .cpick'); pg.screenshot(path='/tmp/lt_grid.png')
+    # edit in place in Grid: phone, then status, then Escape cancels
+    row=pg.locator('table.sheetgrid tbody tr').filter(has_text='Lt Ann'); ci=lambda n: [t.strip() for t in pg.locator('table.sheetgrid thead th').all_inner_texts()].index(n)
+    cell=row.locator('td').nth(ci('Phone')); cell.dblclick(); pg.fill('table.sheetgrid .ined','(415) 555-2671'); pg.keyboard.press('Enter'); pg.wait_for_timeout(700)
+    print('phone cell',cell.inner_text()); assert '+1 415 555 2671' in cell.inner_text(); assert '#/contacts' in pg.url, 'double-click did not open the person'
+    sc=row.locator('td').nth(ci('Status')); sc.dblclick(); pg.select_option('table.sheetgrid select.ined','lead'); pg.wait_for_timeout(700); assert 'lead' in sc.inner_text().lower()
+    ec=row.locator('td').nth(ci('Email')); old=ec.inner_text(); ec.dblclick(); pg.fill('table.sheetgrid .ined','x@y.z'); pg.keyboard.press('Escape'); pg.wait_for_timeout(300); assert ec.inner_text()==old
+    ec.dblclick(); pg.fill('table.sheetgrid .ined','not an email'); pg.keyboard.press('Enter'); pg.wait_for_timeout(600); assert ec.inner_text()==old, 'invalid email refused'
+    pg.wait_for_timeout(300); row.locator('td').nth(ci('Country')).click(); pg.wait_for_timeout(500); assert '#/contact/' in pg.url, 'a single click on an ordinary cell still opens the person'
     print('ERRS',errs); assert not errs
