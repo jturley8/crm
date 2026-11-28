@@ -20,6 +20,7 @@ const LIST_META = {
   payment_methods: ['Payment methods', 'Offered when you record a payment'],
   tax_labels: ['Tax labels', 'Suggested on invoices and quotes'],
   point_labels: ['Labels for extra emails and phones', 'Work, Mobile, Home…'],
+  contact_statuses: ['Contact statuses', 'lead, client and inactive stay; add your own such as prospect, vendor or past client'],
 };
 async function loadLists() { try { const r = await get('/lists', true); LISTS = r.lists; CFIELDS = r.custom_fields || []; if (r.countries) COUNTRIES = r.countries; } catch { LISTS = LISTS || {}; } }
 const listOf = (name, cur) => { const l = [...(LISTS[name] || [])]; if (cur && !l.some(x => x.toLowerCase() === String(cur).toLowerCase())) l.push(String(cur)); return l; };
@@ -542,24 +543,61 @@ function wireCsvImport() {
   const card = $('#csvCard'); if (!card) return;
   let table = null;
   const type = () => $('#csvType').value;
+  // Each column of the file gets a dropdown above it, with the first rows shown underneath so you can see what you are matching.
+  const EXTRA = { contacts: [['x_email', 'Another email'], ['x_phone', 'Another phone'], ['x_note', 'Add to notes (with the column name)']], leads: [['x_note', 'Add to the note (with the column name)']], expenses: [['x_note', 'Add to notes (with the column name)']] };
+  const MULTI = { email: 'x_email', phone: 'x_phone', lead_email: 'x_email', lead_phone: 'x_phone' };
+  let colMap = [];
+  const autoMap = head => {
+    const used = new Set();
+    return head.map(h => {
+      const lh = String(h).toLowerCase();
+      for (const [k, , re] of CSV_TARGETS[type()]) if (re.test(lh)) { if (!used.has(k)) { used.add(k); return k; } if (MULTI[k]) return MULTI[k]; }
+      return '';
+    });
+  };
+  const optsFor = sel => `<option value="">Don't import</option><optgroup label="Fields">${CSV_TARGETS[type()].map(([k, l]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup><optgroup label="Extras">${EXTRA[type()].map(([k, l]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`;
   const showMap = () => {
     if (!table) return;
-    const head = table[0].map(h => String(h).trim()), box = $('#csvMap'); box.classList.remove('hidden'); $('#csvOut').innerHTML = '';
-    const used = new Set();
-    box.innerHTML = `<h4>Match your columns <small class="muted">· ${table.length - 1} rows found</small></h4><div class="csvgrid">${CSV_TARGETS[type()].map(([k, label, re]) => {
-      let g = head.findIndex((h, i) => !used.has(i) && re.test(h.toLowerCase())); if (g >= 0) used.add(g);
-      return `<label>${esc(label)}<select data-f="${k}"><option value="">— skip —</option>${head.map((h, i) => `<option value="${i}" ${i === g ? 'selected' : ''}>${esc(h || 'Column ' + (i + 1))}</option>`).join('')}</select></label>`;
-    }).join('')}</div>
+    const head = table[0].map((h, i) => String(h).trim() || 'Column ' + (i + 1)), box = $('#csvMap'); box.classList.remove('hidden'); $('#csvOut').innerHTML = '';
+    colMap = autoMap(head);
+    const sample = table.slice(1, 6);
+    box.innerHTML = `<h4>Match your columns <small class="muted">· ${table.length - 1} rows found. Pick what each column is. Several email or phone columns are all kept.</small></h4>
+    <div class="csvwrap"><table class="csvprev"><thead><tr>${head.map((h, i) => `<th class="${colMap[i] ? '' : 'off'}" data-col="${i}"><div class="csvh">${esc(h)}</div><select data-col="${i}" aria-label="What is ${esc(h)}?">${optsFor(colMap[i])}</select></th>`).join('')}</tr></thead>
+    <tbody>${sample.map(r => `<tr>${head.map((h, i) => `<td class="${colMap[i] ? '' : 'off'}" data-col="${i}">${esc(String(r[i] ?? '').slice(0, 60))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${type() === 'expenses' ? '<div class="field"><label>Dates in the file are written as</label><select id="csvDate"><option value="us">Month/Day/Year (US)</option><option value="uk">Day/Month/Year (UK)</option></select></div>' : ''}
-    <p><button class="btn primary" id="csvCheck">Check the rows</button></p>`;
+    <p><button class="btn primary" id="csvCheck">Check the rows</button> <span class="muted" id="csvCount"></span></p>`;
+    csvCount();
   };
-  const build = () => table.slice(1).map(r => { const o = {}; card.querySelectorAll('#csvMap select[data-f]').forEach(s => { if (s.value !== '') o[s.dataset.f] = r[+s.value] ?? ''; }); return o; });
+  const csvCount = () => { const n = colMap.filter(Boolean).length, el = $('#csvCount'); if (el) el.textContent = n + ' of ' + colMap.length + ' columns will be imported'; };
+  // one row of the file becomes one record; extra emails and phones become a list, other columns become labelled notes
+  const splitVals = (v, kind) => String(v || '').split(kind === 'email' ? /[;,\s]+/ : /\s*(?:;|\n|\/|\|)\s*/).map(x => x.trim()).filter(Boolean);
+  const build = () => {
+    const head = table[0].map((h, i) => String(h).trim() || 'Column ' + (i + 1));
+    return table.slice(1).map(r => {
+      const o = {}, pts = [], notes = [];
+      colMap.forEach((k, i) => {
+        const v = String(r[i] ?? '').trim(); if (!k || !v) return;
+        const label = head[i].replace(/e-?mail|phone|mobile|tel(ephone)?|cell|number|address|[:#\d]/gi, '').replace(/\s+/g, ' ').trim().slice(0, 30);
+        if (k === 'x_email' || k === 'x_phone') { for (const x of splitVals(v, k === 'x_email' ? 'email' : 'phone')) pts.push({ kind: k === 'x_email' ? 'email' : 'phone', label, value: x }); }
+        else if (k === 'x_note') notes.push(head[i] + ': ' + v);
+        else if (k === 'email' || k === 'lead_email' || k === 'phone' || k === 'lead_phone') {
+          const kind = /email/.test(k) ? 'email' : 'phone', vals = splitVals(v, kind);
+          if (o[k] === undefined && vals.length) { o[k] = vals.shift(); for (const x of vals) pts.push({ kind, label: '', value: x }); } else for (const x of vals) pts.push({ kind, label, value: x });
+        }
+        else if (o[k] === undefined) o[k] = v;
+      });
+      if (pts.length) o.points = pts;
+      if (notes.length) { const nk = type() === 'leads' ? 'note' : 'notes'; o[nk] = [o[nk], ...notes].filter(Boolean).join('\n'); }
+      return o;
+    });
+  };
   const send = async dry => {
     const rows = build(), body = { type: type(), rows, dry_run: dry, date_format: $('#csvDate')?.value || 'us' };
     return post('/import/rows', body);
   };
   card.addEventListener('change', e => {
     if (e.target.id === 'csvType') showMap();
+    if (e.target.matches('#csvMap select[data-col]')) { const i = +e.target.dataset.col; colMap[i] = e.target.value; card.querySelectorAll(`[data-col="${i}"]`).forEach(el => el.classList.toggle('off', !colMap[i])); csvCount(); }
     if (e.target.id === 'csvFile') {
       const f = e.target.files[0]; if (!f) { table = null; $('#csvMap').classList.add('hidden'); return; }
       if (f.size > 20 * 1024 * 1024) { e.target.value = ''; return toast('That file is over 20 MB', true); }
@@ -572,9 +610,10 @@ function wireCsvImport() {
     const out = $('#csvOut');
     if (e.target.id === 'csvCheck') {
       const r = await send(true);
-      out.innerHTML = `<div class="csvres"><b>${r.created}</b> will be added · <b>${r.skipped.length}</b> already exist and will be skipped · <b class="${r.errors.length ? 'bad' : ''}">${r.errors.length}</b> have a problem${r.errors.length ? ' and will be left out' : ''}.
-        ${r.errors.length ? `<ul class="csverr">${r.errors.slice(0, 25).map(x => `<li>Row ${x.line}: ${esc(x.reason)}</li>`).join('')}${r.errors.length > 25 ? `<li>…and ${r.errors.length - 25} more</li>` : ''}</ul>` : ''}</div>
-        ${r.created ? `<p><button class="btn primary" id="csvGo">Import ${r.created} ${type() === 'expenses' ? 'expenses' : type() === 'leads' ? 'leads' : 'people'}</button></p>` : '<p class="muted">Nothing new to import. Check the column matches above.</p>'}`;
+      const what = type() === 'expenses' ? 'expenses' : type() === 'leads' ? 'leads' : 'people';
+      out.innerHTML = `<div class="csvtiles"><div class="csvt ok"><b>${r.created}</b><span>will be added</span></div><div class="csvt"><b>${r.skipped.length}</b><span>already exist, skipped</span></div><div class="csvt ${r.errors.length ? 'bad' : ''}"><b>${r.errors.length}</b><span>${r.errors.length ? 'have a problem, left out' : 'problems'}</span></div></div>
+        ${r.errors.length ? `<ul class="csverr">${r.errors.slice(0, 25).map(x => `<li>Row ${x.line}: ${esc(x.reason)}</li>`).join('')}${r.errors.length > 25 ? `<li>…and ${r.errors.length - 25} more</li>` : ''}</ul>` : ''}
+        ${r.created ? `<p><button class="btn primary" id="csvGo">Import ${r.created} ${what}</button></p>` : '<p class="muted">Nothing new to import. Check the column matches above.</p>'}`;
     }
     if (e.target.id === 'csvGo') {
       e.target.disabled = true;
