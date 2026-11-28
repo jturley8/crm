@@ -1,7 +1,8 @@
 /* List tools, on top of the list screens (loads before views.js so the tick-box column is in place before Grid/Cards read the table):
    1. Saved views: the filters, view, columns, density and sort of a list, saved by name ("Overdue UK clients") and kept in this browser.
    2. Bulk actions on People: tick rows, then tag, set status, email, export (CSV or vCard) or delete.
-   3. Keyboard: j / k move through the rows, Enter (or o) opens, x ticks. */
+   3. Keyboard: j / k move through the rows, Enter (or o) opens, x ticks.
+   4. Grid view: double-click a person's email, phone or status (or an organization's phone) to change it in place. */
 (() => {
   'use strict';
   const main = document.getElementById('main'); if (!main) return;
@@ -110,6 +111,50 @@
     else if ((e.key === 'Enter' || e.key === 'o') && at >= 0 && r[at] && !e.target.closest('button,a,summary')) { e.preventDefault(); location.hash = r[at].dataset.href; }
     else if (e.key === 'x' && at >= 0 && r[at]) { const c = r[at].querySelector('input[type=checkbox]'); if (c) { e.preventDefault(); c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); } }
   });
+
+  /* ---------- 4. edit in place (Grid view): double-click a person's email, phone or status, or an organization's phone ---------- */
+  const EDIT = { contact: { Email: { f: 'email', type: 'email' }, Phone: { f: 'phone', type: 'tel' }, Status: { f: 'status', type: 'status' } }, organization: { Phone: { f: 'phone', type: 'tel' } } };
+  const editInfo = td => {
+    const tbl = td.closest('table.sheetgrid'), tr = td.closest('tr[data-href]'); if (!tbl || !tr || !can('contacts', 'edit')) return null;
+    const m = tr.dataset.href.match(/^#\/(contact|organization)\/(\d+)$/); if (!m) return null;
+    const th = tbl.tHead.rows[0].cells[td.cellIndex], name = th ? (th.firstChild ? th.firstChild.textContent : th.textContent).trim() : '';
+    const e = (EDIT[m[1]] || {})[name]; return e ? { ...e, kind: m[1], id: +m[2] } : null;
+  };
+  main.addEventListener('mouseover', e => { const td = e.target.closest('table.sheetgrid td'); if (td && !td.dataset.ed) { td.dataset.ed = editInfo(td) ? '1' : '0'; if (td.dataset.ed === '1') td.title = (td.title ? td.title + ' · ' : '') + 'Double-click to edit'; } });
+  main.addEventListener('dblclick', e => {
+    const td = e.target.closest('table.sheetgrid td'); if (!td || td.querySelector('.ined')) return; const info = editInfo(td); if (!info) return;
+    e.preventDefault(); e.stopPropagation();
+    const before = td.innerHTML, cur = td.textContent.trim(), api = info.kind === 'contact' ? '/contacts/' : '/organizations/';
+    td.innerHTML = info.type === 'status'
+      ? `<select class="ined" aria-label="Status">${(LISTS.contact_statuses || ['lead', 'client', 'inactive']).map(s => `<option ${s.toLowerCase() === cur.toLowerCase() ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>`
+      : `<input class="ined" type="${info.type}" value="${esc(cur)}" aria-label="${esc(info.f)}">`;
+    const inp = td.querySelector('.ined'); inp.focus(); if (inp.select) inp.select();
+    let done = false;
+    const finish = async save => {
+      if (done) return; done = true;
+      const v = inp.value.trim();
+      if (!save || v === cur) { td.innerHTML = before; return; }
+      try {
+        await put(api + info.id, { [info.f]: v });
+        const fresh = await get(api + info.id), val = fresh[info.f] || '';
+        td.innerHTML = info.f === 'status' ? badge(val) : info.f === 'email' ? (val ? `<a href="mailto:${esc(val)}">${esc(val)}</a>` : '') : esc(val);
+        td.title = val; td.classList.add('saved'); setTimeout(() => td.classList.remove('saved'), 900);
+      } catch (err) { td.innerHTML = before; toast(err.message || 'Could not save', true); }
+    };
+    inp.addEventListener('keydown', k => { if (k.key === 'Enter') { k.preventDefault(); finish(true); } else if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); finish(false); } });
+    inp.addEventListener('blur', () => finish(true));
+    if (info.type === 'status') inp.addEventListener('change', () => inp.blur());
+    inp.addEventListener('click', k => k.stopPropagation());
+  }, true);
+  main.addEventListener('click', e => { if (e.target.closest('.ined')) e.stopPropagation(); }, true);
+  let openTimer = null;                 // on an editable cell, a single click still opens the record, a moment later, so a double-click can edit instead
+  main.addEventListener('click', e => {
+    const td = e.target.closest('table.sheetgrid td'); if (!td || e.target.closest('a,button,input,select') || !editInfo(td)) return;
+    e.stopPropagation(); clearTimeout(openTimer);
+    if (e.detail > 1) return;
+    const href = td.closest('tr').dataset.href; openTimer = setTimeout(() => { if (!td.querySelector('.ined')) location.hash = href; }, 280);
+  }, true);
+  main.addEventListener('dblclick', () => clearTimeout(openTimer), true);
 
   /* ---------- wiring ---------- */
   new MutationObserver(() => {
