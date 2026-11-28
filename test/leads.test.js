@@ -185,3 +185,14 @@ test('email: templates round-trip, status reports not connected, sending fails c
   assert.equal((await api.put('/settings', { mail_copy_me: 1 })).status, 200);
   assert.equal((await api.get('/settings')).data.mail_copy_me, '1');
 });
+
+test('a lead keeps extra labelled emails and phones, shares as vCard, and passes them to the new person', async () => {
+  const id = await deal({ lead_name: 'Pia Points', lead_email: 'pia@pts.example', points: [{ kind: 'phone', label: 'Mobile', value: '+1 555 0142' }, { kind: 'email', label: 'Assistant', value: 'asst@pts.example' }] });
+  assert.equal((await get(id)).points.length, 2);
+  await api.put('/deals/' + id, { title: 'Pia', points: [{ kind: 'phone', label: 'Mobile', value: '+1 555 0142' }] }); assert.equal((await get(id)).points.length, 1);
+  const v = await (await T.raw('GET', `/api/deals/${id}/vcard.vcf`)).text(); assert.match(v, /FN:Pia Points/); assert.match(v, /TEL;TYPE=CELL/); assert.match(v, /UID:crm-lead-/);
+  assert.equal((await api.post(`/deals/${id}/vcard/email`, { to: '' })).status, 400);
+  const r = (await api.post(`/deals/${id}/convert`)).data;
+  assert.equal((await api.get('/contacts/' + r.contact_id)).data.points.length, 1, 'extra phone moved to the new person');
+  assert.equal((await get(id)).points.length, 1, 'lead now shows the person\'s points');
+});

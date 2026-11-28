@@ -392,6 +392,8 @@ CREATE INDEX IF NOT EXISTS idx_act_org ON activities(organization_id);
 CREATE INDEX IF NOT EXISTS idx_act_project ON activities(project_id);
 CREATE INDEX IF NOT EXISTS idx_act_deal ON activities(deal_id);
 `);
+addCol('contact_points', 'deal_id', 'INTEGER REFERENCES deals(id) ON DELETE CASCADE');                // a lead that is not a person yet can hold extra emails and phones too
+db.exec('CREATE INDEX IF NOT EXISTS idx_cp_deal ON contact_points(deal_id)');
 addCol('companies', 'from_name', "TEXT DEFAULT ''"); addCol('companies', 'reply_to', "TEXT DEFAULT ''");
 addCol('invoices', 'plan_quote_id', 'INTEGER'); addCol('invoices', 'plan_part', 'INTEGER DEFAULT 0'); addCol('invoices', 'plan_parts', 'INTEGER DEFAULT 0');
 for (const t of ['contacts', 'deals']) { addCol(t, 'tags', "TEXT DEFAULT ''"); addCol(t, 'custom', "TEXT DEFAULT '{}'"); }
