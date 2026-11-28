@@ -34,6 +34,21 @@ describe('csv import with several emails and phones', () => {
   });
 });
 
+describe('custom contact statuses', () => {
+  test('your own statuses can be added; the three core ones stay; unknown values are refused', async () => {
+    const r = await api.put('/lists/contact_statuses', { items: ['prospect', 'Past client'] });
+    assert.deepEqual(r.data.items, ['lead', 'client', 'inactive', 'prospect', 'Past client']);
+    const ok = await api.post('/contacts', { name: 'Status Test', status: 'past client', email: 'st@example.com' });
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    assert.equal((await api.get('/contacts/' + ok.data.id)).data.status, 'Past client');
+    const bad = await api.post('/contacts', { name: 'Status Bad', status: 'nonsense', email: 'sb@example.com' });
+    assert.equal(bad.status, 400);
+    const imp = await api.post('/import/rows', { type: 'contacts', rows: [{ name: 'Imp Prospect', status: 'PROSPECT', email: 'ip@example.com' }] });
+    assert.equal(imp.data.created, 1);
+    assert.equal((await api.get('/contacts')).data.find(c => c.email === 'ip@example.com').status, 'prospect');
+  });
+});
+
 describe('auth & headers', () => {
   test('API requires login', async () => assert.equal((await api.get('/contacts', { auth: false })).status, 401));
   test('security headers on every response', async () => {

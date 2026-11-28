@@ -784,7 +784,7 @@ api.delete('/payments/:id', wrap((req, res) => {
 // ---------- generic CRUD ----------
 const SCHEMAS = {
   contacts: { company_id: S.fk('companies'), name: S.str(200, true), company: S.str(200), email: S.email, phone: S.str(60), address: S.str(1000), country: v => countryCode(v), currency: S.enm(...CURRENCIES), locale: S.enm(...LOCALES),
-    tax_id: S.str(60), rate: S.int(0, 1e9), terms_days: S.int(0, 365, true), status: S.enm('lead', 'client', 'inactive'), notes: S.str(10000),
+    tax_id: S.str(60), rate: S.int(0, 1e9), terms_days: S.int(0, 365, true), status: v => { if (blank(v)) return undefined; const ok = contactStatuses().find(x => x.toLowerCase() === String(v).trim().toLowerCase()); if (!ok) throw bad(`"${v}" is not one of your contact statuses`); return ok; }, notes: S.str(10000),
     organization_id: S.fk('organizations', true), job_title: S.str(120), first_name: S.str(100), last_name: S.str(100), street: S.str(300), address2: S.str(300), city: S.str(100), region: S.str(100), postcode: S.str(20), tags: S.tags, custom: S.custom },
   projects: { contact_id: S.fk('contacts'), name: S.str(200, true), status: S.enm('proposed', 'active', 'on_hold', 'done'), rate: S.int(0, 1e9), budget: S.int(0, 1e12), start_date: S.date(true), due_date: S.date(true), notes: S.str(10000) },
   time_entries: { project_id: S.fk('projects'), date: S.date(), hours: S.num(0, 1000), description: S.str(1000), rate: S.int(0, 1e9) },
@@ -1406,8 +1406,11 @@ const LIST_DEFAULTS = {
   payment_methods: ['bank', 'check', 'cash', 'card', 'other'],
   tax_labels: ['Tax', 'VAT', 'Sales tax', 'GST'],
   point_labels: ['Work', 'Mobile', 'Home', 'Assistant', 'Accounts', 'Other'],
+  contact_statuses: ['lead', 'client', 'inactive'],
 };
 const LIST_NAMES = Object.keys(LIST_DEFAULTS);
+const CORE_STATUSES = ['lead', 'client', 'inactive'];                // these three keep their meaning (a won lead becomes a client; the import defaults to client), so they can't be removed
+const contactStatuses = () => getLists().contact_statuses;
 const getLists = () => { let saved = {}; try { saved = JSON.parse(getSettings().lists || '{}'); } catch { } return Object.fromEntries(LIST_NAMES.map(n => [n, Array.isArray(saved[n]) ? saved[n] : LIST_DEFAULTS[n]])); };
 const cleanListItems = items => {
   if (!Array.isArray(items)) throw bad('A list must be a list of words');
@@ -1441,6 +1444,7 @@ api.put('/custom-fields', wrap((req, res) => {          // the extra fields show
 api.put('/lists/:name', wrap((req, res) => {
   if (!LIST_NAMES.includes(req.params.name)) throw bad('Unknown list', 404);
   const all = getLists(); all[req.params.name] = req.body.reset ? LIST_DEFAULTS[req.params.name] : cleanListItems(req.body.items);
+  if (req.params.name === 'contact_statuses') all.contact_statuses = [...CORE_STATUSES.filter(c => !all.contact_statuses.some(x => x.toLowerCase() === c)), ...all.contact_statuses];
   setSetting('lists', JSON.stringify(all)); res.json({ items: all[req.params.name] });
 }));
 api.post('/lists/:name/add', wrap((req, res) => {   // "Add new…" from inside a dropdown
@@ -2931,7 +2935,7 @@ api.post('/import/rows', wrap((req, res) => {
         if (!Object.keys(r).length) return;               // blank line
         if (type === 'contacts') {
           if (!r.name && !r.first_name && !r.last_name) throw bad('No name');
-          if (r.status) r.status = ['lead', 'client', 'inactive'].includes(r.status.toLowerCase()) ? r.status.toLowerCase() : 'client'; else r.status = 'client';
+          r.status = (r.status && contactStatuses().find(x => x.toLowerCase() === r.status.toLowerCase())) || 'client';
           if (r.country) r.country = countryCode(r.country);
           if (r.currency) r.currency = r.currency.toUpperCase(); if (r.currency && !CURRENCIES.includes(r.currency)) delete r.currency;
           if (co) r.company_id = co;

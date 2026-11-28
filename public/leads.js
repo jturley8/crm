@@ -20,6 +20,7 @@ const LIST_META = {
   payment_methods: ['Payment methods', 'Offered when you record a payment'],
   tax_labels: ['Tax labels', 'Suggested on invoices and quotes'],
   point_labels: ['Labels for extra emails and phones', 'Work, Mobile, Home…'],
+  contact_statuses: ['Contact statuses', 'lead, client and inactive stay; add your own such as prospect, vendor or past client'],
 };
 async function loadLists() { try { const r = await get('/lists', true); LISTS = r.lists; CFIELDS = r.custom_fields || []; if (r.countries) COUNTRIES = r.countries; } catch { LISTS = LISTS || {}; } }
 const listOf = (name, cur) => { const l = [...(LISTS[name] || [])]; if (cur && !l.some(x => x.toLowerCase() === String(cur).toLowerCase())) l.push(String(cur)); return l; };
