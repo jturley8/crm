@@ -230,3 +230,14 @@ The code is `public/views.js`; it re-presents what each screen rendered, so List
 
 ### Account menu in the header (build 9)
 Your name at the top right opens a menu: **Your account** (password, two-factor sign-in, signed-in devices), **Users & groups** (admins), **Settings**, theme (Light, Dark, Auto), **Sign out** and the version. The sidebar footer (name, theme, sign out) is gone; Companies and Settings stay in the sidebar. The old "Your account" card in Settings now just links to the new page.
+
+## Code layout
+`server.js` is a short loader. The server itself lives in `lib/` (shared building blocks) and `routes/` (one file per area), loaded in a fixed order that is also the order routes are registered, so keep that order when adding files.
+
+- `lib/integrations.js`: secrets at rest, email transports, Stripe, the public address (`cfg` holds run-time state)
+- `lib/helpers.js`: dates in the business timezone, money, validators
+- `lib/auth.js`: users, groups, two-factor, sessions, API key, and `RULES` (which permission each API path needs; deny by default, first match wins)
+- `lib/reportbuilder.js`, `lib/carddav.js`, `lib/invoicelayout.js`: invoice reports, phone sync, invoice layouts
+- `routes/`: middleware, session (sign-in), public (client pages), invoices, records (people, organizations, projects, time), notes, leads, lists, reports, companies, admin (settings, users, integrations), billing, data (backups, restore, export), documents (PDFs, credit notes), email, quotes, tools (search, CSV import, files)
+
+Each module is `module.exports = ctx => { … }`: it takes the names it needs from `ctx` and adds its own at the end. A name from a module that loads later is read as `ctx.name` inside a function, never while loading.
