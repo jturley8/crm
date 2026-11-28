@@ -438,6 +438,19 @@ describe('exports, backups, PDFs', () => {
     assert.equal((await api.post('/reports/saved', { name: ' ', def: {} })).status, 400);
     await api.del('/reports/saved/' + sv.id); assert.ok(!(await api.get('/reports/saved')).data.some(r => r.id === sv.id));
   });
+  test('vCard export: one, many, escaping, extra labelled points', async () => {
+    const c = (await api.post('/contacts', { name: 'Ann; Lee, Jr', email: 'ann@example.com', phone: '+1 555 0100', notes: 'Line1\nLine2', points: [{ kind: 'email', label: 'Accounts', value: 'ap@example.com' }, { kind: 'phone', label: 'Mobile', value: '+1 555 0111' }] })).data.id;
+    const one = await T.raw('GET', `/api/contacts/${c}/vcard.vcf`); assert.equal(one.status, 200);
+    assert.match(one.headers.get('content-type'), /text\/vcard/);
+    const txt = (await one.text()).replace(/\r\n /g, '');
+    assert.match(txt, /^BEGIN:VCARD\r\nVERSION:3\.0/); assert.match(txt, /FN:Ann\\; Lee\\, Jr/); assert.match(txt, /NOTE:Line1\\nLine2/);
+    assert.match(txt, /EMAIL[^:]*:ap@example\.com/); assert.match(txt, /TEL;TYPE=CELL[^:]*:\+1 555 0111/); assert.match(txt, /X-LABEL=Accounts/);
+    const all = await (await T.raw('GET', '/api/contacts/vcards.vcf')).text(); assert.ok((all.match(/BEGIN:VCARD/g) || []).length > 1);
+    assert.equal((await api.get('/contacts/999999/vcard.vcf')).status, 404);
+    const oid = (await api.post('/organizations', { name: 'Acme, Inc', phone: '+1 555 0199' })).data.id;
+    const ot = await (await T.raw('GET', `/api/organizations/${oid}/vcard.vcf`)).text(); assert.match(ot, /X-ABShowAs:COMPANY/); assert.match(ot, /FN:Acme\\, Inc/); assert.match(ot, /TEL;TYPE=WORK:\+1 555 0199/);
+    assert.equal((await api.post(`/contacts/${c}/vcard/email`, { to: '' })).status, 400);
+  });
   test('statement PDF and search work', async () => {
     const r = await T.raw('GET', `/api/contacts/${US}/statement.pdf`); assert.equal(r.status, 200);
     const s = await api.get('/search?q=' + encodeURIComponent("%'; DROP TABLE contacts;--")); assert.equal(s.status, 200);

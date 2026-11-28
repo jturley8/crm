@@ -854,3 +854,5 @@ main{max-width:none;padding-left:clamp(20px,3.2vw,64px);padding-right:clamp(20px
 .rbside label.chk{flex-direction:row;justify-content:flex-start;align-items:center;gap:8px;width:auto}.rbside label.chk input{width:auto;flex:none;margin:0}
 .rbside input,.rbside select{min-width:0;width:100%;box-sizing:border-box}.rb2>label{min-width:0}
 .rbmain td.r,.rbmain th.r{white-space:nowrap}
+/* phone: the nav is a scrolling strip that clips anything absolutely positioned inside it, so the + New menu opens fixed, full width, above everything */
+@media (max-width:700px){#nav #quick{flex:none}#nav #quick .pop{position:fixed;left:10px;right:10px;top:var(--quick-top,104px);min-width:0;max-height:calc(100vh - var(--quick-top,104px) - 16px);overflow:auto;z-index:90}#nav #quick .pop button{padding:14px 14px;font-size:16px}}
