@@ -842,5 +842,17 @@ main{max-width:none;padding-left:clamp(20px,3.2vw,64px);padding-right:clamp(20px
 .stepper .btn[disabled]{opacity:.35;pointer-events:none}
 @media print{.stepper{display:none}}
 
+/* invoice report builder */
+.rb{display:grid;grid-template-columns:minmax(260px,320px) minmax(0,1fr);gap:18px;align-items:start}
+.rbside{display:flex;flex-direction:column;gap:10px}.rbside h3{margin:8px 0 0;font-size:14px}.rbside label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}.rbside label.chk{flex-direction:row;align-items:center;gap:6px;color:var(--text)}
+.rb2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.rbcols{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}.rbside.grouped #rbCols,.rbside.grouped #rbSortRow{opacity:.45}
+.rbmain{min-width:0;display:flex;flex-direction:column;gap:14px}.rbtable{overflow-x:auto;padding:0}.rbtot{width:100%}
+.rbrow{display:grid;grid-template-columns:minmax(90px,200px) 1fr minmax(80px,auto);gap:10px;align-items:center;padding:3px 0;font-size:13.5px}.rbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rbv{text-align:right;font-variant-numeric:tabular-nums}
+.rbbar{display:block;background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:6px;height:14px}.rbbar i{display:block;height:100%;background:var(--accent);border-radius:6px}
+@media (max-width:900px){.rb{grid-template-columns:1fr}}
+@media print{.rbside,.bar .btn,.bar select{display:none!important}.rb{display:block}.rbbar i{background:#555!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.rbside label.chk{flex-direction:row;justify-content:flex-start;align-items:center;gap:8px;width:auto}.rbside label.chk input{width:auto;flex:none;margin:0}
+.rbside input,.rbside select{min-width:0;width:100%;box-sizing:border-box}.rb2>label{min-width:0}
+.rbmain td.r,.rbmain th.r{white-space:nowrap}
 /* phone: the nav is a scrolling strip that clips anything absolutely positioned inside it, so the + New menu opens fixed, full width, above everything */
 @media (max-width:700px){#nav #quick{flex:none}#nav #quick .pop{position:fixed;left:10px;right:10px;top:var(--quick-top,104px);min-width:0;max-height:calc(100vh - var(--quick-top,104px) - 16px);overflow:auto;z-index:90}#nav #quick .pop button{padding:14px 14px;font-size:16px}}

@@ -419,6 +419,25 @@ describe('exports, backups, PDFs', () => {
     const plain = Buffer.from(await (await T.raw('GET', `/api/invoices/${await mkInvoice()}/pdf`)).arrayBuffer());
     assert.ok(!plain.includes('DejaVu'));
   });
+  test('report builder: columns, filters, grouping, per-currency totals, saved reports, CSV', async () => {
+    await mkInvoice({ contact_id: US }); await mkInvoice({ contact_id: GB, items: [{ description: 'UK', qty: 2, unit_price: 5000 }] });
+    const d = enc => encodeURIComponent(JSON.stringify(enc));
+    const flat = (await api.get('/reports/builder/run?d=' + d({ columns: ['number', 'total', 'bogus'] }))).data;
+    assert.deepEqual(flat.def.columns, ['number', 'total']); assert.ok(flat.rows.length >= 2); assert.ok(flat.totals.length >= 1);
+    const grouped = (await api.get('/reports/builder/run?d=' + d({ group_by: 'client' }))).data;
+    assert.ok(grouped.groups.some(g => g.name === 'Gordon GB') && grouped.groups.every(g => g.currency && g.count >= 1));
+    const gb = (await api.get('/reports/builder/run?d=' + d({ filters: { contact_id: String(GB) } }))).data;
+    assert.ok(gb.rows.length >= 1 && gb.totals.length === 1, 'one currency, never mixed');
+    assert.equal((await api.get('/reports/builder/run?d=' + d({ columns: [] }))).status, 400, 'needs at least one column');
+    assert.equal((await api.get('/reports/builder/run?d=%7Bnope')).status, 400);
+    const csv = await T.raw('GET', '/api/reports/builder/run.csv?d=' + d({ columns: ['number', 'total'] })); assert.equal(csv.status, 200); assert.match(await csv.text(), /Invoice,Total/);
+    const sv = (await api.post('/reports/saved', { name: 'By client', def: { group_by: 'client' } })).data;
+    assert.equal(sv.def.group_by, 'client');
+    assert.equal((await api.put('/reports/saved/' + sv.id, { name: 'Renamed', def: { group_by: 'month' } })).data.name, 'Renamed');
+    assert.ok((await api.get('/reports/saved')).data.some(r => r.id === sv.id && r.def.group_by === 'month'));
+    assert.equal((await api.post('/reports/saved', { name: ' ', def: {} })).status, 400);
+    await api.del('/reports/saved/' + sv.id); assert.ok(!(await api.get('/reports/saved')).data.some(r => r.id === sv.id));
+  });
   test('vCard export: one, many, escaping, extra labelled points', async () => {
     const c = (await api.post('/contacts', { name: 'Ann; Lee, Jr', email: 'ann@example.com', phone: '+1 555 0100', notes: 'Line1\nLine2', points: [{ kind: 'email', label: 'Accounts', value: 'ap@example.com' }, { kind: 'phone', label: 'Mobile', value: '+1 555 0111' }] })).data.id;
     const one = await T.raw('GET', `/api/contacts/${c}/vcard.vcf`); assert.equal(one.status, 200);

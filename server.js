@@ -283,6 +283,7 @@ const RULES = [   // [regex, areas needed to read, areas needed to write]   ('a|
   [/^\/(invoices|payments|reminders|credit-notes)(\/|$)/, ['invoices']],
   [/^\/expenses(\/|$)/, ['expenses']],
   [/^\/recurring(\/|$)/, ['recurring']],
+  [/^\/reports\/builder\//, ['reports', 'invoices']],
   [/^\/reports(\/|$)/, ['reports']],
   [/^\/phone\/format$/, []],
   [/^\/api-key$/, ['settings'], ['settings']],
@@ -1586,6 +1587,7 @@ api.get('/dashboard', wrap((req, res) => {
     recent: inv.slice(0, 6),
   });
 }));
+require('./reportbuilder')({ api, wrap, bad, db, invScoped, filterInvoices, toCSV: r => toCSV(r), today, actor });
 api.get('/reports', wrap((req, res) => {
   const s = getSettings(), base = s.base_currency, co = scope(req);
   const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : today().slice(0, 4);
@@ -2135,7 +2137,7 @@ api.get('/backups/:name', wrap((req, res, next) => {
 // ---------- import data from an older copy (an uploaded crm.db, or one of this server's own backups) ----------
 let importing = false;
 const keyFrom = t => { t = String(t || '').trim(); if (!t) return null; return /^[0-9a-f]{64}$/i.test(t) ? Buffer.from(t, 'hex') : crypto.createHash('sha256').update(t).digest(); };
-const IMPORT_TABLES = ['users', 'companies', 'organizations', 'contacts', 'projects', 'time_entries', 'quotes', 'invoices', 'payments', 'expenses', 'recurring', 'activities', 'deals', 'contact_points'];
+const IMPORT_TABLES = ['users', 'companies', 'organizations', 'contacts', 'projects', 'time_entries', 'quotes', 'invoices', 'payments', 'expenses', 'recurring', 'activities', 'deals', 'contact_points', 'saved_reports'];
 const countTables = h => Object.fromEntries(IMPORT_TABLES.map(t => { try { return [t, h.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n]; } catch { return [t, null]; } }));
 function openSource(file) {                                  // validate before anything is touched
   const fd = fs.openSync(file, 'r'), head = Buffer.alloc(16); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);

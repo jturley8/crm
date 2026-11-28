@@ -379,6 +379,10 @@ CREATE TABLE IF NOT EXISTS deals (
   created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, closed_at TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_deals_stage ON deals(stage);
+CREATE TABLE IF NOT EXISTS saved_reports (        -- invoice reports someone built and named (columns, filters, grouping)
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, def TEXT NOT NULL, created_by TEXT DEFAULT '',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS contact_points (       -- extra emails and phone numbers; the main ones stay on the person / organization
   id INTEGER PRIMARY KEY,
   contact_id INTEGER REFERENCES contacts(id) ON DELETE CASCADE,
