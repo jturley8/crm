@@ -293,10 +293,10 @@ const RULES = [   // [regex, areas needed to read, areas needed to write]   ('a|
   [/^\/(deals|tasks)(\/|$)/, ['contacts']],
   [/^\/email(-templates)?(\/|$)/, ['contacts']],
   [/^\/dashboard$/, ['invoices|reports|projects|expenses|contacts']],
+  [/^\/companies\/\d+\/mail(\/.*)?$/, ['settings'], ['settings']],    // must come before the general companies rule (first match wins)
   [/^\/companies(\/|$)/, [], ['companies']],        // everyone may read companies (needed for names, tax defaults, switcher)
   [/^\/settings$/, [], ['settings']],
   [/^\/calendar\/(links|set)$/, ['settings'], ['settings']],
-  [/^\/companies\/\d+\/mail(\/.*)?$/, ['settings'], ['settings']],
   [/^\/(backups|export)(\/|$)/, ['data'], ['data']],
   [/^\/(users|groups)(\/|$)/, ['users']],
   [/^\/(search|password)$/, []],
@@ -650,7 +650,9 @@ function setItems(invoiceId, items) {
   items.forEach((it, i) => ins.run(invoiceId, it.description || '', +it.qty || 0, Math.round(+it.unit_price || 0), i, it.expense_id || null, it.details || ''));
   syncExpenses(invoiceId, items);
   // link time entries (only when supplied; editing an invoice leaves existing links alone)
-  for (const it of items) for (const tid of it.time_entry_ids || []) db.prepare('UPDATE time_entries SET billed_invoice_id=? WHERE id=?').run(invoiceId, tid);
+  const claim = db.prepare(`UPDATE time_entries SET billed_invoice_id=? WHERE id=? AND (billed_invoice_id IS NULL OR billed_invoice_id=?)
+    AND project_id IN (SELECT id FROM projects WHERE contact_id=(SELECT contact_id FROM invoices WHERE id=?))`);   // only this client's time, and never time billed on another invoice
+  for (const it of items) for (const tid of it.time_entry_ids || []) claim.run(invoiceId, tid, invoiceId, invoiceId);
 }
 const checkDeposit = id => { const i = getInvoiceBy('id', id); if (i && i.deposit > i.total) throw bad('The deposit cannot be more than the invoice total'); };
 function notifyOwner(co, subject, text) {      // alerts to the company's own address; failures never affect the client
@@ -671,7 +673,12 @@ function recordPayment(invoiceId, p, trusted = false) {   // trusted = a verifie
   try {
     db.prepare('INSERT INTO payments (invoice_id,date,amount,method,reference) VALUES (?,?,?,?,?)')
       .run(invoiceId, p.date || today(), amount, method, ref || `manual-${token(6)}`);
-  } catch (e) { if (/UNIQUE/.test(e.message)) return; throw e; }   // webhook retry → idempotent
+  } catch (e) {
+    if (!/UNIQUE/.test(e.message)) throw e;
+    if (trusted) return;                                                   // webhook retry → idempotent
+    const other = db.prepare('SELECT i.number FROM payments p JOIN invoices i ON i.id=p.invoice_id WHERE p.method=? AND p.reference=?').get(method, ref);
+    throw bad(`A ${method} payment with reference "${ref}" is already recorded${other ? ' on invoice ' + other.number : ''}. Use a different reference (for example add the invoice number).`, 409);
+  }
   if (inv.status === 'draft') db.prepare("UPDATE invoices SET status='sent' WHERE id=?").run(invoiceId);   // money has arrived, so it is no longer a draft
   logEvent(invoiceId, 'payment', `${money(amount, inv.currency, inv.locale)} via ${method}`);
   resync(invoiceId);
@@ -731,7 +738,7 @@ api.get('/invoices/:id', wrap((req, res) => {
   inv.pay_url = `${BASE_URL}/pay/${inv.token}`;
   res.json(inv);
 }));
-api.post('/invoices', wrap((req, res) => res.json({ id: createInvoice(req.body) })));
+api.post('/invoices', wrap((req, res) => { const { recurring_id, ...body } = req.body || {}; void recurring_id; res.json({ id: createInvoice(body) }); }));   // recurring_id is set only by the recurring-billing job
 api.put('/invoices/:id', wrap((req, res) => {
   const inv = getInvoiceBy('id', req.params.id);
   if (!inv) throw bad('Not found', 404);
@@ -3111,7 +3118,7 @@ api.post('/import/rows', wrap((req, res) => {
     if (dry_run) throw Object.assign(new Error('dry-run'), { dry: true });
   });
   try { go(); } catch (e) { if (!e.dry) throw e; }
-  if (!dry_run && out.created) audit('import', { user: u.email, detail: `${type}: ${out.created} rows` });
+  if (!dry_run && out.created) audit('import', { user: u, detail: `${type}: ${out.created} rows`, status: 200, ip: req.ip });
   res.json(out);
 }));
 
