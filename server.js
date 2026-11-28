@@ -461,8 +461,8 @@ const depositDue = inv => inv.deposit > 0 && inv.paid === 0 && inv.status === 's
 const billTo = id => { const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(id); if (c && !String(c.address || '').trim() && c.organization_id) { const o = db.prepare('SELECT address FROM organizations WHERE id=?').get(c.organization_id); if (o && o.address) c.address = o.address; } return c; };
 function renderInvoicePage(inv, { paidFlag, cancelled, admin } = {}) {
   const co = getCompany(inv.company_id), L = inv.locale, cur = inv.currency;
-  const bank = co['bank_' + cur] || '';
-  const acc = hexOk(co.accent) ? co.accent : '#3b6cf6';
+  const LO = layoutOf(co), bank = LO.show_bank ? co['bank_' + cur] || '' : '';
+  const acc = LO.style === 'minimal' ? '#1c2330' : hexOk(co.accent) ? co.accent : '#3b6cf6';
   const items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(inv.id);
   const c = billTo(inv.contact_id);
   const pays = db.prepare('SELECT * FROM payments WHERE invoice_id=? ORDER BY date').all(inv.id);
@@ -473,24 +473,24 @@ function renderInvoicePage(inv, { paidFlag, cancelled, admin } = {}) {
 <style>${pageCss(acc)}</style></head><body><div class="sheet">${admin ? `<p class="noprint" style="margin:0 0 14px"><a href="/#/invoice/${inv.id}">← Back to the CRM</a> <span class="muted">· this is what your client sees</span></p>` : ''}
 ${paidFlag ? '<div class="note ok noprint">Thank you — your payment is being processed and this invoice will update shortly.</div>' : ''}
 ${cancelled ? '<div class="note warn noprint">Payment was cancelled. You can try again below.</div>' : ''}
-<div class="top"><div>${co.logo ? `<img src="/logo/${co.id}?v=${co.logo_v}" alt="${esc(co.name)}" style="max-height:70px;max-width:240px;display:block;margin-bottom:8px">` : `<h1>${esc(co.name)}</h1>`}<div class="muted" style="white-space:pre-line">${co.logo ? '<b>' + esc(co.name) + '</b>\n' : ''}${esc(co.address)}${co.email ? '\n' + esc(co.email) : ''}${co.tax_id ? '\nTax ID: ' + esc(co.tax_id) : ''}</div></div>
-<div class="r"><h1>INVOICE</h1><div><b>${esc(inv.number)}</b> <span class="badge ${badge}">${badge}</span></div>
-<div class="muted">Issued ${esc(fdate(inv.issue_date, L))}<br>Due ${esc(fdate(inv.due_date, L))}</div></div></div>
-<div style="margin-top:26px"><div class="muted">Bill to</div><b>${esc(c.company || c.name)}</b>${c.company ? '<br>' + esc(c.name) : ''}<div style="white-space:pre-line">${esc(c.address)}</div>${c.tax_id ? '<div class="muted">Tax ID: ' + esc(c.tax_id) + '</div>' : ''}</div>
-<table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
-${items.map(i => `<tr><td>${esc(i.description)}${i.details ? `<div class="ldet">${esc(i.details).replace(/\n/g, '<br>')}</div>` : ''}</td><td class="r">${+i.qty}</td><td class="r">${money(i.unit_price, cur, L)}</td><td class="r">${money(lineAmt(i.qty, i.unit_price), cur, L)}</td></tr>`).join('')}
+<div class="top"><div>${co.logo && LO.show_logo ? `<img src="/logo/${co.id}?v=${co.logo_v}" alt="${esc(co.name)}" style="max-height:70px;max-width:240px;display:block;margin-bottom:8px">` : `<h1>${esc(co.name)}</h1>`}${LO.show_company_details ? `<div class="muted" style="white-space:pre-line">${co.logo && LO.show_logo ? '<b>' + esc(co.name) + '</b>\n' : ''}${esc(co.address)}${co.email ? '\n' + esc(co.email) : ''}${LO.show_company_tax_id && co.tax_id ? '\nTax ID: ' + esc(co.tax_id) : ''}</div>` : ''}</div>
+<div class="r"><h1>${esc(LO.titles.invoice.toUpperCase())}</h1><div><b>${esc(inv.number)}</b>${LO.show_status ? ` <span class="badge ${badge}">${badge}</span>` : ''}</div>
+<div class="muted">${esc(LO.labels.issued)} ${esc(fdate(inv.issue_date, L))}<br>${esc(LO.labels.due)} ${esc(fdate(inv.due_date, L))}</div></div></div>
+<div style="margin-top:26px"><div class="muted">${esc(LO.labels.billed_to)}</div><b>${esc(c.company || c.name)}</b>${c.company ? '<br>' + esc(c.name) : ''}<div style="white-space:pre-line">${esc(c.address)}</div>${c.tax_id && LO.show_client_tax_id ? '<div class="muted">Tax ID: ' + esc(c.tax_id) + '</div>' : ''}</div>
+<table><thead><tr><th>${esc(LO.labels.description)}</th>${LO.show_qty ? `<th class="r">${esc(LO.labels.qty)}</th>` : ''}${LO.show_rate ? `<th class="r">${esc(LO.labels.rate)}</th>` : ''}<th class="r">${esc(LO.labels.amount)}</th></tr></thead><tbody>
+${items.map(i => `<tr><td>${esc(i.description)}${i.details && LO.show_item_details ? `<div class="ldet">${esc(i.details).replace(/\n/g, '<br>')}</div>` : ''}</td>${LO.show_qty ? `<td class="r">${+i.qty}</td>` : ''}${LO.show_rate ? `<td class="r">${money(i.unit_price, cur, L)}</td>` : ''}<td class="r">${money(lineAmt(i.qty, i.unit_price), cur, L)}</td></tr>`).join('')}
 </tbody></table>
-<div class="tot"><div><span>Subtotal</span><span>${money(inv.subtotal, cur, L)}</span></div>
+<div class="tot"><div><span>${esc(LO.labels.subtotal)}</span><span>${money(inv.subtotal, cur, L)}</span></div>
 ${inv.tax_rate ? `<div><span>${esc(inv.tax_label)} (${+inv.tax_rate}%)</span><span>${money(inv.tax, cur, L)}</span></div>` : ''}
-<div><span>Total</span><span>${money(inv.total, cur, L)}</span></div>
+<div><span>${esc(LO.labels.total)}</span><span>${money(inv.total, cur, L)}</span></div>
 ${pays.map(p => `<div class="muted"><span>Paid ${esc(fdate(p.date, L))}</span><span>−${money(p.amount, cur, L)}</span></div>`).join('')}
-<div class="big"><span>Balance due</span><span>${money(inv.balance, cur, L)}</span></div>${depositDue(inv) ? `<div class="muted"><span>Deposit requested</span><span>${money(depositDue(inv), cur, L)}</span></div>` : ''}</div>
-${inv.notes ? `<div class="box">${esc(inv.notes)}</div>` : ''}
-${co.terms_text && inv.balance > 0 ? `<div class="terms"><b>Terms</b>\n${esc(co.terms_text)}</div>` : ''}
+<div class="big"><span>${esc(LO.labels.balance_due)}</span><span>${money(inv.balance, cur, L)}</span></div>${depositDue(inv) ? `<div class="muted"><span>Deposit requested</span><span>${money(depositDue(inv), cur, L)}</span></div>` : ''}</div>
+${inv.notes && LO.show_notes ? `<div class="box">${esc(inv.notes)}</div>` : ''}
+${(LO.show_terms || +co.require_terms) && co.terms_text && inv.balance > 0 ? `<div class="terms"><b>Terms</b>\n${esc(co.terms_text)}</div>` : ''}
 ${canPay ? `<form method="post" action="/pay/${esc(inv.token)}/checkout" class="noprint" style="margin-top:20px">${+co.require_terms ? '<label class="agree"><input type="checkbox" name="agree" value="1" required><span>I have read and agree to the terms above.</span></label>' : ''}${depositDue(inv) ? `<button class="pay" name="amount" value="deposit">Pay deposit ${money(depositDue(inv), cur, L)}</button> <button class="pay alt" name="amount" value="full">Pay full balance ${money(inv.balance, cur, L)}</button>` : `<button class="pay" name="amount" value="full">Pay ${money(inv.balance, cur, L)} by card or bank</button>`}</form>` : ''}
 ${co.payment_url && inv.balance > 0 && inv.status === 'sent' ? `<p class="noprint" style="margin-top:${canPay ? 12 : 24}px"><a class="pay" style="text-decoration:none" href="${esc(co.payment_url)}" target="_blank" rel="noopener noreferrer">${esc(co.payment_label || (canPay ? 'Pay another way' : 'Pay online'))}</a></p>` : ''}
 ${inv.balance > 0 && bank.trim() ? `<div class="box"><b>Pay by bank transfer (${esc(cur)})</b>\n${esc(bank)}\nReference: ${esc(inv.number)}</div>` : ''}
-<p class="muted" style="margin-top:28px">${esc(co.invoice_footer)}</p>
+${LO.show_footer ? `<p class="muted" style="margin-top:28px">${esc(co.invoice_footer)}</p>` : ''}
 <p class="noprint"><a href="/pay/${esc(inv.token)}/pdf" target="_blank">Download PDF</a>${c.portal_token ? ` &nbsp;·&nbsp; <a href="/portal/${esc(c.portal_token)}">All your invoices</a>` : ''}</p>
 </div></body></html>`;
 }

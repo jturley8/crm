@@ -465,6 +465,15 @@ describe('exports, backups, PDFs', () => {
     assert.equal((await api.put('/companies/' + co.id, { invoice_layout: 'not json' })).status, 400);
     await api.put('/companies/' + co.id, { invoice_layout: '' });
   });
+  test('invoice layout also shapes the client web page', async () => {
+    const co = (await api.get('/companies')).data[0], id = await mkInvoice(); await api.post(`/invoices/${id}/status`, { status: 'sent' });
+    const tok = (await api.get('/invoices/' + id)).data.token;
+    const page = async () => await (await T.raw('GET', '/pay/' + tok)).text();
+    let h = await page(); assert.match(h, /INVOICE/); assert.match(h, />Qty</);
+    await api.put('/companies/' + co.id, { invoice_layout: JSON.stringify({ show_qty: false, show_rate: false, titles: { invoice: 'Tax invoice' }, labels: { balance_due: 'Please pay', amount: 'Price' } }) });
+    h = await page(); assert.match(h, /TAX INVOICE/); assert.doesNotMatch(h, />Qty</); assert.doesNotMatch(h, />Rate</); assert.match(h, /Please pay/); assert.match(h, />Price</);
+    await api.put('/companies/' + co.id, { invoice_layout: '' });
+  });
   test('statement PDF and search work', async () => {
     const r = await T.raw('GET', `/api/contacts/${US}/statement.pdf`); assert.equal(r.status, 200);
     const s = await api.get('/search?q=' + encodeURIComponent("%'; DROP TABLE contacts;--")); assert.equal(s.status, 200);
