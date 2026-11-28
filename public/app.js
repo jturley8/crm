@@ -1096,7 +1096,7 @@ async function settingsView(tab) {
   ${enquiryCard()}
   </section>` : ''}
   ${true ? `<section class="sset" id="s-data" role="tabpanel" aria-labelledby="t-data" ${setTab==='data'?'':'hidden'}><h2>Data &amp; backups</h2><p class="muted sd">Back up, export, or move data in from an older version.</p>
-  ${csvCard()}${apiCard()}
+  ${csvCard()}${phoneSyncCard()}${apiCard()}
   <div class="card"><h3>Backups</h3><p class="muted">A snapshot is taken automatically once a day and the newest ${esc(S.backup_keep)} are kept. Stored on the server at <code id="bdir"></code> — also download copies regularly or point BACKUP_DIR at a synced/off-server folder.</p>
     ${F('backup_keep', 'Snapshots to keep', 'number')}<button class="btn" id="bnow">Back up now</button><div id="blist" style="margin-top:10px"></div></div>
   ${ME.is_admin ? driveCard() : ''}

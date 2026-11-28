@@ -487,6 +487,26 @@ async function wireApiCard() {
   $('#apiOff').addEventListener('click', guard(async () => { if (await confirmBox('Turn the API key off? Anything using it stops working.')) { paint(await del('/api-key')); toast('Key turned off'); } }), sig);
   $('#auditDays').addEventListener('change', guard(async e => { await put('/settings', { audit_keep_days: +e.target.value || 400 }); S = await get('/settings'); toast('Saved'); }), sig);
 }
+function phoneSyncCard() {
+  if (!ME.is_admin) return '';
+  return `<div class="card" id="psCard"><h3>Sync contacts to your phone</h3><p class="muted">Adds your people and organizations to the Contacts app on an iPhone, iPad, Mac or Android phone, and keeps them up to date. It is one way only: changes made on the phone are not sent back. Anyone with the key can read all your contacts, so keep it private.</p>
+  <div id="psState" class="muted">Loading…</div><div class="row"><button type="button" class="btn sm primary" id="psMake">Make a key</button><button type="button" class="btn sm danger hidden" id="psOff">Turn off</button></div></div>`;
+}
+async function wirePhoneSync() {
+  const st = $('#psState'); if (!st) return;
+  const sig = { signal: viewAbort.signal };
+  const paint = r => { st.textContent = r.on ? `Phone sync is on (key made ${r.created ? new Date(r.created).toLocaleDateString() : 'earlier'}). The key is stored as a hash, so it cannot be shown again.` : 'Off. Nothing can read your contacts from a phone.'; $('#psMake').textContent = r.on ? 'Replace the key' : 'Make a key'; $('#psOff').classList.toggle('hidden', !r.on); };
+  paint(await get('/phone-sync'));
+  $('#psMake').addEventListener('click', guard(async () => {
+    if (!$('#psOff').classList.contains('hidden') && !(await confirmBox('Replace the key? Phones using the old key stop syncing until you enter the new one.'))) return;
+    const r = await post('/phone-sync', {}), host = new URL(r.server).host; paint({ on: true, created: new Date().toISOString() });
+    await modal('Your phone sync key', [{ type: 'note', html: `<p>Copy the key now. It is not shown again.</p><input readonly value="${esc(r.key)}" style="width:100%" aria-label="Phone sync key">
+      <p><b>iPhone / iPad:</b> Settings → Contacts → Accounts → Add Account → Other → Add CardDAV Account. Server: <code>${esc(host)}</code>. User name: <code>crm</code> (anything works). Password: the key above.</p>
+      <p><b>Mac:</b> System Settings → Internet Accounts → Add Other Account → CardDAV, with the same details.</p>
+      <p><b>Android:</b> install DAVx5, add an account with the base URL <code>${esc(r.server)}/dav/</code>, user name <code>crm</code> and the key as the password, then tick the CRM contacts address book.</p>` }], {}, { submit: 'Done' });
+  }), sig);
+  $('#psOff').addEventListener('click', guard(async () => { if (await confirmBox('Turn phone sync off? Phones stop updating (contacts already on a phone stay there).')) { paint(await del('/phone-sync')); toast('Phone sync turned off'); } }), sig);
+}
 function enquiryCard() {
   const url = location.origin + '/enquiry', on = S.enquiry_on === '1';
   return `<div class="card" id="enqCard"><h3>Website enquiry form</h3><p class="muted">A public page where visitors can send you a message. Each one arrives in Leads as a new enquiry (and by email, if email is connected). Spam is blocked automatically.</p>
@@ -625,7 +645,7 @@ function wireCsvImport() {
   }));
 }
 function wireSettingsExtras() {
-  wireCsvImport(); wireCustomFields(); wireApiCard().catch(() => { });
+  wireCsvImport(); wireCustomFields(); wireApiCard().catch(() => { }); wirePhoneSync().catch(() => { });
   const m = $('#main'), sig = { signal: viewAbort.signal };
   loadTemplates().catch(() => { }); loadCalendarRows().catch(() => { }); loadDriveRows().catch(() => { });
   m.addEventListener('change', guard(async e => { if (e.target.id === 'calOn') { await put('/settings', { cal_on: e.target.checked ? 1 : 0 }); S = await get('/settings'); $('#calLink').classList.toggle('hidden', !(S.cal_on === '1' && S.cal_url)); $('#calUrl').value = S.cal_url || ''; toast(e.target.checked ? 'Calendar feed on' : 'Calendar feed off'); }
