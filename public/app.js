@@ -63,7 +63,7 @@ const guard = fn => {                    // swallow expected errors; a button or
     try { await fn(...a); } catch (e) { if (e.message) console.error(e); } finally { if (once) busy = 0; }
   };
 };
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { const x = document.querySelector('#modalRoot [data-x]'); if (x) x.click(); } });   // Esc closes any dialog or the setup guide
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { const x = document.querySelector('#modalRoot [data-x]') || document.querySelector('#main form.formpage [data-x]'); if (x) x.click(); } });   // Esc closes any dialog or the setup guide
 
 
 /* quick add: "+ New" menu and the N key */
@@ -91,7 +91,10 @@ const telA = v => v ? `<a href="tel:${telHref(v)}">${esc(v)}</a>` : '';
 const countryFor = c => c === 'GB' ? { currency: 'GBP', locale: 'en-GB' } : c === 'US' ? { currency: 'USD', locale: 'en-US' } : { currency: S.default_currency, locale: S.default_locale };
 
 /* ---------- modal form ---------- */
-function modal(title, fields, vals = {}, { onchange, submit = 'Save' } = {}) {
+/* Big forms open as a full page; everything else (confirmations, quick actions) stays a pop-up. Pass page:true/false to override. */
+const PAGE_FORMS = /^(New|Edit|Add) (person|organization|project|lead|expense|product|user|group|recurring)|^New invoice/;
+function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {}) {
+  page = page ?? PAGE_FORMS.test(title);
   return new Promise(resolve => {
     const root = $('#modalRoot');
     const input = f => {
@@ -104,14 +107,24 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save' } = {}) {
       if (f.type === 'money') return `<input name="${f.name}" inputmode="decimal" value="${v === '' ? '' : major(v)}">`;
       return `<input name="${f.name}" type="${f.type || 'text'}" ${f.step ? `step="${f.step}"` : ''} ${f.list ? `list="dl_${f.name}" autocomplete="off"` : ''} value="${esc(v)}">${f.list ? `<datalist id="dl_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
     };
-    root.innerHTML = `<div class="back"><form class="modal"><h3>${esc(title)}</h3>${fields.map(f => f.type === 'note' ? `<div class="field note">${f.html}</div>` : f.type === 'checkbox'
+    const fieldHtml = f => f.type === 'section' ? `<h2 class="fsec">${esc(f.label)}</h2>` : f.type === 'note' ? `<div class="field note">${f.html}</div>` : f.type === 'checkbox'
       ? `<div class="field cb"><label>${input(f)} ${esc(f.label)}</label></div>`
-      : `<div class="field"><label>${esc(f.label)}</label>${input(f)}</div>`).join('')}
+      : `<div class="field ${f.type === 'textarea' || f.type === 'points' || f.wide ? 'wide' : ''}"><label>${esc(f.label)}</label>${input(f)}</div>`;
+    let form, dirty = false;
+    if (page) {
+      const acts = `<div class="actions"><button type="button" class="btn" data-x>Cancel</button><button class="btn primary">${submit}</button></div>`;
+      view(`<form class="formpage"><div class="fp-head"><h1>${esc(title)}</h1>${acts}</div><div class="fp-grid">${fields.map(fieldHtml).join('')}</div>${acts}</form>`);
+      form = $('#main form.formpage');
+      form.addEventListener('input', () => { dirty = true; });
+      form.addEventListener('change', () => { dirty = true; });
+    } else {
+      root.innerHTML = `<div class="back"><form class="modal"><h3>${esc(title)}</h3>${fields.map(fieldHtml).join('')}
       <div class="actions"><button type="button" class="btn" data-x>Cancel</button><button class="btn primary">${submit}</button></div></form></div>`;
-    const form = root.querySelector('form');
-    const close = v => { root.innerHTML = ''; resolve(v); };
-    form.querySelector('[data-x]').onclick = () => close(null);
-    root.querySelector('.back').onmousedown = e => { if (e.target.classList.contains('back')) close(null); };
+      form = root.querySelector('form');
+    }
+    const close = v => { if (page) setTimeout(() => { if (document.contains(form)) route(); }, 0); else root.innerHTML = ''; resolve(v); };
+    form.querySelectorAll('[data-x]').forEach(b => b.onclick = async () => { if (page && dirty && !await confirmBox('Discard your changes?')) return; close(null); });
+    if (!page) root.querySelector('.back').onmousedown = e => { if (e.target.classList.contains('back')) close(null); };
     wireManaged(form);
     form.addEventListener('change', async e => {         // tidy phone numbers as soon as they are typed
       const el = e.target, row = el.closest('.pt'), isPhone = row ? row.querySelector('select')?.value === 'phone' && el.classList.contains('ptv') : /phone$/.test(el.name || '');
@@ -123,7 +136,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save' } = {}) {
       e.preventDefault();
       const out = {};
       for (const f of fields) {
-        if (f.type === 'note') continue;
+        if (f.type === 'note' || f.type === 'section') continue;
         if (f.type === 'points') { out[f.name] = [...form.querySelectorAll('[data-pts] .pt')].map(r => ({ kind: r.querySelector('select').value, label: r.querySelector('.ptl').value.trim(), value: r.querySelector('.ptv').value.trim() })).filter(x => x.value); continue; }
         const el = form.elements[f.name];
         if (f.managed && el.value === '__add__') { out[f.name] = ''; continue; }
@@ -380,17 +393,18 @@ const ADDR_FIELDS = [{ name: 'street', label: 'Street address' }, { name: 'addre
 const NAME_FIELDS = (p = '') => [{ name: p + 'first_name', label: 'First name' }, { name: p + 'last_name', label: 'Last name' }];
 const ADDR_KEYS = ['street', 'address2', 'city', 'region', 'postcode'];
 const contactFields = (orgs = [], titles = [], termsNow = 0) => { const terms = [[0, 'Use the system default'], ...[7, 14, 30, 45, 60, 90].map(d => [d, `${d} days`])]; if (termsNow && !terms.some(t => t[0] == termsNow)) terms.push([termsNow, `${termsNow} days`]); return [
+  { type: 'section', label: 'Who' },
   ...(COS.length > 1 ? [{ name: 'company_id', label: 'Billed by (your company)', type: 'select', options: COS.map(c => [c.id, c.name]) }] : []),
   ...NAME_FIELDS(), { name: 'job_title', label: 'Job title', list: titles },
   { name: 'organization_id', label: 'Organization', type: 'select', options: [['', '— None —'], ...orgs.map(o => [o.id, o.name])] },
   { name: 'new_org', label: '…or add a new organization (type its name)' },
-  { name: 'email', label: 'Email', type: 'email' }, { name: 'phone', label: 'Phone' }, { name: 'points', label: 'More emails and phone numbers', type: 'points' },
-  { name: 'country', label: 'Country', type: 'select', get options() { return COUNTRIES; } },
+  { type: 'section', label: 'Contact details' }, { name: 'email', label: 'Email', type: 'email' }, { name: 'phone', label: 'Phone' }, { name: 'points', label: 'More emails and phone numbers', type: 'points' },
+  { type: 'section', label: 'Billing defaults' }, { name: 'country', label: 'Country', type: 'select', get options() { return COUNTRIES; } },
   { name: 'currency', label: 'Invoice currency', type: 'select', options: CURRENCIES },
   { name: 'locale', label: 'Date format', type: 'select', options: [['en-US', 'MM/DD/YYYY (US)'], ['en-GB', 'DD/MM/YYYY (UK)']] },
   { name: 'rate', label: 'Default hourly rate (client currency)', type: 'money' }, { name: 'terms_days', label: 'Payment terms', type: 'select', options: terms },
   { name: 'tax_id', label: 'Tax / VAT ID' }, { name: 'status', label: 'Status', type: 'select', options: ['lead', 'client', 'inactive'] },
-  ...ADDR_FIELDS, { name: 'tags', label: 'Tags (separate with commas)' }, ...cfFields(), { name: 'notes', label: 'Notes', type: 'textarea' },
+  { type: 'section', label: 'Address' }, ...ADDR_FIELDS, { type: 'section', label: 'Tags, custom fields and notes' }, { name: 'tags', label: 'Tags (separate with commas)' }, ...cfFields(), { name: 'notes', label: 'Notes', type: 'textarea' },
 ]; };
 const countryDefaults = (n, f) => { if (n !== 'country') return; const v = f.elements.country.value; const d = countryFor(v); f.elements.currency.value = d.currency; f.elements.locale.value = d.locale; };
 async function editContact(c = {}) {
@@ -419,10 +433,10 @@ async function editContact(c = {}) {
   return c.id;
 }
 const orgFields = () => [
-  { name: 'name', label: 'Organization name' }, { name: 'website', label: 'Website' }, { name: 'phone', label: 'Phone' },
+  { type: 'section', label: 'Organization' }, { name: 'name', label: 'Organization name' }, { name: 'website', label: 'Website' }, { name: 'phone', label: 'Phone' },
   { name: 'country', label: 'Country', type: 'select', get options() { return COUNTRIES; } },
   { name: 'points', label: 'More emails and phone numbers', type: 'points' },
-  { name: 'tax_id', label: 'Tax / VAT ID' }, ...ADDR_FIELDS, { name: 'notes', label: 'Notes', type: 'textarea' },
+  { name: 'tax_id', label: 'Tax / VAT ID' }, { type: 'section', label: 'Address' }, ...ADDR_FIELDS, { type: 'section', label: 'Notes' }, { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
 async function editOrg(o = {}) {
   const v = await modal(o.id ? 'Edit organization' : 'New organization', orgFields(), o.id ? o : { country: S.default_country });

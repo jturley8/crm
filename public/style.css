@@ -649,3 +649,20 @@ body{--area-now:var(--area,#6366f1)}
 #foot .zoomctl input[type=range]{width:96px;padding:0;border:0;box-shadow:none;background:none;accent-color:var(--area-now)}
 #foot .zoomctl output{font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--muted)}
 @media (max-width:640px){#foot{padding:6px 12px}#foot .zoomctl input[type=range]{display:none}#foot .zoomctl #zoomReset{display:none}}
+
+/* full-page forms (people, organizations, projects, invoices, leads, expenses, products, users, groups) */
+.formpage{max-width:1000px}
+.fp-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+.fp-head h1{flex:1;margin:0}
+.formpage .actions{display:flex;gap:10px;justify-content:flex-end;margin:0}
+.formpage>.actions{margin-top:22px;padding-top:18px;border-top:1px solid var(--border)}
+.fp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 22px;background:var(--surface);border:1px solid color-mix(in srgb,var(--area-now) 12%,var(--border));border-radius:16px;box-shadow:var(--lift);padding:10px 26px 24px}
+.fp-grid .fsec{grid-column:1/-1;margin:22px 0 4px;padding-bottom:8px;font-size:16px;border-bottom:2px solid color-mix(in srgb,var(--area-now) 30%,var(--border));color:color-mix(in srgb,var(--area-now) 55%,var(--text))}
+.fp-grid .fsec:first-child{margin-top:12px}
+.fp-grid .field{margin:8px 0}.fp-grid .field.wide,.fp-grid .field.note{grid-column:1/-1}
+.fp-grid .field.cb{grid-column:1/-1}
+.fp-grid input,.fp-grid select,.fp-grid textarea{width:100%}
+.fp-grid textarea{min-height:110px}.fp-grid textarea[name=body]{min-height:220px}
+.formpage input.bad{border-color:#d9822b;background:#fff8ee}
+.formpage .note{margin:0 0 8px}
+@media (max-width:640px){.fp-grid{padding:6px 16px 18px;grid-template-columns:1fr}.fp-head .actions{width:100%}.fp-head .actions .btn{flex:1}}
