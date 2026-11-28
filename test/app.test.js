@@ -17,6 +17,23 @@ const mkInvoice = async (over = {}) => {
 };
 const inv = async id => (await api.get('/invoices/' + id)).data;
 
+describe('csv import with several emails and phones', () => {
+  test('extra emails and phones are saved on the person; bad or repeated extras are dropped', async () => {
+    const rows = [{ first_name: 'Multi', last_name: 'Contact', email: 'multi@example.com', phone: '2125550100',
+      points: [{ kind: 'email', label: 'Home', value: 'multi.home@example.com' }, { kind: 'email', label: '', value: 'not-an-email' }, { kind: 'email', label: '', value: 'MULTI@example.com' }, { kind: 'phone', label: 'Mobile', value: '2125550111' }] }];
+    const dry = await api.post('/import/rows', { type: 'contacts', rows, dry_run: true });
+    assert.equal(dry.data.created, 1); assert.equal(dry.data.errors.length, 0);
+    const r = await api.post('/import/rows', { type: 'contacts', rows });
+    assert.equal(r.data.created, 1);
+    const list = (await api.get('/contacts')).data, c = list.find(x => x.email === 'multi@example.com');
+    const full = (await api.get('/contacts/' + c.id)).data;
+    assert.ok(full.points.some(p => p.kind === 'email' && p.value === 'multi.home@example.com' && p.label === 'Home'));
+    assert.ok(full.points.some(p => p.kind === 'phone' && p.value.replace(/\D/g, '').endsWith('2125550111')));
+    assert.equal(full.points.filter(p => p.kind === 'email').length, 1);
+    assert.equal(full.points.filter(p => p.kind === 'phone').length, 1);
+  });
+});
+
 describe('auth & headers', () => {
   test('API requires login', async () => assert.equal((await api.get('/contacts', { auth: false })).status, 401));
   test('security headers on every response', async () => {

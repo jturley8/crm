@@ -2924,6 +2924,10 @@ api.post('/import/rows', wrap((req, res) => {
       const line = i + 2;                                 // row 1 of the file is the header
       try {
         const r = {}; for (const f of IMPORT_FIELDS[type]) { const v = raw[f]; if (v !== undefined && String(v).trim() !== '') r[f] = String(v).trim().slice(0, 10000); }
+        let pts = Array.isArray(raw.points) ? raw.points.slice(0, 20).map(x => ({ kind: x?.kind === 'phone' ? 'phone' : 'email', label: String(x?.label || '').trim().slice(0, 30), value: String(x?.value || '').trim().slice(0, 200) })).filter(x => x.value) : [];
+        if (type === 'contacts') pts = pts.filter(x => { if (x.kind !== 'email') return true; try { S.email(x.value); return true; } catch { return false; } }).filter(x => x.kind !== 'email' || x.value.toLowerCase() !== String(r.email || '').toLowerCase());   // an extra that is not a real email, or repeats the main one, is dropped
+        if (type === 'contacts' && pts.length) r.points = pts;
+        else if (type === 'leads' && pts.length) r.note = [r.note, ...pts.map(x => `${x.label || (x.kind === 'email' ? 'Email' : 'Phone')}: ${x.value}`)].filter(Boolean).join('\n');   // a lead holds one email and one phone, so the rest go into its note
         if (!Object.keys(r).length) return;               // blank line
         if (type === 'contacts') {
           if (!r.name && !r.first_name && !r.last_name) throw bad('No name');

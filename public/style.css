@@ -811,3 +811,26 @@ kbd{font:600 12px/1 Figtree,system-ui,sans-serif;padding:3px 6px;border:1px soli
 .attnit.bad{border-left-color:#dc2626}.attnit.warn{border-left-color:#d97706}.attnit.info{border-left-color:var(--accent)}
 .attn.ok{padding:12px 14px;border:1px dashed var(--border);border-radius:10px;color:var(--muted,#777)}
 @media print{.attn{display:none}}
+
+/* CSV import: column-matching table and result tiles */
+.csvwrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px;margin:10px 0 14px;background:var(--surface)}
+.csvprev{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13px}
+.csvprev th{vertical-align:top;text-align:left;padding:10px 10px 8px;min-width:170px;background:var(--surface2);border-bottom:1px solid var(--border);font-weight:600}
+.csvprev .csvh{font-size:12px;color:var(--muted,#667);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+.csvprev th select{width:100%;min-height:34px}
+.csvprev th:not(.off) select{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.csvprev td{padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.csvprev tr:last-child td{border-bottom:0}
+.csvprev .off{opacity:.42}
+.csvtiles{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.csvt{flex:1 1 150px;padding:12px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.csvt b{display:block;font-size:26px;line-height:1.2}.csvt span{font-size:13px;color:var(--muted,#667)}
+.csvt.ok{border-color:var(--accent)}.csvt.ok b{color:var(--accent)}.csvt.bad b{color:#c0392b}.csvt.bad{border-color:#e0a4a4}
+#csvCard{max-width:none}.csvprev th{min-width:200px}
+
+/* use the whole window: lists, tables and forms grow as the window is made wider (text stays at a readable line length) */
+main{max-width:none;padding-left:clamp(20px,3.2vw,64px);padding-right:clamp(20px,3.2vw,64px)}
+.formpage{max-width:min(1700px,100%)}
+.fp-grid{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+.setcol,.savebar{max-width:min(1100px,100%)}
+.owed,.tiles,.cards{max-width:none}
