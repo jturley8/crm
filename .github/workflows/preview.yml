@@ -1,0 +1,49 @@
+name: PR preview
+# Each pull request gets its own temporary copy of the app at https://<app>-pr-N.fly.dev, deleted when the PR closes.
+# Needs FLY_API_TOKEN_ORG (an org-wide Fly token) and PREVIEW_PASSWORD secrets; does nothing without them.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: preview-${{ github.event.number }}
+  cancel-in-progress: true
+jobs:
+  preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN_ORG }}
+      PREVIEW_PASSWORD: ${{ secrets.PREVIEW_PASSWORD }}
+      APP: jturley8-crm-pr-${{ github.event.number }}
+    steps:
+      - name: Skip when previews are not set up
+        if: env.FLY_API_TOKEN == '' || env.PREVIEW_PASSWORD == ''
+        run: echo "FLY_API_TOKEN_ORG / PREVIEW_PASSWORD not set, skipping."
+      - uses: actions/checkout@v5
+        if: env.FLY_API_TOKEN != '' && env.PREVIEW_PASSWORD != ''
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: env.FLY_API_TOKEN != '' && env.PREVIEW_PASSWORD != ''
+      - name: Delete the preview (PR closed)
+        if: github.event.action == 'closed' && env.FLY_API_TOKEN != '' && env.PREVIEW_PASSWORD != ''
+        run: flyctl apps destroy "$APP" --yes || echo "no preview to delete"
+      - name: Create or update the preview
+        if: github.event.action != 'closed' && env.FLY_API_TOKEN != '' && env.PREVIEW_PASSWORD != ''
+        run: |
+          flyctl status --app "$APP" >/dev/null 2>&1 || {
+            flyctl apps create "$APP" --org "${FLY_ORG:-personal}"
+            flyctl volumes create crm_data --size 1 --region lax --app "$APP" --yes
+          }
+          flyctl secrets set CRM_PASSWORD="$PREVIEW_PASSWORD" --app "$APP" --stage
+          flyctl deploy --config fly.staging.toml --app "$APP" --remote-only --ha=false
+      - name: Comment the link
+        if: github.event.action != 'closed' && env.FLY_API_TOKEN != '' && env.PREVIEW_PASSWORD != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          body="Preview: https://$APP.fly.dev (sign in as admin with the preview password). It is deleted when this PR closes. Last updated for ${GITHUB_SHA::7}."
+          existing=$(gh api repos/${{ github.repository }}/issues/${{ github.event.number }}/comments --jq '[.[]|select(.body|startswith("Preview:"))][0].id // empty')
+          if [ -n "$existing" ]; then gh api -X PATCH repos/${{ github.repository }}/issues/comments/$existing -f body="$body"; else gh pr comment ${{ github.event.number }} --repo ${{ github.repository }} --body "$body"; fi

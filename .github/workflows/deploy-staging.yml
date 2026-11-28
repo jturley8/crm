@@ -33,3 +33,11 @@ jobs:
           APP=$(grep -m1 '^app' fly.staging.toml | cut -d'"' -f2)
           for i in $(seq 1 30); do curl -sf "https://$APP.fly.dev/healthz" && echo " staging is up" && exit 0; sleep 5; done
           echo "staging did not come up"; exit 1
+      - name: Notify
+        if: always() && env.FLY_API_TOKEN != ''
+        uses: ./.github/actions/notify
+        with:
+          topic: ${{ secrets.NTFY_TOPIC }}
+          title: ${{ job.status == 'success' && 'Staging updated' || 'Staging deploy FAILED' }}
+          message: ${{ github.event.workflow_run.head_commit.message || github.event.head_commit.message || 'manual run' }}
+          priority: ${{ job.status == 'success' && 'default' || 'high' }}
