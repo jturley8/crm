@@ -284,6 +284,7 @@ const RULES = [   // [regex, areas needed to read, areas needed to write]   ('a|
   [/^\/expenses(\/|$)/, ['expenses']],
   [/^\/recurring(\/|$)/, ['recurring']],
   [/^\/companies\/\d+\/layout-preview\.pdf$/, ['companies']],
+  [/^\/reports\/builder\//, ['reports', 'invoices']],
   [/^\/reports(\/|$)/, ['reports']],
   [/^\/phone\/format$/, []],
   [/^\/api-key$/, ['settings'], ['settings']],
@@ -1505,6 +1506,14 @@ api.post('/api-key', wrap((req, res) => {         // makes (or replaces) the key
   audit('api_key_created', { user: authUser(req), ip: req.ip }); res.json({ key });
 }));
 api.delete('/api-key', wrap((req, res) => { if (!authUser(req).is_admin) throw bad('Only an administrator can manage the API key', 403); setSetting('api_key_hash', ''); setSetting('api_key_at', ''); audit('api_key_removed', { user: authUser(req), ip: req.ip }); res.json({ on: false }); }));
+const adminOnly = req => { if (!authUser(req).is_admin) throw bad('Only an administrator can manage phone sync', 403); };
+api.get('/phone-sync', wrap((req, res) => { adminOnly(req); res.json({ on: !!getSettings().sync_key_hash, created: getSettings().sync_key_at || '', server: BASE_URL }); }));
+api.post('/phone-sync', wrap((req, res) => {       // makes (or replaces) the phone-sync key; shown once, only a hash is kept
+  adminOnly(req); const key = 'crm_ps_' + crypto.randomBytes(32).toString('base64url');
+  setSetting('sync_key_hash', sha256(key)); setSetting('sync_key_at', new Date().toISOString()); audit('phone_sync_key_created', { user: authUser(req), ip: req.ip }); res.json({ key, server: BASE_URL });
+}));
+api.delete('/phone-sync', wrap((req, res) => { adminOnly(req); setSetting('sync_key_hash', ''); setSetting('sync_key_at', ''); audit('phone_sync_key_removed', { user: authUser(req), ip: req.ip }); res.json({ on: false }); }));
+require('./carddav')({ app, express, db, getSettings, sha256, crypto, vcardOf: c => vcardOf(c), vcardOfOrg: o => vcardOfOrg(o) });
 api.put('/custom-fields', wrap((req, res) => {          // the extra fields shown on people and leads: [{label, type: text|number|date}]
   const list = req.body.fields; if (!Array.isArray(list)) throw bad('Fields must be a list'); if (list.length > 20) throw bad('At most 20 custom fields');
   const old = customFieldDefs(), out = [], seen = new Set();
@@ -1587,6 +1596,7 @@ api.get('/dashboard', wrap((req, res) => {
     recent: inv.slice(0, 6),
   });
 }));
+require('./reportbuilder')({ api, wrap, bad, db, invScoped, filterInvoices, toCSV: r => toCSV(r), today, actor });
 api.get('/reports', wrap((req, res) => {
   const s = getSettings(), base = s.base_currency, co = scope(req);
   const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : today().slice(0, 4);
@@ -2137,7 +2147,7 @@ api.get('/backups/:name', wrap((req, res, next) => {
 // ---------- import data from an older copy (an uploaded crm.db, or one of this server's own backups) ----------
 let importing = false;
 const keyFrom = t => { t = String(t || '').trim(); if (!t) return null; return /^[0-9a-f]{64}$/i.test(t) ? Buffer.from(t, 'hex') : crypto.createHash('sha256').update(t).digest(); };
-const IMPORT_TABLES = ['users', 'companies', 'organizations', 'contacts', 'projects', 'time_entries', 'quotes', 'invoices', 'payments', 'expenses', 'recurring', 'activities', 'deals', 'contact_points'];
+const IMPORT_TABLES = ['users', 'companies', 'organizations', 'contacts', 'projects', 'time_entries', 'quotes', 'invoices', 'payments', 'expenses', 'recurring', 'activities', 'deals', 'contact_points', 'saved_reports'];
 const countTables = h => Object.fromEntries(IMPORT_TABLES.map(t => { try { return [t, h.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n]; } catch { return [t, null]; } }));
 function openSource(file) {                                  // validate before anything is touched
   const fd = fs.openSync(file, 'r'), head = Buffer.alloc(16); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);

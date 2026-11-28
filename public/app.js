@@ -1021,7 +1021,7 @@ async function reportsView() {
   const [r, pl] = await Promise.all([get('/reports?year=' + year), can('contacts') ? get('/reports/pipeline').catch(() => null) : null]), max = Math.max(1, ...r.months.map(m => m.base));
   const yrs = [0, 1, 2, 3].map(i => new Date().getFullYear() - i);
   view(`<div class="printhead"><b>${esc((COS.find(c => c.id == scopeId()) || COS[0] || {}).name || 'Report')}</b><span>Reports for ${esc(year)} · generated ${esc(fdate(today()))}</span></div>
-  <div class="bar"><h1 class="grow">Reports</h1><button class="btn primary" id="rprint">Print / save as PDF</button><select id="yr">${yrs.map(y => `<option ${y == year ? 'selected' : ''}>${y}</option>`).join('')}</select><button class="btn" id="rcsv">Download CSV</button></div>
+  <div class="bar"><h1 class="grow">Reports</h1>${can('invoices') ? '<a class="btn" href="#/reports/builder">Build an invoice report</a>' : ''}<button class="btn primary" id="rprint">Print / save as PDF</button><select id="yr">${yrs.map(y => `<option ${y == year ? 'selected' : ''}>${y}</option>`).join('')}</select><button class="btn" id="rcsv">Download CSV</button></div>
   <h2>Payments received by month (${esc(r.base)} equivalent, at each invoice's exchange rate)</h2>
   <div class="card"><div class="bars">${r.months.map(m => `<div title="${esc(curMap(m.by_currency))}"><i style="height:${m.base / max * 120}px"></i>${m.month.slice(5)}</div>`).join('')}</div>
   <p><b>Total ${money(Math.round(r.months.reduce((a, m) => a + m.base, 0)), r.base)}</b> · hover a bar for the original-currency breakdown</p></div>
@@ -1097,7 +1097,7 @@ async function settingsView(tab) {
   ${enquiryCard()}
   </section>` : ''}
   ${true ? `<section class="sset" id="s-data" role="tabpanel" aria-labelledby="t-data" ${setTab==='data'?'':'hidden'}><h2>Data &amp; backups</h2><p class="muted sd">Back up, export, or move data in from an older version.</p>
-  ${csvCard()}${apiCard()}
+  ${csvCard()}${phoneSyncCard()}${apiCard()}
   <div class="card"><h3>Backups</h3><p class="muted">A snapshot is taken automatically once a day and the newest ${esc(S.backup_keep)} are kept. Stored on the server at <code id="bdir"></code> — also download copies regularly or point BACKUP_DIR at a synced/off-server folder.</p>
     ${F('backup_keep', 'Snapshots to keep', 'number')}<button class="btn" id="bnow">Back up now</button><div id="blist" style="margin-top:10px"></div></div>
   ${ME.is_admin ? driveCard() : ''}
