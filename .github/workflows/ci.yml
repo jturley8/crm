@@ -5,16 +5,18 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    - cron: '0 11 * * 1'     # Mondays: catches a dependency that broke while nobody was looking
+    - cron: '23 10 * * *'    # every night (about 2:30am Los Angeles): catches a dependency or a date-dependent test that broke while nobody was looking
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - name: Known security problems in the libraries the server uses
+        run: npm audit --omit=dev --audit-level=high
       - run: npm run lint
       - run: npm test
       - uses: actions/setup-python@v7
@@ -27,3 +29,12 @@ jobs:
           docker run -d --name crm-ci -p 3000:3000 -e CRM_PASSWORD=testpassword123 crm-ci
           for i in $(seq 1 30); do curl -sf localhost:3000/api/me && break; sleep 1; done
           curl -sf localhost:3000/api/me
+      - name: Tell me when the nightly check fails
+        if: failure() && github.event_name == 'schedule'
+        continue-on-error: true
+        uses: ./.github/actions/notify
+        with:
+          topic: ${{ secrets.NTFY_TOPIC }}
+          title: Nightly CRM check FAILED
+          message: Open GitHub, then Actions, then CI to see what broke.
+          priority: high
