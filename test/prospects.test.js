@@ -1,0 +1,57 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { boot } = require('./helpers');
+let T, api;
+before(async () => { T = await boot(); api = T.api; await T.login(); await api.put('/companies/1', { address: '1 Main St\nLos Angeles, CA' }).catch(() => { }); });
+after(() => T.close());
+const add = async b => (await api.post('/prospects', b)).data;
+
+test('a prospect needs a company or name; duplicates by email or website are refused', async () => {
+  assert.equal((await api.post('/prospects', {})).status, 400);
+  assert.equal((await api.post('/prospects', { org_name: 'Acme', email: 'nope' })).status, 400);
+  const a = await add({ org_name: 'Fox Architects', first_name: 'Ann', last_name: 'Fox', email: 'ann@fox.example', sector: 'Architecture', city: 'Los Angeles' });
+  assert.ok(a.id);
+  assert.equal((await api.post('/prospects', { org_name: 'Other', email: 'ANN@fox.example' })).status, 409);
+  const p = (await api.get('/prospects/' + a.id)).data; assert.equal(p.status, 'new'); assert.equal(p.who, 'Ann Fox');
+});
+
+test('import skips duplicates, reports bad rows, and dry run changes nothing', async () => {
+  const rows = [{ org_name: 'Law One', email: 'hi@lawone.example' }, { org_name: 'Law One again', email: 'HI@lawone.example' }, { org_name: 'Site Only', website: 'https://www.siteonly.example/about' }, { email: 'bad' }, { org_name: 'Ann dup', email: 'ann@fox.example' }];
+  const dry = (await api.post('/prospects/import', { rows, dry_run: true })).data; assert.equal(dry.created, 2); assert.equal(dry.skipped, 2); assert.equal(dry.errors.length, 1);
+  const before = (await api.get('/prospects')).data.length;
+  const r = (await api.post('/prospects/import', { rows })).data; assert.equal(r.created, 2);
+  assert.equal((await api.get('/prospects')).data.length, before + 2);
+  assert.equal((await api.post('/prospects/import', { rows: [{ org_name: 'X', website: 'siteonly.example' }] })).data.skipped, 1);
+});
+
+test('sending needs a booking link, adds an opt-out footer, and schedules a follow-up', async () => {
+  const { id } = await add({ org_name: 'Send Co', first_name: 'Sam', email: 'sam@sendco.example' });
+  assert.equal((await api.post(`/prospects/${id}/send`, { body: 'Hi {first_name} {booking_link}' })).status, 400);
+  assert.equal((await api.put('/prospects/settings', { booking_url: 'http://nope' })).status, 400);
+  await api.put('/prospects/settings', { booking_url: 'https://cal.example/jason', follow_up_days: 3 });
+  const n = T.smtp.messages.length, r = await api.post(`/prospects/${id}/send`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const m = T.smtp.messages[n]; assert.ok(m); assert.match(m.raw, /cal\.example\/jason/); assert.match(m.raw, /\/unsubscribe\//); assert.match(m.raw, /List-Unsubscribe:/i); assert.match(m.raw, /Hi Sam/);
+  const p = (await api.get('/prospects/' + id)).data; assert.equal(p.status, 'contacted'); assert.equal(p.emails_sent, 1); assert.ok(p.next_follow_up);
+});
+
+test('unsubscribing blocks further mail, survives re-adding, and needs a real token', async () => {
+  const { id } = await add({ org_name: 'Nope Ltd', email: 'x@nope.example' });
+  const tok = (await api.get('/prospects/' + id)).data.unsub_token;
+  assert.equal((await fetch(T.base + '/unsubscribe/short')).status, 404);
+  assert.equal((await fetch(T.base + '/unsubscribe/' + tok)).status, 200);
+  const post = await fetch(T.base + '/unsubscribe/' + tok, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: '' }); assert.equal(post.status, 200);
+  assert.equal((await api.get('/prospects/' + id)).data.status, 'do_not_contact');
+  assert.equal((await api.post(`/prospects/${id}/send`, {})).status, 400);
+  assert.equal((await api.put('/prospects/' + id, { status: 'new' })).status, 400);
+  await api.del('/prospects/' + id);
+  assert.equal((await add({ org_name: 'Nope Ltd', email: 'X@nope.example' })).id && (await api.get('/prospects?status=do_not_contact')).data.some(x => x.email === 'X@nope.example'), true);
+});
+
+test('promoting makes a lead once and links it', async () => {
+  const { id } = await add({ org_name: 'Lead Me', first_name: 'Lee', email: 'lee@leadme.example', fit_reason: 'No IT provider mentioned' });
+  const r = (await api.post(`/prospects/${id}/promote`)).data; assert.ok(r.id);
+  assert.equal((await api.post(`/prospects/${id}/promote`)).data.existing, true);
+  const d = (await api.get('/deals/' + r.id)).data; assert.equal(d.lead_company, 'Lead Me'); assert.equal(d.source, 'Outreach');
+  assert.equal((await api.get('/prospects/' + id)).data.status, 'replied');
+});
