@@ -16,7 +16,7 @@ api.get('/about', wrap((req, res) => {
   res.json(out);
 }));
 
-api.get('/settings', wrap((req, res) => { const s = getSettings(); delete s.admin_hash; delete s.cal_token; s.stripe_enabled = !!cfg.stripe; s.smtp_enabled = mailAvailable(); s.smtp_from = cfg.MAIL_FROM || ''; s.base_url = cfg.BASE_URL; for (const k of Object.keys(s)) if (k.startsWith('int_') || /^(mc\d+_|bkd_)/.test(k)) delete s[k]; res.json(s); }));
+api.get('/settings', wrap((req, res) => { const s = getSettings(); delete s.admin_hash; delete s.owner_env_pw; delete s.cal_token; s.stripe_enabled = !!cfg.stripe; s.smtp_enabled = mailAvailable(); s.smtp_from = cfg.MAIL_FROM || ''; s.base_url = cfg.BASE_URL; for (const k of Object.keys(s)) if (k.startsWith('int_') || /^(mc\d+_|bkd_)/.test(k)) delete s[k]; res.json(s); }));
 api.put('/settings', wrap((req, res) => {
   const b = req.body, out = {};
   if (b.base_currency !== undefined) out.base_currency = S.enm(...CURRENCIES)(b.base_currency);
@@ -47,7 +47,6 @@ api.put('/settings', wrap((req, res) => {
 }));
 api.post('/password', wrap((req, res) => {
   const me = authUser(req), row = db.prepare('SELECT * FROM users WHERE id=?').get(me.id);
-  if (process.env.CRM_PASSWORD && me.id === cfg.ownerId) throw bad('The owner password is set by the CRM_PASSWORD environment variable');
   if (!bcrypt.compareSync(String(req.body.current || ''), row.password_hash)) throw bad('Current password is wrong', 401);
   if (String(req.body.next || '').length < 10) throw bad('Use at least 10 characters');
   db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(req.body.next, 10), me.id);
@@ -84,10 +83,11 @@ api.put('/account/profile', wrap((req, res) => {
   const u = myRow(req), b = req.body || {}, set = {};
   for (const k of ['first_name', 'last_name']) if (b[k] !== undefined) set[k] = S.str(60)(b[k]) || '';
   if ('first_name' in set || 'last_name' in set) { namePartsOf(set, u); if (!set.name) throw bad('Enter your name'); }
-  if (b.phone !== undefined) set.phone = S.str(40)(b.phone) || '';
+  if (b.phone !== undefined) set.phone = ctx.fmtPhone(S.str(60)(b.phone) || '', '');       // tidied the same way as contacts' phone numbers
   if (b.job_title !== undefined) set.job_title = S.str(80)(b.job_title) || '';
   if (b.email !== undefined) {
     const e = cleanLogin(b.email);
+    if (e.includes('@')) S.email(e);                         // an email must look like one (same check as contacts); a plain username is fine too
     if (e !== u.email.toLowerCase()) {
       if (!bcrypt.compareSync(String(b.current || ''), u.password_hash)) throw bad('Enter your current password to change your sign-in email', 401);
       if (db.prepare('SELECT 1 FROM users WHERE email=? AND id<>?').get(e, u.id)) throw bad('That email/username is already in use', 409);
@@ -158,7 +158,6 @@ api.put('/users/:id', wrap((req, res) => {
   if (u.is_admin && u.active && !(willBeAdmin && willBeActive) && adminCount(u.id) === 0) throw bad('There must always be at least one active administrator');
   if (b.password) {
     if (String(b.password).length < 10) throw bad('Password must be at least 10 characters');
-    if (process.env.CRM_PASSWORD && u.id === cfg.ownerId) throw bad('The owner password is set by the CRM_PASSWORD environment variable');
     set.password_hash = bcrypt.hashSync(b.password, 10);
   }
   const k = Object.keys(set);

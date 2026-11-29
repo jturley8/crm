@@ -1289,6 +1289,11 @@ async function accountView() {      // password, two-factor and signed-in device
     ${a.sessions.length > 1 ? '<p><button class="btn sm" id="revoke">Sign out other devices</button></p>' : ''}`;
     const pf = $('#prof'), curL = $('#profCurL');
     pf.email.oninput = () => { curL.hidden = pf.email.value.trim().toLowerCase() === a.email.toLowerCase(); };
+    pf.phone.onchange = async () => {      // tidy and check the number as soon as it's typed, like contacts
+      const el = pf.phone; if (!el.value.trim()) { el.classList.remove('bad'); el.title = ''; return; }
+      try { const r = await get(`/phone/format?number=${encodeURIComponent(el.value)}`); el.value = r.value; el.classList.toggle('bad', !r.valid); el.title = r.valid ? '' : 'This number looks incomplete. Add the area code, or + and the country code.'; } catch { /* keep what was typed */ }
+    };
+    pf.email.onchange = () => { const v = pf.email.value.trim(), ok = !v.includes('@') || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); pf.email.classList.toggle('bad', !ok); pf.email.title = ok ? '' : 'This is not a valid email address'; };
     pf.onsubmit = guard(async e => {
       e.preventDefault();
       const body = Object.fromEntries(['first_name', 'last_name', 'email', 'phone', 'job_title'].map(k => [k, pf[k].value]));
