@@ -740,9 +740,39 @@ document.addEventListener('input', e => { const t = e.target; if (t.matches && t
 const lineNote = it => `<textarea class="n" rows="${Math.min(6, Math.max(1, String(it.details || '').split('\n').length))}" maxlength="2000" placeholder="Notes for this line (optional): what was done" aria-label="Notes for this line">${esc(it.details || '')}</textarea>`;
 const cOf0 = (list, id) => list.find(c => c.id == id);
 const termsFor = (c, co) => c.terms_days ?? (co || coOf(c.company_id)).default_terms_days ?? 30;
+/* A new invoice or quote starts by choosing who it is for (nothing is picked for you, so nobody gets billed by accident).
+   Type to filter; ↑/↓ and Enter to choose. Before you type, the people you billed most recently come first. */
+async function pickClient(kind, contacts) {
+  const what = kind === 'quote' ? 'quote' : 'invoice', rank = c => c.status === 'client' ? 0 : c.status === 'lead' ? 1 : 2;
+  const all = [...contacts].sort((a, b) => rank(a) - rank(b) || clientLabel(a).localeCompare(clientLabel(b)));
+  let recent = [];
+  try { const docs = await get(`/${what}s?company=0`, true), seen = new Set(); for (const d of docs.sort((x, y) => String(y.issue_date).localeCompare(String(x.issue_date)) || y.id - x.id)) { if (seen.size >= 5) break; if (!seen.has(d.contact_id)) { const c = contacts.find(x => x.id === d.contact_id); if (c) { seen.add(c.id); recent.push(c); } } } } catch { recent = []; }
+  const item = (c, grp) => `<a role="option" data-g="${grp}" href="#/${what}/new?contact=${c.id}" data-s="${esc((clientLabel(c) + ' ' + (c.email || '')).toLowerCase())}"><b>${esc(clientLabel(c))}</b><span class="muted">${esc([c.email, c.currency, c.status].filter(Boolean).join(' · '))}</span></a>`;
+  view(`<div class="bar"><h1 class="grow">New ${what}</h1><a class="btn" href="#/${what}s">Cancel</a></div>
+  <div class="card pickc-card"><h3>Who is this ${what} for?</h3>
+  <input id="pcq" type="search" placeholder="Type a name, organization or email…" aria-label="Search clients" aria-controls="pclist" autocomplete="off">
+  <div class="pclist" id="pclist" role="listbox" aria-label="Clients">${recent.length ? `<div class="pcg" data-gh="r">Recent</div>${recent.map(c => item(c, 'r')).join('')}<div class="pcg" data-gh="a">Everyone</div>` : ''}${all.map(c => item(c, 'a')).join('')}</div>
+  <p class="muted" id="pcnone" hidden>No one matches. <a href="#/contacts?tab=people">Add them in Contacts</a> first.</p></div>`);
+  const q = $('#pcq'), links = () => [...document.querySelectorAll('#pclist a')].filter(x => !x.hidden);
+  let at = 0;
+  const mark = () => { const v = links(); at = Math.max(0, Math.min(at, v.length - 1)); document.querySelectorAll('#pclist a').forEach(x => x.classList.remove('on')); if (v[at]) { v[at].classList.add('on'); v[at].scrollIntoView({ block: 'nearest' }); } };
+  const filter = () => {
+    const t = q.value.trim().toLowerCase(), seen = new Set();
+    document.querySelectorAll('#pclist a').forEach(x => { const id = x.getAttribute('href'); const on = t ? x.dataset.s.includes(t) && x.dataset.g === 'a' && !seen.has(id) : true; if (on) seen.add(id); x.hidden = !on; });
+    document.querySelectorAll('#pclist .pcg').forEach(h => { h.hidden = !!t; });
+    $('#pcnone').hidden = links().length > 0; at = 0; mark();
+  };
+  q.oninput = filter;
+  q.onkeydown = e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at += e.key === 'ArrowDown' ? 1 : -1; mark(); }
+    else if (e.key === 'Enter') { const a = links()[at]; if (a) { e.preventDefault(); location.hash = a.getAttribute('href'); } }
+  };
+  q.focus(); mark();
+}
 async function invoiceEditor(id) {
   const isNew = id === 'new';
   const [contacts, projects] = await Promise.all([get('/contacts?company=0'), get('/projects?company=0')]);   // all companies, so any invoice can be opened
+  if (isNew && contacts.length && !cOf0(contacts, +qs().get('contact'))) return await pickClient('invoice', contacts);
   await loadItems(+qs().get('contact') || (isNew ? 0 : (await get('/invoices/' + id)).contact_id));
   let inv = isNew ? { contact_id: +qs().get('contact') || contacts[0]?.id, project_id: null, issue_date: today(), items: [{ description: '', qty: 1, unit_price: cOf0(contacts, +qs().get('contact') || contacts[0]?.id)?.rate || 0 }], notes: '', status: 'draft', payments: [], balance: 0 } : await get('/invoices/' + id);
   if (!contacts.length) { view('<div class="empty">Add a contact first.</div>'); return; }
@@ -901,6 +931,7 @@ async function quoteEditor(id) {
   const isNew = id === 'new';
   const [contacts, projects] = await Promise.all([get('/contacts?company=0'), get('/projects?company=0')]);
   if (!contacts.length) return view('<div class="empty">Add a contact first.</div>');
+  if (isNew && !cOf0(contacts, +qs().get('contact'))) return await pickClient('quote', contacts);
   await loadItems(+qs().get('contact') || (isNew ? 0 : (await get('/quotes/' + id)).contact_id));
   const cOf = cid => contacts.find(c => c.id == cid);
   const taxDefaults = (c, co) => c.country === 'GB' ? { label: co.gb_tax_label, rate: +co.gb_tax_rate } : c.country === 'US' ? { label: co.us_tax_label, rate: +co.us_tax_rate } : { label: 'Tax', rate: 0 };
