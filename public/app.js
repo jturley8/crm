@@ -203,14 +203,17 @@ function applyNav() {
   document.querySelectorAll('#nav a[href^="#/"]').forEach(a => { const h = a.getAttribute('href'), ar = NAV_AREA[h]; a.classList.toggle('hidden', (!!ar && !can(ar)) || (simple && SIMPLE_HIDE.includes(h))); });
   document.querySelectorAll('#nav .navgrp').forEach(g => { let n = g.nextElementSibling, any = false; while (n && !n.classList.contains('navgrp') && !n.classList.contains('spacer')) { if (n.tagName === 'A' && !n.classList.contains('hidden')) any = true; n = n.nextElementSibling; } g.classList.toggle('hidden', !any); });      // hide a group's label when none of its links show
 }
-async function boot() {
-  const me = await (await fetch('/api/me')).json();
-  if (!me.authed) return showLogin();
-  ME = me.user; buildQuick(); { const h = location.hostname, tag = $('#envTag'); if (tag && (/staging/.test(h) || h === 'localhost' || h === '127.0.0.1')) { tag.textContent = h === 'localhost' || h === '127.0.0.1' ? 'Local' : 'Staging'; tag.className = h.includes('staging') ? '' : 'local'; } } if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; $('#footInfo').textContent = `CRM v${VERSION.version} · build ${VERSION.build}`; }
+function paintMe() {      // your name and initials in the account menu at the top right
   const ini = esc(ME.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase());
   $('#userBtn').innerHTML = `<i class="av">${ini}</i><span class="un">${esc(ME.name)}</span><span class="car" aria-hidden="true">▾</span>`;
   $('#userBtn').setAttribute('aria-label', 'Account menu for ' + ME.name);
   $('#userWho').innerHTML = `<b>${esc(ME.name)}</b><span>${esc(ME.email || '')}</span><span>${esc(ME.group || '')}</span>`;
+}
+async function boot() {
+  const me = await (await fetch('/api/me')).json();
+  if (!me.authed) return showLogin();
+  ME = me.user; buildQuick(); { const h = location.hostname, tag = $('#envTag'); if (tag && (/staging/.test(h) || h === 'localhost' || h === '127.0.0.1')) { tag.textContent = h === 'localhost' || h === '127.0.0.1' ? 'Local' : 'Staging'; tag.className = h.includes('staging') ? '' : 'local'; } } if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; $('#footInfo').textContent = `CRM v${VERSION.version} · build ${VERSION.build}`; }
+  paintMe();
   $('#userUsers').classList.toggle('hidden', !can('users'));
   S = await get('/settings', true); applyNav(); await refreshCompanies(); timerUi(); await loadLists(); refreshBadge();
   const btz = Intl.DateTimeFormat().resolvedOptions().timeZone;       // first run: adopt this browser's timezone as the business timezone
@@ -1170,7 +1173,7 @@ async function settingsView(tab) {
   <div class="card" id="aboutCard"><h3>About this CRM</h3><div class="kv" id="aboutKv"><div>Version</div><div>Loading…</div></div><p><button type="button" class="btn sm" id="aboutCopy">Copy details</button></p></div>
   <div class="card"><h3>Simple mode</h3><div class="field cb"><label><input type="checkbox" id="simpleMode" ${S.simple_mode === '1' ? 'checked' : ''}> Show only the essentials</label></div><p class="muted">Hides Quotes, Expenses, Recurring and Reports from the menu so you see just the essentials. Nothing is deleted, and you can switch it off any time.</p></div>
   ${ME.is_admin ? calendarCard() : ''}
-  <div class="card"><h3>Your account</h3><p class="muted">Password, two-factor sign-in and signed-in devices are now under your name at the top right. <a href="#/account">Open your account</a></p></div>
+  <div class="card"><h3>Your profile</h3><p class="muted">Your name, email, phone, password, two-factor sign-in and signed-in devices are under your name at the top right. <a href="#/account">Open your profile</a></p></div>
   </section>` : ''}
   ${true ? `<section class="sset" id="s-business" role="tabpanel" aria-labelledby="t-business" ${setTab==='business'?'':'hidden'}><h2>Business defaults</h2><p class="muted sd">Defaults for new clients, currencies, saved invoice items and the dropdown lists used across the CRM.</p>
   <div class="card"><h3>System defaults (used for new clients)</h3><div class="two">
@@ -1262,11 +1265,21 @@ async function settingsView(tab) {
 }
 
 async function accountView() {      // password, two-factor and signed-in devices; opened from the user menu in the header
-  view(`<div class="bar"><h1 class="grow">Your account</h1></div><div class="card" id="acct"><div id="acctBody" class="muted">Loading…</div></div>`);
+  view(`<div class="bar"><h1 class="grow">Your profile</h1></div><div class="card" id="acct"><div id="acctBody" class="muted">Loading…</div></div>`);
   const loadAcct = guard(async () => {
     const a = await get('/account', true), ago = t => new Date(t).toLocaleString();
     $('#acctBody').className = '';
-    $('#acctBody').innerHTML = `<p><b>${esc(a.name)}</b> <span class="muted">${esc(a.email)}</span></p>
+    $('#acctBody').innerHTML = `<h4>Your details</h4>
+    <form id="prof" class="profgrid">
+      <label>First name<input name="first_name" value="${esc(a.first_name)}" autocomplete="given-name" required></label>
+      <label>Last name<input name="last_name" value="${esc(a.last_name)}" autocomplete="family-name"></label>
+      <label>Email (you sign in with this)<input name="email" type="text" inputmode="email" value="${esc(a.email)}" autocomplete="username" required></label>
+      <label id="profCurL" hidden>Current password (needed to change your sign-in email)<input name="current" type="password" autocomplete="current-password"></label>
+      <label>Phone<input name="phone" type="tel" value="${esc(a.phone)}" autocomplete="tel"></label>
+      <label>Job title<input name="job_title" value="${esc(a.job_title)}" autocomplete="organization-title"></label>
+      <div class="full"><button class="btn primary" id="profSave">Save details</button></div>
+    </form>
+    <h4>Password</h4>
     <p><button class="btn" id="pwb">Change password</button></p>
     <h4>Two-factor sign-in</h4>
     ${a.totp_enabled ? `<p>✅ On. You need a code from your authenticator app each time you sign in. <span class="muted">${a.recovery_left} recovery code${a.recovery_left === 1 ? '' : 's'} left.</span></p><button class="btn" id="tfaOff">Turn off</button>`
@@ -1274,6 +1287,16 @@ async function accountView() {      // password, two-factor and signed-in device
     <h4>Signed-in devices</h4>
     <table><tbody>${a.sessions.map(x => `<tr><td>${esc((x.ua || 'Unknown device').slice(0, 60))}${x.current ? ' <span class="badge">this device</span>' : ''}</td><td class="muted">${esc(x.ip || '')}</td><td class="muted">${esc(ago(x.created))}</td></tr>`).join('')}</tbody></table>
     ${a.sessions.length > 1 ? '<p><button class="btn sm" id="revoke">Sign out other devices</button></p>' : ''}`;
+    const pf = $('#prof'), curL = $('#profCurL');
+    pf.email.oninput = () => { curL.hidden = pf.email.value.trim().toLowerCase() === a.email.toLowerCase(); };
+    pf.onsubmit = guard(async e => {
+      e.preventDefault();
+      const body = Object.fromEntries(['first_name', 'last_name', 'email', 'phone', 'job_title'].map(k => [k, pf[k].value]));
+      if (!curL.hidden) body.current = pf.current.value;
+      const r = await put('/account/profile', body);
+      Object.assign(ME, { name: r.name, first_name: r.first_name, email: r.email }); paintMe();
+      toast('Details saved'); loadAcct();
+    });
     $('#pwb').onclick = guard(async () => {
       const v = await modal('Change password', [{ name: 'current', label: 'Current password', type: 'password' }, { name: 'next', label: 'New password (10+ characters)', type: 'password' }]);
       if (v) { await post('/password', v); toast('Password changed'); loadAcct(); }

@@ -76,8 +76,27 @@ api.get('/account/views', wrap((req, res) => { const u = authUser(req); if (!u.i
 api.put('/account/views', wrap((req, res) => { const u = authUser(req); if (!u.id) throw bad('Sign in to save views', 403); const v = cleanViews(req.body.views); db.prepare('UPDATE users SET saved_views=? WHERE id=?').run(JSON.stringify(v), u.id); res.json(v); }));
 api.get('/account', wrap((req, res) => {
   const u = myRow(req), cur = cookie(req).sid;
-  res.json({ name: u.name, email: u.email, totp_enabled: !!u.totp_enabled, recovery_left: JSON.parse(u.recovery_codes || '[]').length,
+  res.json({ name: u.name, first_name: u.first_name || '', last_name: u.last_name || '', phone: u.phone || '', job_title: u.job_title || '', email: u.email, totp_enabled: !!u.totp_enabled, recovery_left: JSON.parse(u.recovery_codes || '[]').length,
     sessions: db.prepare('SELECT token,created,ip,ua,expires FROM sessions WHERE user_id=? AND expires>? ORDER BY created DESC').all(u.id, Date.now()).map(s => ({ id: s.token.slice(0, 16), created: s.created, ip: s.ip, ua: s.ua, current: !!cur && s.token === sha256(cur) })) });
+}));
+// your own name, email (your sign-in), phone and job title; changing the email needs your current password
+api.put('/account/profile', wrap((req, res) => {
+  const u = myRow(req), b = req.body || {}, set = {};
+  for (const k of ['first_name', 'last_name']) if (b[k] !== undefined) set[k] = S.str(60)(b[k]) || '';
+  if ('first_name' in set || 'last_name' in set) { namePartsOf(set, u); if (!set.name) throw bad('Enter your name'); }
+  if (b.phone !== undefined) set.phone = S.str(40)(b.phone) || '';
+  if (b.job_title !== undefined) set.job_title = S.str(80)(b.job_title) || '';
+  if (b.email !== undefined) {
+    const e = cleanLogin(b.email);
+    if (e !== u.email.toLowerCase()) {
+      if (!bcrypt.compareSync(String(b.current || ''), u.password_hash)) throw bad('Enter your current password to change your sign-in email', 401);
+      if (db.prepare('SELECT 1 FROM users WHERE email=? AND id<>?').get(e, u.id)) throw bad('That email/username is already in use', 409);
+      set.email = e;
+    }
+  }
+  const keys = Object.keys(set);
+  if (keys.length) { db.prepare(`UPDATE users SET ${keys.map(k => k + '=?').join(',')} WHERE id=?`).run(...keys.map(k => set[k]), u.id); audit(set.email ? 'profile_email_changed' : 'profile_updated', { user: authUser(req), ip: req.ip, status: 200, detail: set.email ? `${u.email} → ${set.email}` : '' }); }
+  const n = myRow(req); res.json({ name: n.name, first_name: n.first_name || '', last_name: n.last_name || '', email: n.email, phone: n.phone || '', job_title: n.job_title || '' });
 }));
 api.post('/account/2fa/setup', wrap((req, res) => {
   const u = myRow(req); if (u.totp_enabled) throw bad('Two-factor sign-in is already on');
