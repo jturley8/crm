@@ -951,3 +951,12 @@ th.pickc,td.pickc{width:34px;padding-right:4px!important}
 /* rates editor on a product or service */
 .rates .rt{display:grid;grid-template-columns:minmax(0,1fr) 130px 120px auto;gap:8px;margin-bottom:8px;align-items:center}
 @media(max-width:640px){.rates .rt{grid-template-columns:1fr 1fr;}.rates .rt .rtl{grid-column:1/-1}}
+
+/* new invoice / quote: choose the client first */
+.pickc-card{max-width:640px}.pickc-card #pcq{width:100%;margin:6px 0 10px}
+.pclist{display:flex;flex-direction:column;max-height:min(60vh,520px);overflow:auto;border:1px solid var(--border);border-radius:12px}
+.pclist a{display:flex;flex-direction:column;gap:2px;padding:11px 14px;color:var(--text);text-decoration:none;border-bottom:1px solid var(--border)}
+.pclist a:last-child{border-bottom:0}.pclist a:hover,.pclist a:focus-visible{background:var(--hover)}.pclist a .muted{font-size:13px}
+.pclist .pcg{padding:8px 14px 4px;font-size:12px;font-weight:600;color:var(--muted);background:var(--surface2);border-bottom:1px solid var(--border)}
+.pclist a.on{background:color-mix(in srgb,var(--accent) 10%,var(--surface));box-shadow:inset 3px 0 0 var(--accent)}
+.pclist a[hidden],.pclist .pcg[hidden]{display:none}
