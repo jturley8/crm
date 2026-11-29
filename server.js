@@ -49,7 +49,15 @@ const {
   RULES, api, cfg, dailyBackup, driveDaily, explainMailError, fmtPhone, runLateFees, runRecurring, runReminders, runReportSchedules
 } = ctx;
 app.use('/api', api);
-app.use(express.static(path.join(__dirname, 'public')));
+// the app page links every script and stylesheet with a fingerprint of its contents, so phones and browsers pick up
+// a new release straight away instead of showing a saved copy of the old files
+const PUB = path.join(__dirname, 'public');
+const appPage = (() => {
+  const fp = f => { try { return crypto.createHash('sha256').update(fs.readFileSync(path.join(PUB, f))).digest('hex').slice(0, 10); } catch { return '0'; } };
+  return fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').replace(/(src|href)="\/([\w.-]+\.(?:js|css))"/g, (m, a, f) => `${a}="/${f}?v=${fp(f)}"`);
+})();
+app.get(['/', '/index.html'], (req, res) => res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).send(appPage));
+app.use(express.static(PUB, { setHeaders: (res, f) => { if (/\.(js|css)$/.test(f)) res.set('Cache-Control', 'no-cache'); } }));
 app.get('/healthz', (req, res) => res.send('ok'));
 app.use((err, req, res, next) => {              // anything that escapes (bad JSON, oversize bodies, …): a clean JSON answer, never a stack trace
   if (res.headersSent) return next(err);

@@ -97,3 +97,10 @@ test('you can edit your own profile; changing your sign-in email needs your pass
   assert.equal(ok.status, 200); assert.equal(ok.data.email, 'jason@example.com');
   assert.equal((await api.put('/account/profile', { email: old, current: 'correct-horse-battery' })).status, 200);
 });
+
+test('the app page fingerprints its scripts and styles so phones pick up new releases', async () => {
+  const r = await T.raw('GET', '/'); assert.equal(r.headers.get('cache-control'), 'no-cache');
+  const html = await r.text(); assert.match(html, /src="\/app\.js\?v=[0-9a-f]{10}"/); assert.match(html, /href="\/style\.css\?v=[0-9a-f]{10}"/);
+  assert.doesNotMatch(html, /src="\/[\w.-]+\.js"/, 'every script is fingerprinted');
+  assert.equal((await T.raw('GET', '/style.css?v=abc')).headers.get('cache-control'), 'no-cache');
+});
