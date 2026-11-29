@@ -84,3 +84,16 @@ test('products and services can have several rates, per currency, and they are o
   await api.post('/catalog', { description: 'Site visit', unit_price: 16000 });       // the ★ on a line updates the standard price only
   it = (await api.get('/catalog')).data.find(x => x.id === id); assert.equal(it.unit_price, 16000); assert.equal(it.rates.length, 1);
 });
+
+test('you can edit your own profile; changing your sign-in email needs your password', async () => {
+  const r = await api.put('/account/profile', { first_name: 'Jason', last_name: 'Turley', phone: '+1 310 555 0100', job_title: 'Consultant' });
+  assert.equal(r.status, 200); assert.equal(r.data.name, 'Jason Turley');
+  assert.equal((await api.get('/account')).data.job_title, 'Consultant');
+  assert.equal((await api.put('/account/profile', { email: 'jason@example.com' })).status, 401, 'no password');
+  assert.equal((await api.put('/account/profile', { email: 'jason@example.com', current: 'wrong' })).status, 401);
+  assert.equal((await api.put('/account/profile', { first_name: '', last_name: '' })).status, 400, 'a name is required');
+  const old = (await api.get('/account')).data.email;
+  const ok = await api.put('/account/profile', { email: 'jason@example.com', current: 'correct-horse-battery' });
+  assert.equal(ok.status, 200); assert.equal(ok.data.email, 'jason@example.com');
+  assert.equal((await api.put('/account/profile', { email: old, current: 'correct-horse-battery' })).status, 200);
+});

@@ -38,6 +38,7 @@ step recent recent.py
 step rates rates.py
 step preview preview.py
 step layout layout.py
+step profile profile.py
 step pick-client pickclient.py
 step timeline timeline.py
 step reports-print reports_print.py

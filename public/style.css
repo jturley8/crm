@@ -984,3 +984,17 @@ th.pickc,td.pickc{width:34px;padding-right:4px!important}
 @media (max-width:640px){#main>.bar:has(>h1)>:is(.btn.primary,.mkbtns){order:1;flex:1 1 100%}.bar .mkbtns>.btn{flex:1}}
 @media (max-width:700px){.savebar>.muted{display:none}}
 body.mbar .setnav{position:static}
+/* phones: use the whole width of the screen (Nov 29) */
+@media (max-width:700px){
+  body.mbar main,main{padding-left:8px;padding-right:8px}
+  #main .card{padding:14px 12px;border-radius:12px}
+  #main .card .card{padding:12px 10px}
+  #main .card label>:is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){width:100%;max-width:none}
+  #main>.bar:has(>h1)>:is(.btn:not(.primary),details){flex:1 1 auto}
+  #main>.bar:has(>h1)>details>summary{width:100%;justify-content:center}
+  .sumstrip{grid-template-columns:repeat(2,minmax(0,1fr))}.sumstrip>:last-child:nth-child(odd){grid-column:1/-1}
+  .savebar{margin-left:-8px;margin-right:-8px;padding-left:8px;padding-right:8px}.savebar>.btn.primary{flex:1}
+  #main .setnav{margin-left:-8px;margin-right:-8px;padding-left:8px}
+}
+.profgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;max-width:720px}.profgrid label{display:flex;flex-direction:column;gap:4px}.profgrid .full,.profgrid #profCurL{grid-column:1/-1}.profgrid label[hidden]{display:none}
+@media (max-width:700px){.profgrid{grid-template-columns:1fr}.profgrid .btn.primary{width:100%}}

@@ -416,6 +416,8 @@ addCol('deals', 'lead_first_name', "TEXT DEFAULT ''");
 addCol('deals', 'lead_last_name', "TEXT DEFAULT ''");
 addCol('users', 'first_name', "TEXT DEFAULT ''");
 addCol('users', 'last_name', "TEXT DEFAULT ''");
+addCol('users', 'phone', "TEXT DEFAULT ''");
+addCol('users', 'job_title', "TEXT DEFAULT ''");
 // leads and staff users: older rows have one full name; split it (last word = last name) so every person is first + last everywhere
 function upgradeNames() {
   db.transaction(() => {
