@@ -449,6 +449,8 @@ describe('exports, backups, PDFs', () => {
     assert.equal((await api.get('/contacts/999999/vcard.vcf')).status, 404);
     const oid = (await api.post('/organizations', { name: 'Acme, Inc', phone: '+1 555 0199' })).data.id;
     const ot = await (await T.raw('GET', `/api/organizations/${oid}/vcard.vcf`)).text(); assert.match(ot, /X-ABShowAs:COMPANY/); assert.match(ot, /FN:Acme\\, Inc/); assert.match(ot, /TEL;TYPE=WORK:\+1 555 0199/);
+    await api.put(`/organizations/${oid}`, { points: [{ kind: 'phone', label: 'Mobile', value: '+1 555 0177' }, { kind: 'email', label: 'Home', value: 'h@acme.example' }] });
+    const ot2 = await (await T.raw('GET', `/api/organizations/${oid}/vcard.vcf`)).text(); assert.match(ot2, /TEL;TYPE=CELL:\+1 555 0177/); assert.match(ot2, /EMAIL;TYPE=INTERNET,HOME:h@acme\.example/);
     assert.equal((await api.post(`/contacts/${c}/vcard/email`, { to: '' })).status, 400);
   });
   test('invoice layout: saved per company, validated, drawn in the PDF, preview works', async () => {
