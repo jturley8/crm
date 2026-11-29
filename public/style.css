@@ -906,3 +906,34 @@ th.pickc,td.pickc{width:34px;padding-right:4px!important}
 #main table.sheetgrid td.saved{background:color-mix(in srgb,#14703a 14%,var(--surface))!important;transition:background .8s}
 
 #results .rhead{padding:8px 12px 4px;font-size:12px}
+
+/* ---------- pop-up windows sit above every header (on phones the headers are sticky at layers 25-32) ---------- */
+#modalRoot .back{z-index:1000}
+/* ---------- phones: one app bar above a row of section links (see mobilebar.js) ---------- */
+@media(max-width:700px){
+  body.mbar #shell>#topbar{position:sticky;top:0;z-index:32;display:flex;align-items:center;justify-content:flex-start;gap:10px;min-height:56px;padding:6px 12px;margin:0;background:var(--surface);border-bottom:1px solid var(--border);backdrop-filter:none}
+  body.mbar #topbar #brand{padding:0;margin:0;flex:none;display:flex;align-items:center;cursor:pointer}
+  body.mbar #topbar #brand>span{display:none}
+  body.mbar #topbar #brand .mk{width:36px;height:36px;font-size:17px;margin:0}
+  body.mbar #topbar #areaTag{flex:1 1 auto;min-width:0;display:flex;align-items:center;font-size:17px;font-weight:700;overflow:hidden;white-space:nowrap}
+  body.mbar #topbar #areaTag>i{display:none}
+  body.mbar #topbar #areaName{overflow:hidden;text-overflow:ellipsis}
+  body.mbar #topbar #quick{margin:0;flex:none;position:relative}
+  body.mbar #topbar #quick>summary{display:flex;align-items:center;justify-content:center;min-height:40px;padding:0 14px;font-size:15px;line-height:1}
+  body.mbar #topbar #quick .pop{position:absolute;top:calc(100% + 8px);right:0;left:auto;min-width:220px;max-width:calc(100vw - 24px);max-height:calc(100vh - 90px);overflow:auto;z-index:90}
+  body.mbar #topbar #quick .pop button{padding:13px 16px;font-size:16px}
+  body.mbar #topbar #userMenu{flex:none;margin:0}
+  body.mbar #topbar #userMenu .pop{right:0;left:auto}
+  body.mbar #shell>#nav{position:sticky;top:var(--tbh,56px);z-index:30;display:flex;flex-direction:row;align-items:center;gap:4px;min-height:0;height:auto;padding:6px 10px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;background:var(--surface);border-bottom:1px solid var(--border)}
+  body.mbar #nav::-webkit-scrollbar{display:none}
+  body.mbar #shell #nav a{display:inline-flex;align-items:center;flex:none;height:36px;margin:0;padding:0 12px;border-radius:999px;font-size:15px;line-height:1;box-shadow:none;border:0}
+  body.mbar #shell #nav a::before{width:16px;height:16px}
+  body.mbar #shell #nav a.on{background:var(--accent-soft,color-mix(in srgb,var(--accent) 14%,transparent));color:var(--accent-ink,var(--accent));box-shadow:none}
+  body.mbar #nav #coSwitch{height:36px;margin:0 4px 0 0}
+  body.mbar #shell #nav .navgrp{display:none}
+  body.mbar #shell #nav #timer{flex:none;display:flex;align-items:center;gap:8px;margin:0 0 0 6px;padding:0;border:0;background:none;white-space:nowrap}
+  body.mbar #shell #nav #timer.hidden{display:none}
+  body.mbar #shell #nav #timer .run,body.mbar #shell #nav #timer .tbtns{display:flex;align-items:center;gap:6px}
+  body.mbar #shell #nav #timer .tname{max-width:120px;overflow:hidden;text-overflow:ellipsis}
+  body.mbar #shell #nav #timer .btn{height:36px;padding:0 12px;display:inline-flex;align-items:center}
+}

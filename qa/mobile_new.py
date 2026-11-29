@@ -12,4 +12,19 @@ with sync_playwright() as p:
     res=pg.evaluate("""()=>[...document.querySelectorAll('#quickPop button')].map(b=>{const r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return [b.textContent,r.width>0&&r.bottom<=innerHeight&&r.top>=0,e===b]})""")
     print(res); pg.screenshot(path='/tmp/mobile_new.png')
     assert res and all(v and h for _,v,h in res), res
+    # one app bar: logo, page name, + New and the account menu on a single line; section links in one tidy row below
+    bar=pg.evaluate("(()=>{const t=document.querySelector('#topbar');const ys=['#brand','#areaTag','#quick summary','#userBtn'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return Math.round(r.top+r.height/2)});return {parent:t.parentNode.id,ys,h:Math.round(t.getBoundingClientRect().height)}})()")
+    print('app bar',bar); assert bar['parent']=='shell' and max(bar['ys'])-min(bar['ys'])<=3 and bar['h']<=64, bar
+    links=pg.evaluate("[...document.querySelectorAll('#nav a')].filter(a=>a.getBoundingClientRect().height>0).map(a=>Math.round(a.getBoundingClientRect().top+a.getBoundingClientRect().height/2))")
+    print('link centres',sorted(set(links))); assert max(links)-min(links)<=2, 'section links on one line, centred'
+    assert pg.evaluate("[...document.querySelectorAll('#nav .navgrp')].every(g=>getComputedStyle(g).display==='none')")
+    # a pop-up window's buttons are not covered by the sticky headers
+    pg.keyboard.press('Escape'); pg.evaluate("setTimeout(()=>modal('Test',[{name:'x',label:'X'}],{},{submit:'OK'}))"); pg.wait_for_selector('#modalRoot button'); pg.wait_for_timeout(200)
+    covered=pg.evaluate("[...document.querySelectorAll('#modalRoot button')].filter(b=>{const r=b.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return false;const e=document.elementFromPoint(r.left+r.width/2,Math.max(r.top+2,Math.min(r.bottom-2,r.top+r.height/2)));return !(e===b||b.contains(e))}).map(b=>b.textContent)")
+    assert not covered, covered
+    pg.keyboard.press('Escape')
+    # back to a wide screen: everything returns to the sidebar
+    pg.set_viewport_size({'width':1280,'height':800}); pg.wait_for_timeout(300)
+    wide=pg.evaluate("[document.querySelector('#topbar').parentNode.id, document.querySelector('#brand').parentNode.id, document.querySelector('#quick').parentNode.id, document.body.classList.contains('mbar')]")
+    print('wide',wide); assert wide==['pane','nav','nav',False], wide
     print('ERRS',errs); assert not errs
