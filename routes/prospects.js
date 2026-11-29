@@ -32,7 +32,7 @@ api.get('/prospects', wrap((req, res) => {
   res.json(db.prepare(`SELECT * FROM prospects WHERE (? IS NULL OR company_id IS NULL OR company_id=?) AND (? IS NULL OR status=?) AND (?='%%' OR org_name LIKE ? OR first_name LIKE ? OR last_name LIKE ? OR email LIKE ? OR sector LIKE ? OR city LIKE ?)
     ORDER BY CASE WHEN next_follow_up<>'' THEN 0 ELSE 1 END, next_follow_up, id DESC LIMIT 5000`).all(co, co, st, st, q, q, q, q, q, q, q).map(out));
 }));
-api.get('/prospects/settings', wrap((req, res) => { const s = getSettings(); res.json({ booking_url: s.booking_url || '', outreach_subject: s.outreach_subject || '', outreach_body: s.outreach_body || '', follow_up_days: +s.follow_up_days || 5 }); }));
+api.get('/prospects/settings', wrap((req, res) => { const s = getSettings(); res.json({ booking_url: s.booking_url || '', outreach_subject: s.outreach_subject || DEFAULT_SUBJECT, outreach_body: s.outreach_body || DEFAULT_BODY, follow_up_days: +s.follow_up_days || 5 }); }));
 api.put('/prospects/settings', wrap((req, res) => {
   const b = req.body || {}, url = String(b.booking_url || '').trim();
   if (url && !/^https:\/\/[^\s]+$/i.test(url)) throw bad('The booking link must start with https://');

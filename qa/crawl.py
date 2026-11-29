@@ -1,6 +1,6 @@
 from playwright.sync_api import sync_playwright
 import os; B=os.environ.get('QA_BASE','http://localhost:3951').rstrip('/')
-routes=['#/credits','#/credit/1','#/duplicates','#/','#/contacts','#/contact/1','#/contact/2','#/leads','#/deal/1','#/tasks','#/projects','#/project/1','#/time','#/quotes','#/quote/1','#/quote/new','#/invoices','#/invoice/1','#/invoice/new','#/expenses','#/recurring','#/reports','#/users','#/companies','#/company/1/details','#/company/1/invoicing','#/company/1/payments','#/company/1/email','#/company/new','#/settings/general','#/settings/business','#/settings/email','#/settings/website','#/settings/data','#/nope']
+routes=['#/credits','#/credit/1','#/duplicates','#/','#/contacts','#/contact/1','#/contact/2','#/leads','#/prospects','#/deal/1','#/tasks','#/projects','#/project/1','#/time','#/quotes','#/quote/1','#/quote/new','#/invoices','#/invoice/1','#/invoice/new','#/expenses','#/recurring','#/reports','#/users','#/companies','#/company/1/details','#/company/1/invoicing','#/company/1/payments','#/company/1/email','#/company/new','#/settings/general','#/settings/business','#/settings/email','#/settings/website','#/settings/data','#/nope']
 issues=[]
 with sync_playwright() as pw:
     br=pw.chromium.launch()
