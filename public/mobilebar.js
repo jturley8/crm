@@ -1,22 +1,26 @@
-/* Phones: one compact app bar (logo, page name, + New, your account) above a scrolling row of section links.
+/* Phones, tablets and narrow windows (900px wide or less): one compact app bar (logo, page name, + New, your account) above a scrolling row of section links.
    On wider screens everything goes back to the sidebar layout. The + New menu then drops down from the app bar, which is not a
    scrolling strip, so it opens the same way in Safari as everywhere else. */
 (() => {
   'use strict';
   const shell = document.getElementById('shell'), nav = document.getElementById('nav'), bar = document.getElementById('topbar');
   const brand = document.getElementById('brand'), quick = document.getElementById('quick'), user = document.getElementById('userMenu');
+  const search = document.getElementById('search'), results = document.getElementById('results');
   if (!shell || !nav || !bar || !brand || !quick || !user) return;
-  const mq = window.matchMedia('(max-width:700px)');
+  const mq = window.matchMedia('(max-width:900px)');
   const spot = el => { const m = document.createComment('mobilebar:' + el.id); el.parentNode.insertBefore(m, el); return m; };   // where each piece lives on a wide screen
-  const home = { bar: spot(bar), brand: spot(brand), quick: spot(quick) };
+  const home = { bar: spot(bar), brand: spot(brand), quick: spot(quick), search: search && spot(search), results: results && spot(results) };
   const measure = () => document.documentElement.style.setProperty('--tbh', bar.offsetHeight + 'px');
   function apply() {
     if (mq.matches) {
       shell.insertBefore(bar, nav); bar.insertBefore(brand, bar.firstChild); bar.insertBefore(quick, user);
+      if (search && results) { const box = document.createElement('div'); box.className = 'mbsearch'; box.append(search, results); bar.insertBefore(box, quick); }   // shown when there is room (tablets)
       document.body.classList.add('mbar'); requestAnimationFrame(measure);
     } else {
       document.body.classList.remove('mbar');
+      const box = bar.querySelector('.mbsearch');
       home.bar.after(bar); home.brand.after(brand); home.quick.after(quick);
+      if (search && results) { home.search.after(search); home.results.after(results); } if (box) box.remove();
     }
   }
   apply();
