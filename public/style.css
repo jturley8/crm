@@ -951,3 +951,12 @@ th.pickc,td.pickc{width:34px;padding-right:4px!important}
 /* rates editor on a product or service */
 .rates .rt{display:grid;grid-template-columns:minmax(0,1fr) 130px 120px auto;gap:8px;margin-bottom:8px;align-items:center}
 @media(max-width:640px){.rates .rt{grid-template-columns:1fr 1fr;}.rates .rt .rtl{grid-column:1/-1}}
+/* preview window */
+#modalRoot .pvback{padding:3vh 3vw;align-items:stretch}
+.pv{background:var(--surface);border-radius:var(--radius);width:100%;max-width:1100px;margin:0 auto;display:flex;flex-direction:column;box-shadow:var(--shadow);overflow:hidden}
+.pvbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--border)}
+.pvbar .grow{flex:1;min-width:180px;font-size:13px}
+.pv .seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.pv .seg button{border:0;background:none;padding:6px 12px;cursor:pointer;font:inherit;color:inherit}
+.pv .seg button.on{background:var(--accent);color:#fff}
+.pvframe{flex:1;width:100%;min-height:70vh;border:0;background:var(--bg)}
