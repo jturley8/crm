@@ -92,6 +92,8 @@ test('you can edit your own profile; changing your sign-in email needs your pass
   assert.equal((await api.put('/account/profile', { email: 'jason@example.com' })).status, 401, 'no password');
   assert.equal((await api.put('/account/profile', { email: 'jason@example.com', current: 'wrong' })).status, 401);
   assert.equal((await api.put('/account/profile', { first_name: '', last_name: '' })).status, 400, 'a name is required');
+  assert.equal((await api.put('/account/profile', { email: 'jason@nowhere', current: 'correct-horse-battery' })).status, 400, 'checked like contact emails');
+  assert.equal((await api.put('/account/profile', { phone: '(310) 555-0123' })).data.phone, '+1 310 555 0123', 'tidied like contact phone numbers');
   const old = (await api.get('/account')).data.email;
   const ok = await api.put('/account/profile', { email: 'jason@example.com', current: 'correct-horse-battery' });
   assert.equal(ok.status, 200); assert.equal(ok.data.email, 'jason@example.com');
@@ -103,4 +105,10 @@ test('the app page fingerprints its scripts and styles so phones pick up new rel
   const html = await r.text(); assert.match(html, /src="\/app\.js\?v=[0-9a-f]{10}"/); assert.match(html, /href="\/style\.css\?v=[0-9a-f]{10}"/);
   assert.doesNotMatch(html, /src="\/[\w.-]+\.js"/, 'every script is fingerprinted');
   assert.equal((await T.raw('GET', '/style.css?v=abc')).headers.get('cache-control'), 'no-cache');
+});
+
+test('the owner can change their own password even when CRM_PASSWORD is set', async () => {
+  assert.ok(process.env.CRM_PASSWORD);
+  const r = await api.post('/password', { current: 'correct-horse-battery', next: 'a-brand-new-password' }); assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal((await api.post('/password', { current: 'a-brand-new-password', next: 'correct-horse-battery' })).status, 200);
 });
