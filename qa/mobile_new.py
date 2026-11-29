@@ -23,8 +23,12 @@ with sync_playwright() as p:
     covered=pg.evaluate("[...document.querySelectorAll('#modalRoot button')].filter(b=>{const r=b.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return false;const e=document.elementFromPoint(r.left+r.width/2,Math.max(r.top+2,Math.min(r.bottom-2,r.top+r.height/2)));return !(e===b||b.contains(e))}).map(b=>b.textContent)")
     assert not covered, covered
     pg.keyboard.press('Escape')
+    # tablets and narrow windows get the same app bar, with the search box in it
+    pg.set_viewport_size({'width':820,'height':1100}); pg.wait_for_timeout(300)
+    tab=pg.evaluate("[document.body.classList.contains('mbar'), document.querySelector('#search').closest('#topbar')!==null, document.querySelector('#search').getBoundingClientRect().width>100]")
+    print('tablet',tab); assert tab==[True,True,True], tab
     # back to a wide screen: everything returns to the sidebar
     pg.set_viewport_size({'width':1280,'height':800}); pg.wait_for_timeout(300)
-    wide=pg.evaluate("[document.querySelector('#topbar').parentNode.id, document.querySelector('#brand').parentNode.id, document.querySelector('#quick').parentNode.id, document.body.classList.contains('mbar')]")
-    print('wide',wide); assert wide==['pane','nav','nav',False], wide
+    wide=pg.evaluate("[document.querySelector('#topbar').parentNode.id, document.querySelector('#brand').parentNode.id, document.querySelector('#quick').parentNode.id, document.body.classList.contains('mbar'), document.querySelector('#search').parentNode.id]")
+    print('wide',wide); assert wide==['pane','nav','nav',False,'nav'] and not pg.locator('.mbsearch').count(), wide
     print('ERRS',errs); assert not errs
