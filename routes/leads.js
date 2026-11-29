@@ -227,7 +227,7 @@ function renderEnquiry(co, o = {}) {
 ${f('company', 'Company (optional)', 'text', 'maxlength="200" autocomplete="organization"')}
 <label for="message">How can we help?</label><textarea id="message" name="message" required maxlength="5000">${esc(v.message || '')}</textarea>
 <label for="heard">How did you hear about us? (optional)</label><select id="heard" name="heard">${ENQ_HEARD.map(h => `<option ${v.heard === h ? 'selected' : ''} value="${esc(h)}">${esc(h || 'Choose…')}</option>`).join('')}</select>
-<button type="submit">Send message</button></form></div></body></html>`;
+<button type="submit">Send message</button></form>${ctx.poweredBy('text-align:center')}</div></body></html>`;
 }
 const enquiryOn = () => getSettings().enquiry_on === '1';
 app.get('/enquiry', (req, res) => { if (!enquiryOn()) return res.status(404).send('This form is not available.'); res.set('Cache-Control', 'no-store').send(renderEnquiry(enqCompany(req.query.co))); });

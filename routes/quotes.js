@@ -184,7 +184,7 @@ ${open ? `<form method="post" action="/quote/${esc(q.token)}/respond" class="nop
 <button class="pay" name="action" value="accept">Accept quote</button> <button class="pay decline" name="action" value="decline">Decline</button></form>` : ''}
 ${q.status === 'accepted' && q.response_name ? `<p class="muted">Accepted by ${esc(q.response_name)} on ${esc(fdate((q.responded_at || '').slice(0, 10), L))}.</p>` : ''}
 ${q.display_status === 'expired' ? '<p class="muted">This quote has expired — please contact us for an updated one.</p>' : ''}
-<p class="muted" style="margin-top:28px">${esc(co.invoice_footer)}</p><p class="noprint"><a href="/quote/${esc(q.token)}/pdf" target="_blank">Download PDF</a>${c.portal_token ? ` &nbsp;·&nbsp; <a href="/portal/${esc(c.portal_token)}">All your invoices and quotes</a>` : ''}</p></div></body></html>`;
+<p class="muted" style="margin-top:28px">${esc(co.invoice_footer)}</p><p class="noprint"><a href="/quote/${esc(q.token)}/pdf" target="_blank">Download PDF</a>${c.portal_token ? ` &nbsp;·&nbsp; <a href="/portal/${esc(c.portal_token)}">All your invoices and quotes</a>` : ''}</p>${ctx.poweredBy()}</div></body></html>`;
 }
 app.get('/quote/:token', wrap((req, res) => {
   const q = getQuoteBy('token', req.params.token);

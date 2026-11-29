@@ -22,6 +22,7 @@ api.put('/settings', wrap((req, res) => {
   if (b.base_currency !== undefined) out.base_currency = S.enm(...CURRENCIES)(b.base_currency);
   if (b.default_currency !== undefined) out.default_currency = S.enm(...CURRENCIES)(b.default_currency);
   if (b.default_locale !== undefined) out.default_locale = S.enm(...LOCALES)(b.default_locale);
+  if (b.powered_by !== undefined) out.powered_by = b.powered_by ? '1' : '0';
   if (b.default_country !== undefined) out.default_country = countryCode(b.default_country) || 'US';
   if (b.default_rate !== undefined) out.default_rate = String(S.int(0, 1e9)(b.default_rate));
   if (b.mail_copy_me !== undefined) out.mail_copy_me = S.bool(b.mail_copy_me) ? '1' : '0';

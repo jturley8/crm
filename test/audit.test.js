@@ -112,3 +112,12 @@ test('the owner can change their own password even when CRM_PASSWORD is set', as
   const r = await api.post('/password', { current: 'correct-horse-battery', next: 'a-brand-new-password' }); assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal((await api.post('/password', { current: 'a-brand-new-password', next: 'correct-horse-battery' })).status, 200);
 });
+
+test('client pages credit BoxToBox.tech, and the credit can be hidden', async () => {
+  const id = await inv(A), token = (await api.get('/invoices/' + id)).data.token;
+  const page = async () => (await T.raw('GET', '/pay/' + token)).text();
+  assert.match(await page(), /Powered by <a href="https:\/\/boxtobox\.tech"/);
+  await api.put('/settings', { powered_by: 0 }); assert.doesNotMatch(await page(), /Powered by/);
+  await api.put('/settings', { powered_by: 1 }); assert.match(await page(), /BoxToBox\.tech/);
+  assert.match(await (await T.raw('GET', '/')).text(), /BoxToBox\.tech/);
+});
