@@ -26,9 +26,18 @@
   apply();
   if (mq.addEventListener) mq.addEventListener('change', apply); else mq.addListener(apply);
   window.addEventListener('resize', () => { if (mq.matches) measure(); });
+  if (window.ResizeObserver) new ResizeObserver(() => { if (mq.matches) measure(); }).observe(bar);   // also after sign-in, when the bar first gets a size
   // keep the current section's link in view in the scrolling row
   const showCurrent = () => { if (!mq.matches) return; const a = nav.querySelector('a.on'); if (!a) return; const l = a.offsetLeft - 12, r = a.offsetLeft + a.offsetWidth + 12; if (l < nav.scrollLeft || r > nav.scrollLeft + nav.clientWidth) nav.scrollTo({ left: Math.max(0, a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2), behavior: 'smooth' }); };
   window.addEventListener('hashchange', () => setTimeout(showCurrent, 120)); setTimeout(showCurrent, 400);
   // brand is a link home on phones (the company name is hidden there to save room)
   brand.addEventListener('click', () => { if (document.body.classList.contains('mbar')) location.hash = '#/'; });
+  // the sticky footer sits at the bottom of the screen; sticky save bars sit just above it instead of behind it
+  const foot = document.getElementById('foot'), root = document.documentElement;
+  if (foot && window.ResizeObserver) new ResizeObserver(() => root.style.setProperty('--footh', foot.offsetHeight + 'px')).observe(foot);
+  // tables fill their space, and only become a sideways-scrolling box when they are too wide to fit
+  const main = document.getElementById('main'); let fitQ = 0;
+  const fit = () => { fitQ = 0; main.querySelectorAll('table').forEach(t => { if (t.closest('.csvwrap,.rbtable')) return; t.classList.remove('tw'); const w = t.parentElement.clientWidth; if (w && t.offsetWidth > w + 1) t.classList.add('tw'); }); };
+  const fitSoon = () => { if (!fitQ) fitQ = requestAnimationFrame(fit); };
+  if (main) { new MutationObserver(fitSoon).observe(main, { childList: true, subtree: true }); window.addEventListener('resize', fitSoon); }
 })();
