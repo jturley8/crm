@@ -45,7 +45,7 @@ function renderInvoicePage(inv, { paidFlag, cancelled, admin } = {}) {
   const badge = inv.display_status.toUpperCase();
   return `<!doctype html><html lang="${esc(L)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Invoice ${esc(inv.number)}</title>
-<style>${pageCss(acc)}</style></head><body><div class="sheet">${admin ? `<p class="noprint" style="margin:0 0 14px"><a href="/#/invoice/${inv.id}">← Back to the CRM</a> <span class="muted">· this is what your client sees</span></p>` : ''}
+<style>${pageCss(acc)}</style></head><body><div class="sheet">${admin ? `<p class="noprint" style="margin:0 0 14px"><a href="/#/invoice/${inv.id}" target="_top">← Back to the CRM</a> <span class="muted">· this is what your client sees</span></p>` : ''}
 ${paidFlag ? '<div class="note ok noprint">Thank you — your payment is being processed and this invoice will update shortly.</div>' : ''}
 ${cancelled ? '<div class="note warn noprint">Payment was cancelled. You can try again below.</div>' : ''}
 <div class="top"><div>${co.logo && LO.show_logo ? `<img src="/logo/${co.id}?v=${co.logo_v}" alt="${esc(co.name)}" style="max-height:70px;max-width:240px;display:block;margin-bottom:8px">` : `<h1>${esc(co.name)}</h1>`}${LO.show_company_details ? `<div class="muted" style="white-space:pre-line">${co.logo && LO.show_logo ? '<b>' + esc(co.name) + '</b>\n' : ''}${esc(co.address)}${co.email ? '\n' + esc(co.email) : ''}${LO.show_company_tax_id && co.tax_id ? '\nTax ID: ' + esc(co.tax_id) : ''}</div>` : ''}</div>

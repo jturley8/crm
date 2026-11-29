@@ -648,6 +648,30 @@ async function timeView() {
   });
 }
 
+/* ---------- preview a draft before it goes out ---------- */
+const pvSmall = () => matchMedia('(max-width:700px)').matches;   // phones: PDFs don't display well in a frame, so use a new tab
+let pvWin = null;                                                   // tab opened up front on phones (it must open on the tap itself)
+function previewDoc(kind, id, token, onSend) {
+  const pdf = `/api/${kind}s/${id}/pdf`, page = (kind === 'invoice' ? '/pay/' : '/quote/') + token;
+  if (pvWin && !pvWin.closed) { pvWin.location = pdf; pvWin = null; return; }
+  if (pvSmall()) { window.open(pdf, '_blank'); return; }
+  const root = $('#modalRoot'), back = document.createElement('div');
+  back.className = 'back pvback';
+  back.innerHTML = `<div class="pv" role="dialog" aria-label="Preview"><div class="pvbar"><div class="seg" role="tablist"><button type="button" class="on" data-pv="pdf" role="tab" aria-selected="true">PDF</button><button type="button" data-pv="page" role="tab" aria-selected="false">Client page</button></div>
+    <span class="muted grow">This is what your client will get. Opening it here doesn't count as them viewing it.</span>
+    <a class="btn" id="pvOpen" href="${pdf}" target="_blank" rel="noopener">Open in new tab</a>${onSend ? `<button class="btn primary" id="pvSend">Send ${kind}</button>` : ''}<button class="btn" data-x>Close</button></div>
+    <iframe class="pvframe" src="${pdf}" title="Preview"></iframe></div>`;
+  root.appendChild(back);
+  const fr = back.querySelector('iframe'), close = () => back.remove();
+  back.querySelector('[data-x]').onclick = close;
+  back.onclick = e => { if (e.target === back) close(); };
+  back.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => {
+    back.querySelectorAll('[data-pv]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
+    const u = b.dataset.pv === 'pdf' ? pdf : page; fr.src = u; $('#pvOpen').href = u;
+  });
+  if (onSend) $('#pvSend').onclick = () => { close(); onSend(); };
+}
+
 /* ---------- invoices ---------- */
 /* ---------- quick invoice (guided) ---------- */
 async function quickInvoice(preContact) {
@@ -766,7 +790,7 @@ async function invoiceEditor(id) {
     const hint = isNew ? 'Fill in the lines, then save. You can send it from the next screen.' : voided ? 'This invoice is void and no longer counts as owed.' : draft ? 'Check the lines, then send it to your client.' : paidUp ? 'Paid in full. Nothing more to do.' : late ? `Overdue by ${daysLate} day${daysLate === 1 ? '' : 's'}. Send a reminder or record a payment.` : inv.paid > 0 ? 'Part paid. Record the rest when it arrives.' : 'Sent. Record the payment when it arrives.';
     const payBtn = primary => `<button class="btn ${primary ? 'primary' : ''}" id="pay">Record payment</button>`;
     const emailed = (inv.events || []).some(e => e.type === 'emailed');
-    const main = isNew ? '' : draft ? '<button class="btn primary" id="sendNow">Send invoice</button>' : voided ? '' : late && open ? '<button class="btn primary" id="remind">Send reminder</button>' + payBtn(false) : open ? payBtn(true) + `<button class="btn" id="mailInv">${emailed ? 'Email again' : 'Email invoice'}</button>` : `<button class="btn" id="mailInv">Email invoice</button>`;
+    const main = isNew ? '' : draft ? '<button class="btn" id="preview">Preview</button><button class="btn primary" id="sendNow">Send invoice</button>' : voided ? '' : late && open ? '<button class="btn primary" id="remind">Send reminder</button>' + payBtn(false) : open ? payBtn(true) + `<button class="btn" id="mailInv">${emailed ? 'Email again' : 'Email invoice'}</button>` : `<button class="btn" id="mailInv">Email invoice</button>`;
     const share = isNew ? '' : `<details class="menu"><summary class="btn">Share</summary><div class="pop"><a href="/pay/${inv.token}" target="_blank">View as your client sees it</a><button type="button" id="copy">Copy pay link</button><a href="/api/invoices/${inv.id}/pdf" target="_blank">Download PDF</a></div></details>`;
     const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop"><button type="button" id="dup">Duplicate as new draft</button>${['sent', 'paid'].includes(inv.status) ? '<button type="button" id="credit">Issue credit note</button>' : ''}${inv.status !== 'draft' && !voided ? '<button type="button" id="unsend">Move back to draft</button>' : ''}${draft ? '<button type="button" class="dangerItem" id="delinv">Delete draft</button>' : ''}${!draft && !voided ? '<button type="button" class="dangerItem" id="void">Void invoice</button>' : ''}</div></details>`;
     view(`<div class="bar"><h1 class="grow">${isNew ? 'New invoice' : esc(inv.number)} ${isNew ? '' : badge(inv.display_status)}</h1>${main}${share}${more}</div>
@@ -788,7 +812,7 @@ async function invoiceEditor(id) {
     <p><button class="btn sm" id="addrow">+ Add line</button> ${!isNew && inv.status === 'draft' && can('expenses') ? '<button class="btn sm" id="addexp">+ Billable expenses</button>' : ''}</p>
     <div class="two"><div class="field"><label>Notes (shown on invoice)</label><textarea id="f_notes">${esc(inv.notes)}</textarea></div><div class="totals" id="totals"></div></div>
     <div class="field internal"><label>Private notes <span class="muted">(only you see these — never shown to the client)</span></label><textarea id="f_inotes" placeholder="e.g. client disputes line 3, waiting on PO">${esc(inv.internal_notes || '')}</textarea></div>
-    ${locked ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button>' : ''}<span class="muted">${draft ? '' : 'Changes to a sent invoice update what the client sees.'}</span></div>`}
+    ${locked ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}<span class="muted">${draft ? '' : 'Changes to a sent invoice update what the client sees.'}</span></div>`}
     ${!isNew ? `<h2>Payments</h2>${inv.payments.length ? `<table><tbody>${inv.payments.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc(p.method)}</td><td>${esc(p.method === 'stripe' ? 'card/bank via Stripe' : p.reference.startsWith('manual-') ? '' : p.reference)}</td><td class="r">${money(p.amount, inv.currency, L)}</td><td class="r"><span class="link" data-delpay="${p.id}">✕</span></td></tr>`).join('')}</tbody></table>` : '<div class="muted">No payments yet</div>'}
       ${inv.balance > 0 && inv.status !== 'draft' ? '<p><button class="btn" id="pay2">Record payment</button></p>' : ''}
       ${inv.status === 'sent' ? `<p><label><input type="checkbox" id="pauseRem" ${inv.reminders_paused ? 'checked' : ''}> Pause automatic reminders for this invoice</label></p>` : ''}
@@ -815,7 +839,7 @@ async function invoiceEditor(id) {
     if (isNew) { iid = (await post('/invoices', body)).id; } else await put('/invoices/' + id, body);
     if (quiet) return true;
     toast('Saved');
-    if (isNew) location.hash = '#/invoice/' + iid + (send ? '?send=1' : ''); else invoiceEditor(id);
+    if (isNew) location.hash = '#/invoice/' + iid + (send === 'preview' ? '?preview=1' : send ? '?send=1' : ''); else invoiceEditor(id);
     return true;
   }
   function wire() {
@@ -843,6 +867,12 @@ async function invoiceEditor(id) {
     $('#save') && ($('#save').onclick = guard(() => save(false)));
     $('#saveSend') && ($('#saveSend').onclick = guard(() => save(true)));
     $('#sendNow') && ($('#sendNow').onclick = guard(sendFlow));
+    $('#preview') && ($('#preview').onclick = guard(async () => {
+      if (pvSmall()) pvWin = window.open('', '_blank');
+      let ok = false;
+      try { ok = isNew ? await save('preview') : await save(false, true) && (previewDoc('invoice', id, inv.token, guard(sendFlow)), true); }
+      finally { if (!ok && pvWin) { pvWin.close(); pvWin = null; } }
+    }));
     $('#unsend') && ($('#unsend').onclick = guard(async () => { await post(`/invoices/${id}/status`, { status: 'draft' }); invoiceEditor(id); }));
     $('#void') && ($('#void').onclick = guard(async () => { if (await confirmBox('Void this invoice? It will no longer count as owed.')) { await post(`/invoices/${id}/status`, { status: 'void' }); invoiceEditor(id); } }));
     $('#delinv') && ($('#delinv').onclick = guard(async () => { if (await confirmBox('Delete this draft?')) { await del('/invoices/' + id); location.hash = '#/invoices'; } }));
@@ -885,6 +915,7 @@ async function invoiceEditor(id) {
   let mailFlowRef = () => { };
   render();
   if (!isNew && inv.status === 'draft' && qs().get('send') === '1') { history.replaceState(null, '', '#/invoice/' + id); guard(sendFlow)(); }
+  if (!isNew && qs().get('preview') === '1') { history.replaceState(null, '', '#/invoice/' + id); previewDoc('invoice', id, inv.token, inv.status === 'draft' ? guard(sendFlow) : null); }
 }
 
 /* ---------- quotes ---------- */
@@ -916,7 +947,7 @@ async function quoteEditor(id) {
     const stt = q.status, draft = isNew || stt === 'draft', conv = !!q.converted_invoice_id, declined = stt === 'declined', accepted = stt === 'accepted';
     const at = conv ? 3 : accepted ? 2 : declined ? -1 : draft ? 0 : 1;
     const hint = isNew ? 'Fill in the lines, then save. You can send it from the next screen.' : conv ? `Converted to invoice ${q.invoice_number || ''}.` : declined ? 'The client declined. Reopen it if they change their mind.' : accepted ? 'Accepted. Turn it into an invoice when you are ready to bill.' : draft ? 'Check the lines, then send it to your client.' : q.display_status === 'expired' ? 'This quote has expired. Update the date and send it again, or reopen it.' : 'Sent. Mark it accepted when the client agrees.';
-    const main = isNew ? '' : conv ? `<a class="btn primary" href="#/invoice/${q.converted_invoice_id}">Open invoice ${esc(q.invoice_number || '')}</a>` : draft ? '<button class="btn primary" id="sendQuote">Send quote</button>' : accepted ? '<button class="btn primary" id="convert">Convert to invoice</button>' : declined ? '<button class="btn primary" id="reopen">Reopen</button>' : '<button class="btn primary" id="markAcc">Mark accepted</button><button class="btn" id="mailQuote">Email again</button>';
+    const main = isNew ? '' : conv ? `<a class="btn primary" href="#/invoice/${q.converted_invoice_id}">Open invoice ${esc(q.invoice_number || '')}</a>` : draft ? '<button class="btn" id="preview">Preview</button><button class="btn primary" id="sendQuote">Send quote</button>' : accepted ? '<button class="btn primary" id="convert">Convert to invoice</button>' : declined ? '<button class="btn primary" id="reopen">Reopen</button>' : '<button class="btn primary" id="markAcc">Mark accepted</button><button class="btn" id="mailQuote">Email again</button>';
     const share = isNew ? '' : `<details class="menu"><summary class="btn">Share</summary><div class="pop"><a href="/quote/${q.token}" target="_blank">View as your client sees it</a><button type="button" id="copy">Copy quote link</button><a href="/api/quotes/${q.id}/pdf" target="_blank">Download PDF</a></div></details>`;
     const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop">${!draft && !conv && !declined && !accepted ? '<button type="button" id="markDec">Mark declined</button>' : ''}${!conv && (accepted || stt === 'sent') ? '<button type="button" id="reopen2">Move back to sent</button>' : ''}${!conv && !accepted ? '<button type="button" id="convert2">Convert to invoice now</button>' : ''}${!conv ? '<button type="button" class="dangerItem" id="delq">Delete quote</button>' : ''}</div></details>`;
     view(`<div class="bar"><h1 class="grow">${isNew ? 'New quote' : esc(q.number)} ${isNew ? '' : badge(q.display_status)}</h1>${main}${share}${more}</div>
@@ -935,7 +966,7 @@ async function quoteEditor(id) {
     <div class="two"><div class="field"><label>Notes / scope (shown on the quote)</label><textarea id="f_notes">${esc(q.notes)}</textarea></div><div class="totals" id="totals"></div></div>
     <div class="field internal"><label>Private notes <span class="muted">(only you see these — never shown to the client)</span></label><textarea id="f_inotes" placeholder="e.g. they also asked about backups">${esc(q.internal_notes || '')}</textarea></div>
     ${isNew ? '' : filesCard('quote', +id, { mail: true })}
-    ${frozen ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button>' : ''}</div>`}`);
+    ${frozen ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}</div>`}`);
     if (frozen) document.querySelectorAll('#rows input,#rows textarea,#f_project,#f_cur,#f_issue,#f_until,#f_taxl,#f_tax,#f_notes').forEach(el => el.disabled = true);
     wire(); recalc();
   };
@@ -952,7 +983,7 @@ async function quoteEditor(id) {
   async function save(send, quiet) {
     const body = readForm();
     if (!body.items.some(i => i.description || i.unit_price)) { toast('Add at least one line', true); return false; }
-    if (isNew) { const r = await post('/quotes', body); toast('Quote created'); location.hash = '#/quote/' + r.id + (send === true ? '?send=1' : ''); return true; }
+    if (isNew) { const r = await post('/quotes', body); toast('Quote created'); location.hash = '#/quote/' + r.id + (send === true ? '?send=1' : send === 'preview' ? '?preview=1' : ''); return true; }
     await put('/quotes/' + id, body); if (quiet) return true; toast('Saved'); quoteEditor(id); return true;
   }
   async function sendFlow() {            // draft -> saved -> emailed, or marked sent with the link copied when email is not set up
@@ -972,6 +1003,12 @@ async function quoteEditor(id) {
     $('#save') && ($('#save').onclick = guard(() => save(false)));
     $('#saveSend') && ($('#saveSend').onclick = guard(() => save(true)));
     $('#sendQuote') && ($('#sendQuote').onclick = guard(sendFlow));
+    $('#preview') && ($('#preview').onclick = guard(async () => {
+      if (pvSmall()) pvWin = window.open('', '_blank');
+      let ok = false;
+      try { ok = isNew ? await save('preview') : await save(false, true) && (previewDoc('quote', id, q.token, guard(sendFlow)), true); }
+      finally { if (!ok && pvWin) { pvWin.close(); pvWin = null; } }
+    }));
     const setStatus = guard(async st => { await post(`/quotes/${id}/status`, { status: st }); quoteEditor(id); });
     $('#markAcc') && ($('#markAcc').onclick = () => setStatus('accepted'));
     $('#markDec') && ($('#markDec').onclick = () => setStatus('declined'));
@@ -1001,6 +1038,7 @@ async function quoteEditor(id) {
   }
   render();
   if (!isNew && q.status === 'draft' && qs().get('send') === '1') { history.replaceState(null, '', '#/quote/' + id); guard(sendFlow)(); }
+  if (!isNew && qs().get('preview') === '1') { history.replaceState(null, '', '#/quote/' + id); previewDoc('quote', id, q.token, q.status === 'draft' ? guard(sendFlow) : null); }
 }
 
 /* ---------- users & groups ---------- */

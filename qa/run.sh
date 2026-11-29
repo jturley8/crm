@@ -36,6 +36,7 @@ step list-views listviews.py
 step list-tools listtools.py
 step recent recent.py
 step rates rates.py
+step preview preview.py
 step pick-client pickclient.py
 step timeline timeline.py
 step reports-print reports_print.py

@@ -143,6 +143,8 @@ test('public enquiry form: off by default, creates a lead, blocks bots, rate lim
   const page = await (await T.raw('GET', '/enquiry')).text(); assert.match(page, /Talk to us/);
   assert.equal((await T.raw('GET', '/enquiry')).headers.get('x-frame-options'), null); assert.match((await T.raw('GET', '/enquiry')).headers.get('content-security-policy'), /frame-ancestors \*/);
   assert.equal((await T.raw('GET', '/')).headers.get('x-frame-options'), 'DENY');
+  for (const u of ['/pay/abc', '/quote/abc', '/api/invoices/1/pdf', '/api/quotes/1/pdf']) { const h = (await T.raw('GET', u)).headers; assert.equal(h.get('x-frame-options'), 'SAMEORIGIN', u); assert.match(h.get('content-security-policy'), /frame-ancestors 'self'/, u); }
+  for (const u of ['/pay/abc/x', '/api/invoices/1', '/api/invoices/1/pdfx']) assert.equal((await T.raw('GET', u)).headers.get('x-frame-options'), 'DENY', u);
   const tok = page.match(/name="t" value="([^"]+)"/)[1], co = page.match(/name="co" value="(\d+)"/)[1];
   const send = (o = {}) => T.raw('POST', '/enquiry', new URLSearchParams({ co, t: tok, name: 'Web Visitor', email: 'visitor@web.example', company: 'Webco', message: 'Need help with Google Workspace', ...o }).toString(), { 'content-type': 'application/x-www-form-urlencoded' });
   assert.equal((await send()).status, 400, 'too fast');
