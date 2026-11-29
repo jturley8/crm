@@ -140,11 +140,13 @@ function linkOrganization(d, isUpdate) {
     d.company = o ? o.name : name;
   }
 }
+// other areas read these lists to pick a client; private notes stay with people who have contacts access (as on the single-record pages)
+const hideNotes = req => { const show = can(authUser(req), 'contacts'); return r => (show ? r : { ...r, notes: '' }); };
 api.get('/organizations', wrap((req, res) => {
   res.json(db.prepare(`SELECT o.*, (SELECT COUNT(*) FROM contacts WHERE organization_id=o.id) AS people,
     (SELECT COUNT(*) FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE c.organization_id=o.id AND p.status IN ('active','proposed')) AS open_projects,
     (SELECT GROUP_CONCAT(name, ', ') FROM (SELECT name FROM contacts WHERE organization_id=o.id ORDER BY id LIMIT 3)) AS people_names
-    FROM organizations o ORDER BY LOWER(o.name)`).all());
+    FROM organizations o ORDER BY LOWER(o.name)`).all().map(hideNotes(req)));
 }));
 api.get('/organizations/:id', wrap((req, res) => {
   const o = db.prepare('SELECT * FROM organizations WHERE id=?').get(req.params.id);
@@ -187,7 +189,7 @@ api.delete('/organizations/:id', wrap((req, res) => {
 }));
 api.get('/contacts', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT c.*,
   (SELECT COUNT(*) FROM projects WHERE contact_id=c.id AND status IN ('active','proposed')) AS open_projects
-  FROM contacts c WHERE (? IS NULL OR c.company_id=?) ORDER BY LOWER(COALESCE(NULLIF(c.company,''),c.name))`).all(co, co)); }));
+  FROM contacts c WHERE (? IS NULL OR c.company_id=?) ORDER BY LOWER(COALESCE(NULLIF(c.company,''),c.name))`).all(co, co).map(hideNotes(req))); }));
 // ---- duplicates and merging people ----
 const digits = v => String(v || '').replace(/\D/g, '');
 const normName = v => String(v || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();

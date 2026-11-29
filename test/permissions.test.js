@@ -74,6 +74,8 @@ test('bundled endpoints never leak data from areas the viewer cannot see', async
   T.setCookie(adminCk); await api.post('/users', { email: 'io', name: 'io', password: PW, group_id: g2.id }); await login('io');
   const c2 = (await api.get(`/contacts/${ids.c}`)).data;
   assert.deepEqual(c2.activities, []); assert.equal(c2.notes, '', 'private notes hidden from people without contacts access');
+  assert.equal((await api.get('/contacts')).data.find(x => x.id === ids.c).notes, '', 'private notes hidden in the people list too');
+  assert.equal((await api.get('/organizations')).data.find(x => x.id === ids.o).notes, '', 'and in the organizations list');
   assert.ok(c2.money.length > 0 && c2.money.every(x => x.kind !== 'quote'), 'money timeline shows invoices but not quotes to an invoices-only group');
   const dash = (await api.get('/dashboard')).data; assert.ok(dash.recent.length > 0); assert.deepEqual(dash.tasks, []);
   T.setCookie(adminCk); const g3 = (await api.post('/groups', { name: 'expenses-only', perms: { expenses: 'view' } }));
