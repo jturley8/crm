@@ -28,7 +28,6 @@ api.get('/dashboard', wrap((req, res) => {
 const RB = require('../lib/reportbuilder')({ api, wrap, bad, db, invScoped, filterInvoices, toCSV: r => ctx.toCSV(r), today, actor });
 // ---------- invoice reports by email, on a schedule ----------
 const SCHED = { frequency: S.enm('daily', 'weekly', 'monthly'), weekday: S.int(0, 6), day: S.int(1, 28), hour: S.int(0, 23), company_id: S.fk('companies', true), active: S.bool };
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const schedOut = r => ({ ...r, active: !!r.active, report_name: db.prepare('SELECT name FROM saved_reports WHERE id=?').get(r.report_id)?.name || '' });
 function schedDue(r, now = new Date()) {                 // is this schedule due right now (business timezone), and not already sent today?
   const t = today(); if (r.last_sent === t || hourNow() < r.hour) return false;

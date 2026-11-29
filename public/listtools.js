@@ -133,7 +133,9 @@
       }
       if (act === 'category') { const v = await ask('Set category', { name: 'category', label: 'Category', list: LISTS.expense_categories || [] }, 'Set category'); const cat = String(v?.category || '').trim(); if (cat) { await each(r => put(c.api + r.id, { category: cat }), 'Updated'); if (typeof learnList === 'function') learnList('expense_categories', cat); } return; }
       if (act === 'billable' || act === 'notbillable') { await each(r => put(c.api + r.id, { billable: act === 'billable' ? 1 : 0 }), 'Updated'); return; }
-      if (act === 'email') { const to = recs.map(r => r.email).filter(Boolean); if (!to.length) return toast('None of them has an email address', true); location.href = 'mailto:?bcc=' + encodeURIComponent(to.join(',')); if (to.length < n) toast(`${n - to.length} without an email address left out`); return; }
+      if (act === 'email') { const to = recs.map(r => r.email).filter(Boolean); if (!to.length) return toast('None of them has an email address', true);
+        if (to.length > 40) { try { await navigator.clipboard.writeText(to.join(', ')); toast(`${to.length} addresses copied. Paste them into the BCC line of a new email.`); } catch { toast('Too many addresses for one email link. Select fewer, or use Export CSV.', true); } return; }   // mail apps cut off very long links
+        location.href = 'mailto:?bcc=' + encodeURIComponent(to.join(',')); if (to.length < n) toast(`${n - to.length} without an email address left out`); return; }
       if (act === 'vcf') { const cards = []; for (const r of recs) cards.push(await (await fetch(`/api/contacts/${r.id}/vcard.vcf`, { credentials: 'same-origin' })).text()); download(new Blob(cards, { type: 'text/vcard' }), `people-${today()}.vcf`); }
     }));
   }
