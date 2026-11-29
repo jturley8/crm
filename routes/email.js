@@ -2,7 +2,7 @@
 // Part of server.js, split out unchanged; see server.js for the load order. Shared names come in through ctx.
 module.exports = ctx => {
 const {
-  PassThrough, S, api, bad, blank, cfg, db, esc, explainMailError, fdate, firstOf, getCompany, getInvoiceBy, hexOk, hourNow, listInvoices, logEvent,
+  CURRENCIES, PassThrough, S, api, bad, blank, cfg, db, esc, explainMailError, fdate, firstOf, getCompany, getInvoiceBy, hexOk, hourNow, listInvoices, logEvent,
   logSentEmail, mailAvailable, mailOk, money, sendInvoicePdf, sendMail, today, wrap
 } = ctx;
 // ---------- email (SMTP) ----------
@@ -106,16 +106,32 @@ async function runReminders(force = false) {       // force = the user pressed "
 api.post('/reminders/run', wrap(async (req, res) => { if (!mailAvailable()) throw bad('Email is not configured'); res.json({ sent: await runReminders(true) }); }));
 
 // ---------- saved items + smart suggestions for line-item descriptions ----------
-api.get('/catalog', wrap((req, res) => res.json(db.prepare('SELECT * FROM catalog_items ORDER BY description').all())));
+const ratesOf = r => { try { const a = JSON.parse(r.rates || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+const catOut = r => ({ ...r, rates: ratesOf(r) });
+api.get('/catalog', wrap((req, res) => res.json(db.prepare('SELECT * FROM catalog_items ORDER BY description').all().map(catOut))));
+const cleanRates = v => {                            // [{label, currency, unit_price}] → checked JSON; a name may repeat across currencies, not within one
+  if (blank(v)) return '[]';
+  let a = v; if (typeof a === 'string') { try { a = JSON.parse(a); } catch { throw bad('The rates could not be read'); } }
+  if (!Array.isArray(a)) throw bad('Rates must be a list');
+  if (a.length > 30) throw bad('That is a lot of rates. Keep it to 30 or fewer');
+  const seen = new Set(), out = [];
+  for (const r of a) {
+    const label = S.str(60, true)(r && r.label), currency = blank(r && r.currency) ? '' : S.enm(...CURRENCIES)(String(r.currency).toUpperCase()), unit_price = S.int(-1e11, 1e11)(r && r.unit_price);
+    const k = label.toLowerCase() + '|' + currency; if (seen.has(k)) throw bad(`The rate "${label}"${currency ? ' in ' + currency : ''} is listed twice`); seen.add(k);
+    out.push({ label, currency, unit_price });
+  }
+  return JSON.stringify(out);
+};
 const catFields = (b, partial) => {
   const o = {}, take = (k, fn) => { if (!partial || k in b) o[k] = fn(b[k]); };
   take('description', S.str(300, true)); take('unit_price', S.int(-1e11, 1e11)); take('details', S.str(1000)); take('unit', S.str(30));
   take('kind', v => (v === 'product' ? 'product' : 'service')); take('active', v => (partial && blank(v) ? 1 : S.bool(v)));
+  take('rates', cleanRates); take('show_rate', v => (blank(v) ? 1 : S.bool(v)));
   return o;
 };
 api.post('/catalog', wrap((req, res) => {            // also used by the ★ on an invoice line: an existing name just gets its price updated
   const b = { kind: 'service', active: 1, ...req.body }, o = catFields(b, false);
-  const r = db.prepare(`INSERT INTO catalog_items (description, unit_price, details, unit, kind, active) VALUES (@description,@unit_price,@details,@unit,@kind,@active)
+  const r = db.prepare(`INSERT INTO catalog_items (description, unit_price, details, unit, kind, active, rates, show_rate) VALUES (@description,@unit_price,@details,@unit,@kind,@active,@rates,@show_rate)
     ON CONFLICT(description) DO UPDATE SET unit_price=excluded.unit_price`).run(o);
   res.json({ ok: true, id: r.lastInsertRowid || db.prepare('SELECT id FROM catalog_items WHERE description=?').get(o.description).id });
 }));
@@ -123,15 +139,15 @@ api.put('/catalog/:id', wrap((req, res) => {
   const row = db.prepare('SELECT * FROM catalog_items WHERE id=?').get(req.params.id); if (!row) throw bad('Not found', 404);
   const o = { ...row, ...catFields(req.body, true) };
   if (db.prepare('SELECT 1 FROM catalog_items WHERE description=? AND id<>?').get(o.description, row.id)) throw bad('Another item already has that name');
-  db.prepare('UPDATE catalog_items SET description=@description, unit_price=@unit_price, details=@details, unit=@unit, kind=@kind, active=@active WHERE id=@id').run(o);
+  db.prepare('UPDATE catalog_items SET description=@description, unit_price=@unit_price, details=@details, unit=@unit, kind=@kind, active=@active, rates=@rates, show_rate=@show_rate WHERE id=@id').run(o);
   res.json({ ok: true });
 }));
 api.delete('/catalog/:id', wrap((req, res) => { db.prepare('DELETE FROM catalog_items WHERE id=?').run(req.params.id); res.json({ ok: true }); }));
 // ranked: saved items first, then this client's past lines (most recent price), then everything else by how often it's used
 api.get('/item-suggestions', wrap((req, res) => {
   const cid = +req.query.contact_id || 0, out = new Map();
-  const add = (d, p, source) => { const k = String(d).trim().toLowerCase(); if (k && !out.has(k)) out.set(k, { description: String(d).trim(), unit_price: p, source }); };
-  for (const r of db.prepare('SELECT description, unit_price FROM catalog_items WHERE active=1 ORDER BY description').all()) add(r.description, r.unit_price, 'saved');
+  const add = (d, p, source, extra) => { const k = String(d).trim().toLowerCase(); if (k && !out.has(k)) out.set(k, { description: String(d).trim(), unit_price: p, source, ...extra }); };
+  for (const r of db.prepare('SELECT description, unit_price, rates, show_rate FROM catalog_items WHERE active=1 ORDER BY description').all()) add(r.description, r.unit_price, 'saved', ratesOf(r).length ? { rates: ratesOf(r), show_rate: r.show_rate } : undefined);
   const hist = `SELECT description, unit_price, COUNT(*) n, MAX(id) last FROM (
       SELECT ii.id, ii.description, ii.unit_price, i.contact_id FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.status<>'void'
       UNION ALL SELECT qi.id+1000000000, qi.description, qi.unit_price, q.contact_id FROM quote_items qi JOIN quotes q ON q.id=qi.quote_id) WHERE description<>''`;
