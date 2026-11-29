@@ -70,3 +70,17 @@ test('payments on a void invoice cannot be removed', async () => {
   const r = await api.del('/payments/' + pid); assert.equal(r.status, 400); assert.match(r.data.error, /void/);
   assert.equal((await api.get('/invoices/' + i)).data.payments.length, 1);
 });
+
+test('products and services can have several rates, per currency, and they are offered on invoice lines', async () => {
+  const id = (await api.post('/catalog', { description: 'Site visit', unit_price: 15000, rates: [{ label: 'Standard', currency: 'USD', unit_price: 15000 }, { label: 'After hours', currency: 'USD', unit_price: 22500 }, { label: 'Standard', currency: 'GBP', unit_price: 12000 }] })).data.id;
+  let it = (await api.get('/catalog')).data.find(x => x.id === id);
+  assert.equal(it.rates.length, 3); assert.equal(it.show_rate, 1);
+  const sug = (await api.get('/item-suggestions')).data.find(x => x.description === 'Site visit'); assert.equal(sug.rates.length, 3);
+  assert.equal((await api.put('/catalog/' + id, { rates: [{ label: 'A', currency: 'USD', unit_price: 1 }, { label: 'a', currency: 'USD', unit_price: 2 }] })).status, 400, 'same name twice in one currency');
+  assert.equal((await api.put('/catalog/' + id, { rates: [{ label: 'A', currency: 'XYZ', unit_price: 1 }] })).status, 400, 'unknown currency');
+  assert.equal((await api.put('/catalog/' + id, { rates: [{ label: '', unit_price: 1 }] })).status, 400, 'a rate needs a name');
+  assert.equal((await api.put('/catalog/' + id, { rates: [{ label: 'Any', currency: '', unit_price: 9900 }], show_rate: 0 })).status, 200);
+  it = (await api.get('/catalog')).data.find(x => x.id === id); assert.deepEqual(it.rates, [{ label: 'Any', currency: '', unit_price: 9900 }]); assert.equal(it.show_rate, 0);
+  await api.post('/catalog', { description: 'Site visit', unit_price: 16000 });       // the ★ on a line updates the standard price only
+  it = (await api.get('/catalog')).data.find(x => x.id === id); assert.equal(it.unit_price, 16000); assert.equal(it.rates.length, 1);
+});

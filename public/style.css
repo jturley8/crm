@@ -947,3 +947,7 @@ th.pickc,td.pickc{width:34px;padding-right:4px!important}
 @media(max-width:700px){body.mbar #topbar .mbsearch{display:none}}
 /* ---------- wide screens: a slimmer top bar (it mostly repeats the page name) ---------- */
 @media(min-width:901px){#topbar{min-height:46px;padding-top:4px;padding-bottom:4px}#topbar #areaTag{font-size:14px}#topbar #userBtn{min-height:36px}}
+
+/* rates editor on a product or service */
+.rates .rt{display:grid;grid-template-columns:minmax(0,1fr) 130px 120px auto;gap:8px;margin-bottom:8px;align-items:center}
+@media(max-width:640px){.rates .rt{grid-template-columns:1fr 1fr;}.rates .rt .rtl{grid-column:1/-1}}

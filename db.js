@@ -316,6 +316,8 @@ addCol('companies', 'credit_prefix', "TEXT DEFAULT 'CN-'"); addCol('companies', 
 addCol('invoice_items', 'details', "TEXT NOT NULL DEFAULT ''"); addCol('quote_items', 'details', "TEXT NOT NULL DEFAULT ''");
 addCol('catalog_items', 'kind', "TEXT NOT NULL DEFAULT 'service'"); addCol('catalog_items', 'details', "TEXT NOT NULL DEFAULT ''");
 addCol('catalog_items', 'unit', "TEXT NOT NULL DEFAULT ''"); addCol('catalog_items', 'active', 'INTEGER NOT NULL DEFAULT 1');
+addCol('catalog_items', 'rates', "TEXT NOT NULL DEFAULT '[]'");          // JSON [{label, currency ('' = any), unit_price}]: one item, several prices
+addCol('catalog_items', 'show_rate', 'INTEGER NOT NULL DEFAULT 1');      // put the chosen rate's name in the line's notes
 db.exec(`
 CREATE TABLE IF NOT EXISTS user_groups (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, perms TEXT NOT NULL DEFAULT '{}', is_admin INTEGER NOT NULL DEFAULT 0);

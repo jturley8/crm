@@ -101,6 +101,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
     const root = $('#modalRoot');
     const input = f => {
       const v = vals[f.name] ?? f.default ?? '';
+      if (f.type === 'rates') return `<div class="rates" data-rates>${(Array.isArray(vals[f.name]) ? vals[f.name] : []).map(rateRow).join('')}<button type="button" class="btn sm" data-addrate>+ Add a rate</button></div>`;
       if (f.type === 'points') return `<div class="points" data-pts>${(Array.isArray(vals[f.name]) ? vals[f.name] : []).map(ptRow).join('')}<button type="button" class="btn sm" data-addpt>+ Add email or phone</button><datalist id="dl_ptlabel">${listOf('point_labels').map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>`;
       if (f.type === 'select' && f.managed) return `<select name="${f.name}" data-managed="${f.managed}">${managedOptions(f.managed, v)}</select>`;
       if (f.type === 'select') return `<select name="${f.name}">${f.options.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
@@ -111,7 +112,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
     };
     const fieldHtml = f => f.type === 'section' ? `<h2 class="fsec">${esc(f.label)}</h2>` : f.type === 'note' ? `<div class="field note">${f.html}</div>` : f.type === 'checkbox'
       ? `<div class="field cb"><label>${input(f)} ${esc(f.label)}</label></div>`
-      : `<div class="field ${f.type === 'textarea' || f.type === 'points' || f.wide ? 'wide' : ''}"><label>${esc(f.label)}</label>${input(f)}</div>`;
+      : `<div class="field ${f.type === 'textarea' || f.type === 'points' || f.type === 'rates' || f.wide ? 'wide' : ''}"><label>${esc(f.label)}</label>${input(f)}</div>`;
     let form, dirty = false;
     if (page) {
       const acts = `<div class="actions"><button type="button" class="btn" data-x>Cancel</button><button class="btn primary">${submit}</button></div>`;
@@ -139,6 +140,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
       const out = {};
       for (const f of fields) {
         if (f.type === 'note' || f.type === 'section') continue;
+        if (f.type === 'rates') { out[f.name] = [...form.querySelectorAll('[data-rates] .rt')].map(r => ({ label: r.querySelector('.rtl').value.trim(), currency: r.querySelector('select').value, unit_price: toMinor(r.querySelector('.rtp').value) })).filter(x => x.label); continue; }
         if (f.type === 'points') { out[f.name] = [...form.querySelectorAll('[data-pts] .pt')].map(r => ({ kind: r.querySelector('select').value, label: r.querySelector('.ptl').value.trim(), value: r.querySelector('.ptv').value.trim() })).filter(x => x.value); continue; }
         const el = form.elements[f.name];
         if (f.managed && el.value === '__add__') { out[f.name] = ''; continue; }
@@ -146,9 +148,20 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
       }
       close(out);
     };
+    form.addEventListener('click', e => {                     // rates editor: add and remove rows
+      const add = e.target.closest('[data-addrate]'), rm = e.target.closest('[data-rmrate]');
+      if (add) { add.insertAdjacentHTML('beforebegin', rateRow()); add.previousElementSibling.querySelector('.rtl').focus(); }
+      if (rm) rm.closest('.rt').remove();
+    });
     form.querySelector('input,select,textarea')?.focus();
   });
 }
+const rateRow = (r = {}) => `<div class="rt"><input class="rtl" maxlength="60" placeholder="Rate name (Standard, After hours, UK…)" value="${esc(r.label || '')}" aria-label="Rate name"><select aria-label="Currency"><option value="">Any currency</option>${CURRENCIES.map(c => `<option ${c === r.currency ? 'selected' : ''}>${c}</option>`).join('')}</select><input class="rtp" inputmode="decimal" placeholder="Price" value="${r.unit_price == null ? '' : major(r.unit_price)}" aria-label="Price"><button type="button" class="btn sm" data-rmrate aria-label="Remove this rate">×</button></div>`;
+const rateSummary = r => {                                    // "3 rates · $150–$225 · £120"
+  if (!r.rates || !r.rates.length) return money(r.unit_price, S.default_currency);
+  const by = {}; for (const x of r.rates) (by[x.currency || S.default_currency] ??= []).push(x.unit_price);
+  return `${r.rates.length} rates · ` + Object.entries(by).map(([c, ps]) => { const lo = Math.min(...ps), hi = Math.max(...ps); return lo === hi ? money(lo, c) : `${money(lo, c)}–${money(hi, c)}`; }).join(' · ');
+};
 const clientLabel = c => c.company && c.company !== c.name ? `${c.company} — ${c.name}` : (c.company || c.name);
 const confirmBox = msg => modal(msg, [], {}, { submit: 'Confirm' });
 
@@ -304,11 +317,29 @@ const view = html => {
   if (!can('invoices|quotes')) m.querySelectorAll('.listed').forEach(c => { if (c.querySelector('.prodlink')) c.remove(); });
   if (m.querySelector('.d')) {                                                          // line-item screens: smart suggestions
     const cur = () => (document.querySelector('#f_cur') || {}).value || 'USD';
-    m.insertAdjacentHTML('beforeend', `<datalist id="itemList">${ITEMS.map(x => `<option value="${esc(x.description)}" label="${esc(money(x.unit_price, cur()))}${x.source === 'saved' ? ' ★' : ''}"></option>`).join('')}</datalist>`);
+    const fits = x => (x.rates || []).filter(r => !r.currency || r.currency === cur());        // rates that suit this document's currency
+    const opts = () => ITEMS.flatMap(x => {
+      const rs = fits(x), star = x.source === 'saved' ? ' ★' : '';
+      if (!x.rates) return [`<option value="${esc(x.description)}" label="${esc(money(x.unit_price, cur()))}${star}"></option>`];
+      const base = `<option value="${esc(x.description)}" label="${esc(rs.length === 1 ? `${rs[0].label} · ${money(rs[0].unit_price, cur())}` : rs.length ? `${rs.length} rates: pick one below` : money(x.unit_price, cur()))}${star}"></option>`;
+      return [base, ...(rs.length > 1 ? rs.map(r => `<option value="${esc(x.description + ' — ' + r.label)}" label="${esc(money(r.unit_price, cur()))}${star}"></option>`) : [])];
+    }).join('');
+    m.insertAdjacentHTML('beforeend', `<datalist id="itemList">${opts()}</datalist>`);
     m.querySelectorAll('input.d').forEach(i => i.setAttribute('list', 'itemList'));
-    m.addEventListener('change', e => {                                                 // picking a known item fills the price if it's still empty
+    m.addEventListener('change', e => {                                                 // currency changed: offer that currency's rates
+      if (e.target.id === 'f_cur' && $('#itemList')) $('#itemList').innerHTML = opts();
+    }, { signal: viewAbort.signal });
+    const useRate = (tr, x, r) => {                                                     // a rate was chosen: name stays the item's, price is the rate's
+      const d = tr.querySelector('input.d'), p = tr.querySelector('input.p'), n = tr.querySelector('textarea.n');
+      d.value = x.description; if (p) { p.value = major(r.unit_price); p.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (n && +(x.show_rate ?? 1)) { const cur0 = n.value.trim(); if (!cur0.split('\n')[0].startsWith(r.label)) { n.value = cur0 ? r.label + '\n' + cur0 : r.label; n.dispatchEvent(new Event('input', { bubbles: true })); } }
+    };
+    m.addEventListener('change', e => {                                                 // picking a known item fills the price (and a rate, when it has them)
       if (!e.target.matches('input.d')) return;
-      const hit = ITEMS.find(x => x.description.toLowerCase() === e.target.value.trim().toLowerCase()), p = e.target.closest('tr').querySelector('input.p');
+      const v = e.target.value.trim().toLowerCase(), tr = e.target.closest('tr'), p = tr.querySelector('input.p');
+      const hit = ITEMS.find(x => x.description.toLowerCase() === v);
+      if (hit && hit.rates) { const rs = fits(hit); if (rs.length === 1) return useRate(tr, hit, rs[0]); if (rs.length > 1) return toast(`${hit.description} has ${rs.length} rates. Pick one from the list.`); }
+      if (!hit) { for (const x of ITEMS) for (const r of fits(x)) if ((x.description + ' — ' + r.label).toLowerCase() === v) return useRate(tr, x, r); }
       if (hit && p && !(toMinor(p.value) > 0)) { p.value = major(hit.unit_price); p.dispatchEvent(new Event('input', { bubbles: true })); }
     }, { signal: viewAbort.signal });
     m.addEventListener('click', async e => {                                            // ★ saves a line to your saved items
@@ -1389,21 +1420,23 @@ async function productForm(p = {}) {
   const v = await modal(p.id ? 'Edit product or service' : 'New product or service', [
     { name: 'description', label: 'Name (shown on invoices and quotes)' },
     { name: 'kind', label: 'Type', type: 'select', options: [['service', 'Service'], ['product', 'Product']] },
-    { name: 'price', label: 'Price (per unit)' },
+    { name: 'price', label: 'Standard price (per unit)' },
     { name: 'unit', label: 'Unit', type: 'select', options: [['', '— None —'], ...PRODUCT_UNITS] },
+    { name: 'rates', label: 'Rates (optional): different prices for the same item, for example after hours, or per currency or country', type: 'rates' },
+    { name: 'show_rate', label: 'Put the chosen rate\'s name in the line\'s notes on invoices and quotes', type: 'checkbox' },
     { name: 'details', label: 'Details (for your reference)', type: 'textarea' },
     { name: 'active', label: 'Suggest on new invoices and quotes', type: 'select', options: [['1', 'Yes'], ['0', 'No — keep it, but hide it']] }],
-    p.id ? { ...p, price: (p.unit_price / 100).toFixed(2), active: String(p.active) } : { kind: 'service', active: '1' });
+    p.id ? { ...p, price: (p.unit_price / 100).toFixed(2), active: String(p.active), show_rate: p.show_rate ?? 1 } : { kind: 'service', active: '1', show_rate: 1, rates: [] });
   if (!v) return false;
   if (!v.description.trim()) { toast('Give it a name', true); return false; }
-  const body = { description: v.description, kind: v.kind, unit: v.unit, details: v.details, active: +v.active, unit_price: toMinor(v.price) };
+  const body = { description: v.description, kind: v.kind, unit: v.unit, details: v.details, active: +v.active, unit_price: toMinor(v.price), rates: v.rates, show_rate: v.show_rate };
   if (p.id) await put('/catalog/' + p.id, body); else await post('/catalog', body);
   return true;
 }
 async function productsView() {
   const rows = await get('/catalog');
   view(`<div class="bar"><h1 class="grow">Products &amp; services</h1><input id="pq" type="search" placeholder="Search…" aria-label="Search products and services" style="max-width:220px"><button class="btn primary" id="new">+ Add</button></div>
-  ${rows.length ? `<table><thead><tr><th>Name</th><th>Type</th><th>Unit</th><th class="r">Price</th><th></th></tr></thead><tbody id="pbody">${rows.map(r => `<tr data-s="${esc((r.description + ' ' + r.details).toLowerCase())}" class="${r.active ? '' : 'faded'}"><td><b>${esc(r.description)}</b>${r.active ? '' : ' <span class="tag">hidden</span>'}${r.details ? `<div class="muted">${esc(r.details)}</div>` : ''}</td><td>${r.kind === 'product' ? 'Product' : 'Service'}</td><td>${esc(r.unit || '—')}</td><td class="r">${money(r.unit_price, S.default_currency)}</td><td class="r"><span class="link" data-edit="${r.id}">Edit</span> · <span class="link" data-del="${r.id}">Remove</span></td></tr>`).join('')}</tbody></table>`
+  ${rows.length ? `<table><thead><tr><th>Name</th><th>Type</th><th>Unit</th><th class="r">Price</th><th></th></tr></thead><tbody id="pbody">${rows.map(r => `<tr data-s="${esc((r.description + ' ' + r.details).toLowerCase())}" class="${r.active ? '' : 'faded'}"><td><b>${esc(r.description)}</b>${r.active ? '' : ' <span class="tag">hidden</span>'}${r.details ? `<div class="muted">${esc(r.details)}</div>` : ''}</td><td>${r.kind === 'product' ? 'Product' : 'Service'}</td><td>${esc(r.unit || '—')}</td><td class="r">${esc(rateSummary(r))}</td><td class="r"><span class="link" data-edit="${r.id}">Edit</span> · <span class="link" data-del="${r.id}">Remove</span></td></tr>`).join('')}</tbody></table>`
     : '<div class="empty">Nothing here yet. Add the services or products you bill often and they will be suggested as you type invoice and quote lines.<br><br><button class="btn primary" id="new2">+ Add your first one</button></div>'}`);
   subline([plural(rows.length, 'item'), rows.some(r => !r.active) ? plural(rows.filter(r => !r.active).length, 'hidden', 'hidden') : '']);
   const add = guard(async () => { if (await productForm()) productsView(); });
