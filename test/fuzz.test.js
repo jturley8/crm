@@ -5,9 +5,12 @@ const { boot } = require('./helpers');
 let T;
 before(async () => { T = await boot({ smtp: false }); await T.login(); await T.api.post('/contacts', { name: 'A', email: 'a@b.co' }); });
 after(() => T.close());
-const src = fs.readFileSync(__dirname + '/../server.js', 'utf8');
+const path = require('path');                 // routes live in routes/ and lib/ since the split; read every server file, not just the loader
+const src = ['server.js', ...['routes', 'lib'].flatMap(d => fs.readdirSync(path.join(__dirname, '..', d)).filter(f => f.endsWith('.js')).map(f => d + '/' + f))]
+  .map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
 const routes = [...src.matchAll(/api\.(get|post|put|delete)\('([^']+)'/g)].map(m => [m[1], m[2]]).filter(([m, p]) => !/logout|login|backups|export|reminders|integrations\/(stripe|test)|setup-status\/dismiss|2fa|revoke|users\/:id$|^\/password$|^\/account\/sessions/.test(p) || m === 'get');
 const bodies = [undefined, {}, [], 'x', null, { id: 'x', name: 5, amount: 'abc', items: 'no', status: {}, contact_id: 'zzz', company_id: -1 }, { items: [null, 1, { qty: 'a' }], currency: 'XXX', date: 'nope' }, { name: 'x'.repeat(100000) }, JSON.parse('{"__proto__":{"admin":1},"constructor":{"prototype":{"x":1}}}')];
+test('the route list is not empty', () => assert.ok(routes.length > 100, `only ${routes.length} routes found`));
 test('no route returns 5xx for malformed input (' + routes.length + ' routes)', async () => {
   const bad = [];
   for (const [m, p] of routes) for (const id of ['1', 'abc', '-5', '99999999999999999999']) for (const b of (m === 'get' || m === 'delete') ? [undefined] : bodies) {
