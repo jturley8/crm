@@ -13,7 +13,7 @@
     "release": "node scripts/release.js"
   },
   "keywords": [],
-  "author": "",
+  "author": "BoxToBox.tech (https://boxtobox.tech)",
   "license": "ISC",
   "dependencies": {
     "bcryptjs": "^3.0.3",
