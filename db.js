@@ -429,6 +429,24 @@ function upgradeNames() {
   })();
 }
 upgradeNames();
+// prospects: researched companies and people who are not leads yet; promoted to a lead when they reply or agree to talk
+db.exec(`
+CREATE TABLE IF NOT EXISTS prospects (
+  id INTEGER PRIMARY KEY,
+  company_id INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+  org_name TEXT NOT NULL DEFAULT '', first_name TEXT DEFAULT '', last_name TEXT DEFAULT '', role TEXT DEFAULT '',
+  email TEXT DEFAULT '', phone TEXT DEFAULT '', website TEXT DEFAULT '', city TEXT DEFAULT '', country TEXT DEFAULT '', sector TEXT DEFAULT '', size_note TEXT DEFAULT '',
+  fit_reason TEXT DEFAULT '', source_url TEXT DEFAULT '', notes TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',        -- new | contacted | replied | meeting | not_interested | do_not_contact
+  last_contacted TEXT DEFAULT '', next_follow_up TEXT DEFAULT '', emails_sent INTEGER DEFAULT 0,
+  deal_id INTEGER REFERENCES deals(id) ON DELETE SET NULL,
+  unsub_token TEXT NOT NULL DEFAULT '',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_prospects_status ON prospects(status);
+CREATE INDEX IF NOT EXISTS idx_prospects_email ON prospects(email);
+CREATE TABLE IF NOT EXISTS do_not_contact (email TEXT PRIMARY KEY COLLATE NOCASE, reason TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+`);
 addCol('invoices', 'internal_notes', "TEXT DEFAULT ''");
 addCol('quotes', 'internal_notes', "TEXT DEFAULT ''");
 const getCompany = id => db.prepare('SELECT * FROM companies WHERE id=?').get(id) || db.prepare('SELECT * FROM companies ORDER BY id LIMIT 1').get();

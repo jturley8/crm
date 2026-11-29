@@ -41,6 +41,7 @@ require('./routes/billing')(ctx);
 require('./routes/data')(ctx);
 require('./routes/documents')(ctx);
 require('./routes/email')(ctx);
+require('./routes/prospects')(ctx);
 require('./routes/quotes')(ctx);
 require('./routes/tools')(ctx);
 
