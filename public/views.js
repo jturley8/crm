@@ -17,6 +17,7 @@
     expenses: { modes: [L, G, C, ['categories', 'Categories']] },
     tasks: { modes: [L, ['calendar', 'Calendar']] },
     products: { modes: [L, G, C] },
+    prospects: { modes: [L, G, C] },
   };
   const narrow = () => matchMedia('(max-width:640px)').matches;
   const prefName = (P, page) => P.pref || 'view:' + (P.key ? P.key() : page);
@@ -136,7 +137,7 @@
       fields.push(td.querySelector('.badge') ? `<div class="vf vb">${td.innerHTML}</div>` : `<div class="vf"><span class="vl">${esc(H[i].t)}</span><span class="vv">${td.innerHTML}</span></div>`);
     });
     const href = tr.dataset.href;
-    return `<div class="vcard ${esc(tr.className)}" ${href ? `data-href="${esc(href)}" tabindex="0" role="link"` : ''} ${tr.dataset.s ? `data-s="${esc(tr.dataset.s)}"` : ''}><div class="vt">${c[pi].innerHTML}</div>${fields.join('')}${acts.length ? `<div class="vact">${acts.join('')}</div>` : ''}</div>`;
+    return `<div class="vcard ${esc(tr.className)}" ${href ? `data-href="${esc(href)}" tabindex="0" role="link"` : ''} ${tr.dataset.id ? `data-id="${esc(tr.dataset.id)}"` : ''} ${tr.dataset.st ? `data-st="${esc(tr.dataset.st)}"` : ''} ${tr.dataset.s ? `data-s="${esc(tr.dataset.s)}"` : ''}><div class="vt">${c[pi].innerHTML}</div>${fields.join('')}${acts.length ? `<div class="vact">${acts.join('')}</div>` : ''}</div>`;
   }
   function toCards(tbl) {
     const H = heads(tbl), pi = H.findIndex(h => h.t && !h.chk);
@@ -247,7 +248,7 @@
   function enhance() {
     const m = document.getElementById('main'); if (!m) return;
     const bar = m.querySelector('.bar'); if (!bar || bar.dataset.vw) return;
-    const mm = location.hash.match(/^#\/(contacts|projects|invoices|quotes|time|expenses|tasks|products)(?:\?|$)/); if (!mm) return;
+    const mm = location.hash.match(/^#\/(contacts|projects|invoices|quotes|time|expenses|tasks|products|prospects)(?:\?|$)/); if (!mm) return;
     const page = mm[1], P = PAGES[page];
     if (page === 'tasks' && qs().get('f') === 'done') return;
     bar.dataset.vw = '1';

@@ -53,22 +53,6 @@ api.put('/prospects/:id', wrap((req, res) => {
   db.prepare(`UPDATE prospects SET ${k.map(x => x + '=?').join(',')} WHERE id=?`).run(...Object.values(d), row.id); res.json({ ok: true });
 }));
 api.delete('/prospects/:id', wrap((req, res) => { byId(req.params.id); db.prepare('DELETE FROM prospects WHERE id=?').run(req.params.id); res.json({ ok: true }); }));
-api.post('/prospects/import', wrap((req, res) => {            // { rows: [...], dry_run? } — duplicates (same email, or same website with no email) are skipped
-  const rows = Array.isArray(req.body.rows) ? req.body.rows : null; if (!rows) throw bad('No rows to import');
-  if (rows.length > 2000) throw bad('Import at most 2000 prospects at a time');
-  const res_ = { created: 0, skipped: 0, errors: [] }, seen = new Set(), co = scope(req);
-  db.transaction(() => rows.forEach((r, i) => {
-    try {
-      const d = clean(r, SCHEMA), key = norm(d.email) || siteKey(d.website) || '';
-      if (key && seen.has(key)) { res_.skipped++; return; } if (key) seen.add(key);
-      if (duplicate(d)) { res_.skipped++; return; }
-      if (req.body.dry_run) { if (!(d.org_name || '').trim() && !d.first_name && !d.last_name && !r.name) throw bad('Give the prospect a company or a name'); res_.created++; return; }
-      insert(r, co); res_.created++;
-    } catch (e) { res_.errors.push({ row: i + 1, error: e.message }); }
-  }))();
-  res.json(res_);
-}));
-
 // ---- outreach ----
 const fill = (t, p, co, s) => String(t || '').replace(/\{(first_name|company|org|my_company|booking_link)\}/g, (_, k) => ({ first_name: p.first_name || 'there', company: p.org_name || '', org: p.org_name || '', my_company: co.from_name || co.name, booking_link: s.booking_url || '' }[k]));
 const DEFAULT_SUBJECT = 'IT support for {company}', DEFAULT_BODY = "Hi {first_name},\n\nI'm an IT consultant working with small and mid-sized firms on Microsoft 365 and Google Workspace administration, security and day-to-day support. If {company} could use an extra pair of hands, I'd be glad to talk it through.\n\nIf it's easier, you can pick a time that suits you here: {booking_link}\n\nBest,\n{my_company}";
@@ -104,5 +88,7 @@ app.get('/unsubscribe/:token', wrap((req, res) => { const p = byToken(req.params
 app.post('/unsubscribe/:token', express_urlencoded(), wrap((req, res) => { const p = byToken(req.params.token); if (!p) return res.status(404).send(page('This link is no longer valid.')); optOut(p); res.send(page('Done. You will not hear from us again.')); }));
 function express_urlencoded() { return ctx.express.urlencoded({ extended: false, limit: '1kb' }); }
 
+// the shared spreadsheet import (routes/tools.js) saves prospects through these
+ctx.prospectDuplicate = d => duplicate(d); ctx.prospectInsert = (row, co) => insert(row, co);
 Object.assign(ctx, { PROSPECT_STATUSES: STATUSES, PROSPECT_LABEL: LABEL });
 };

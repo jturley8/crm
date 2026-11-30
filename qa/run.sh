@@ -28,6 +28,7 @@ step zoom zoom.py
 step formpages formpages.py
 step palette palette.py
 step csv-import csv_import.py
+step prospects-views prospects_views.py
 step stepper stepper.py
 step mobile-new mobile_new.py
 step report-builder report_builder.py

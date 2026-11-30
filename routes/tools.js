@@ -29,6 +29,7 @@ const IMPORT_FIELDS = {
   contacts: ['first_name', 'last_name', 'name', 'company', 'email', 'phone', 'job_title', 'street', 'address2', 'city', 'region', 'postcode', 'country', 'currency', 'tax_id', 'notes', 'status'],
   leads: ['lead_first_name', 'lead_last_name', 'lead_name', 'lead_company', 'lead_email', 'lead_phone', 'title', 'source', 'value', 'stage', 'note'],
   expenses: ['date', 'vendor', 'category', 'amount', 'currency', 'notes'],
+  prospects: ['org_name', 'first_name', 'last_name', 'name', 'role', 'email', 'phone', 'website', 'city', 'country', 'sector', 'size_note', 'fit_reason', 'source_url', 'notes'],
 };
 function importDate(v, fmt) {
   v = String(v || '').trim(); if (!v) return '';
@@ -52,6 +53,7 @@ api.post('/import/rows', wrap((req, res) => {
     contacts: (r) => (r.email && db.prepare('SELECT 1 FROM contacts WHERE lower(email)=lower(?) UNION SELECT 1 FROM contact_points WHERE kind=\'email\' AND lower(value)=lower(?)').get(r.email, r.email))
       || (!r.email && r.name && db.prepare('SELECT 1 FROM contacts WHERE lower(name)=lower(?) AND lower(company)=lower(?)').get(r.name, r.company || '')),
     leads: (r) => r.lead_email && db.prepare('SELECT 1 FROM deals WHERE lower(lead_email)=lower(?)').get(r.lead_email),
+    prospects: (r) => ctx.prospectDuplicate(r),
     expenses: (r) => db.prepare('SELECT 1 FROM expenses WHERE date=? AND lower(vendor)=lower(?) AND amount=?').get(r.date, r.vendor || '', r.amount),
   }[type];
   const go = db.transaction(() => {
@@ -62,6 +64,7 @@ api.post('/import/rows', wrap((req, res) => {
         let pts = Array.isArray(raw.points) ? raw.points.slice(0, 20).map(x => ({ kind: x?.kind === 'phone' ? 'phone' : 'email', label: String(x?.label || '').trim().slice(0, 30), value: String(x?.value || '').trim().slice(0, 200) })).filter(x => x.value) : [];
         if (type === 'contacts') pts = pts.filter(x => { if (x.kind !== 'email') return true; try { S.email(x.value); return true; } catch { return false; } }).filter(x => x.kind !== 'email' || x.value.toLowerCase() !== String(r.email || '').toLowerCase());   // an extra that is not a real email, or repeats the main one, is dropped
         if (type === 'contacts' && pts.length) r.points = pts;
+        else if (type === 'prospects' && pts.length) r.notes = [r.notes, ...pts.map(x => `${x.label || (x.kind === 'email' ? 'Email' : 'Phone')}: ${x.value}`)].filter(Boolean).join('\n');   // a prospect holds one email and one phone too
         else if (type === 'leads' && pts.length) r.note = [r.note, ...pts.map(x => `${x.label || (x.kind === 'email' ? 'Email' : 'Phone')}: ${x.value}`)].filter(Boolean).join('\n');   // a lead holds one email and one phone, so the rest go into its note
         if (!Object.keys(r).length) return;               // blank line
         if (type === 'contacts') {
@@ -71,6 +74,9 @@ api.post('/import/rows', wrap((req, res) => {
           if (r.currency) r.currency = r.currency.toUpperCase(); if (r.currency && !CURRENCIES.includes(r.currency)) delete r.currency;
           if (co) r.company_id = co;
           r.name ||= [r.first_name, r.last_name].filter(Boolean).join(' ');
+        } else if (type === 'prospects') {
+          if (!r.org_name && !r.name && !r.first_name && !r.last_name) throw bad('No company or name');
+          if (r.email) S.email(r.email);
         } else if (type === 'leads') {
           if (!r.lead_name && !r.lead_first_name && !r.lead_last_name && !r.lead_company && !r.title) throw bad('No name, company or title');
           if (r.value) r.value = importMoney(r.value);
@@ -79,10 +85,10 @@ api.post('/import/rows', wrap((req, res) => {
           r.date = importDate(r.date, date_format) || today(); if (!r.amount) throw bad('No amount'); r.amount = importMoney(r.amount);
           if (r.currency) { r.currency = r.currency.toUpperCase(); if (!CURRENCIES.includes(r.currency)) delete r.currency; }
         }
-        const sig = type === 'contacts' ? key(r.email || r.name, r.company) : type === 'leads' ? key(r.lead_email || r.lead_name || r.lead_company || r.title) : key(r.date, r.vendor, r.amount);
+        const sig = type === 'prospects' ? key(r.email || r.website || r.org_name, r.org_name) : type === 'contacts' ? key(r.email || r.name, r.company) : type === 'leads' ? key(r.lead_email || r.lead_name || r.lead_company || r.title) : key(r.date, r.vendor, r.amount);
         if (seen.has(sig) || exists(r)) { out.skipped.push({ line, reason: 'Already exists' }); return; }
         seen.add(sig);
-        if (type === 'contacts') createRow('contacts', r); else if (type === 'leads') createDeal(r, co); else createRow('expenses', r);
+        if (type === 'contacts') createRow('contacts', r); else if (type === 'prospects') ctx.prospectInsert(r, co); else if (type === 'leads') createDeal(r, co); else createRow('expenses', r);
         out.created++;
       } catch (e) { out.errors.push({ line, reason: e.message }); }
     });

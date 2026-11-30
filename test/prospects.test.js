@@ -15,13 +15,14 @@ test('a prospect needs a company or name; duplicates by email or website are ref
   const p = (await api.get('/prospects/' + a.id)).data; assert.equal(p.status, 'new'); assert.equal(p.who, 'Ann Fox');
 });
 
-test('import skips duplicates, reports bad rows, and dry run changes nothing', async () => {
-  const rows = [{ org_name: 'Law One', email: 'hi@lawone.example' }, { org_name: 'Law One again', email: 'HI@lawone.example' }, { org_name: 'Site Only', website: 'https://www.siteonly.example/about' }, { email: 'bad' }, { org_name: 'Ann dup', email: 'ann@fox.example' }];
-  const dry = (await api.post('/prospects/import', { rows, dry_run: true })).data; assert.equal(dry.created, 2); assert.equal(dry.skipped, 2); assert.equal(dry.errors.length, 1);
+test('the spreadsheet import takes prospects: skips duplicates, reports bad rows, and a dry run saves nothing', async () => {
+  const rows = [{ org_name: 'Law One', email: 'hi@lawone.example' }, { org_name: 'Law One again', email: 'HI@lawone.example' }, { org_name: 'Site Only', website: 'https://www.siteonly.example/about' }, { email: 'bad' }, { org_name: 'Ann dup', email: 'ann@fox.example' }, { org_name: 'Two Emails', email: 'a@two.example', points: [{ kind: 'email', label: 'Office', value: 'b@two.example' }] }];
+  const dry = (await api.post('/import/rows', { type: 'prospects', rows, dry_run: true })).data; assert.equal(dry.created, 3); assert.equal(dry.skipped.length, 2); assert.equal(dry.errors.length, 1);
   const before = (await api.get('/prospects')).data.length;
-  const r = (await api.post('/prospects/import', { rows })).data; assert.equal(r.created, 2);
-  assert.equal((await api.get('/prospects')).data.length, before + 2);
-  assert.equal((await api.post('/prospects/import', { rows: [{ org_name: 'X', website: 'siteonly.example' }] })).data.skipped, 1);
+  const r = (await api.post('/import/rows', { type: 'prospects', rows })).data; assert.equal(r.created, 3);
+  const all = (await api.get('/prospects')).data; assert.equal(all.length, before + 3);
+  assert.match(all.find(x => x.org_name === 'Two Emails').notes, /Office: b@two\.example/);
+  assert.equal((await api.post('/import/rows', { type: 'prospects', rows: [{ org_name: 'X', website: 'siteonly.example' }] })).data.skipped.length, 1);
 });
 
 test('sending needs a booking link, adds an opt-out footer, and schedules a follow-up', async () => {
