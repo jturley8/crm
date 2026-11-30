@@ -1278,7 +1278,6 @@ async function accountView() {      // password, two-factor and signed-in device
       <label>Email (you sign in with this)<input name="email" type="text" inputmode="email" value="${esc(a.email)}" autocomplete="username" required></label>
       <label>Phone<input name="phone" type="tel" value="${esc(a.phone)}" autocomplete="tel"></label>
       <label>Job title<input name="job_title" value="${esc(a.job_title)}" autocomplete="organization-title"></label>
-      <label id="profCurL" hidden>Current password (needed to change your sign-in email)<input name="current" type="password" autocomplete="current-password"></label>
       <div class="full"><button class="btn primary" id="profSave">Save details</button></div>
     </form>
     <h4>Password</h4>
@@ -1289,8 +1288,7 @@ async function accountView() {      // password, two-factor and signed-in device
     <h4>Signed-in devices</h4>
     <table><tbody>${a.sessions.map(x => `<tr><td>${esc((x.ua || 'Unknown device').slice(0, 60))}${x.current ? ' <span class="badge">this device</span>' : ''}</td><td class="muted">${esc(x.ip || '')}</td><td class="muted">${esc(ago(x.created))}</td></tr>`).join('')}</tbody></table>
     ${a.sessions.length > 1 ? '<p><button class="btn sm" id="revoke">Sign out other devices</button></p>' : ''}`;
-    const pf = $('#prof'), curL = $('#profCurL');
-    pf.email.oninput = () => { curL.hidden = pf.email.value.trim().toLowerCase() === a.email.toLowerCase(); };
+    const pf = $('#prof');
     pf.phone.onchange = async () => {      // tidy and check the number as soon as it's typed, like contacts
       const el = pf.phone; if (!el.value.trim()) { el.classList.remove('bad'); el.title = ''; return; }
       try { const r = await get(`/phone/format?number=${encodeURIComponent(el.value)}`); el.value = r.value; el.classList.toggle('bad', !r.valid); el.title = r.valid ? '' : 'This number looks incomplete. Add the area code, or + and the country code.'; } catch { /* keep what was typed */ }
@@ -1299,7 +1297,10 @@ async function accountView() {      // password, two-factor and signed-in device
     pf.onsubmit = guard(async e => {
       e.preventDefault();
       const body = Object.fromEntries(['first_name', 'last_name', 'email', 'phone', 'job_title'].map(k => [k, pf[k].value]));
-      if (!curL.hidden) body.current = pf.current.value;
+      if (body.email.trim().toLowerCase() !== a.email.toLowerCase()) {      // changing the sign-in email: confirm with the current password
+        const v = await modal('Confirm your password', [{ name: 'current', label: `Current password (to change your sign-in to ${body.email.trim()})`, type: 'password' }], {}, { submit: 'Save details' });
+        if (!v) return; body.current = v.current;
+      }
       const r = await put('/account/profile', body);
       Object.assign(ME, { name: r.name, first_name: r.first_name, email: r.email }); paintMe();
       toast('Details saved'); loadAcct();

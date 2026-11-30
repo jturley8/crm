@@ -12,9 +12,13 @@ with sync_playwright() as p:
         assert 'Your profile' in pg.inner_text('#main h1')
         first='Jason' if W>900 else 'Jay'
         pg.fill('#prof [name=first_name]',first); pg.fill('#prof [name=last_name]','Turley'); pg.fill('#prof [name=job_title]','IT consultant'); pg.fill('#prof [name=phone]','+1 310 555 0100')
-        assert pg.locator('#profCurL').is_hidden(), 'password only asked for when the email changes'
-        pg.fill('#prof [name=email]','jason@example.com'); assert pg.locator('#profCurL').is_visible()
-        pg.fill('#prof [name=email]','admin'); assert pg.locator('#profCurL').is_hidden()
+        # typing a new email doesn't move anything; the password is asked for in a pop-up on Save
+        top=lambda: pg.evaluate("[...document.querySelectorAll('#prof input')].map(e=>Math.round(e.getBoundingClientRect().top)).join(',')")
+        before=top(); pg.fill('#prof [name=email]','a.really.long.address.for.testing@boxtobox-consulting.example.com'); assert top()==before, (before, top())
+        assert pg.locator('#prof [name=current]').count()==0
+        pg.click('#profSave'); pg.wait_for_selector('#modalRoot input[name=current]'); pg.click('#modalRoot [data-x]')
+        pg.wait_for_timeout(300); assert pg.locator('#modalRoot input[name=current]').count()==0
+        pg.fill('#prof [name=email]','admin')
         pg.click('#profSave')
         end=time.time()+6
         while time.time()<end and first+' Turley' not in pg.text_content('#userWho'): pg.wait_for_timeout(150)
