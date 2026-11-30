@@ -1,7 +1,7 @@
 // Prospects: companies and people you have researched but not yet talked to. Outreach email, follow-ups, opt-out, and promotion to a lead.
 // Part of server.js; shared names come in through ctx.
 module.exports = ctx => {
-const { S, api, app, bad, cfg, clean, createDeal, db, esc, explainMailError, getCompany, getSettings, logSentEmail, mailOk, nowSql, parseRecipients, scope, sendMail, setSetting, splitName, today, token, wrap } = ctx;
+const { S, actor, api, app, bad, cfg, clean, createDeal, db, esc, explainMailError, getCompany, getSettings, logSentEmail, mailOk, nowSql, parseRecipients, scope, sendMail, setSetting, splitName, today, token, wrap } = ctx;
 const STATUSES = ['new', 'contacted', 'replied', 'meeting', 'not_interested', 'do_not_contact'];
 const LABEL = { new: 'New', contacted: 'Contacted', replied: 'Replied', meeting: 'Meeting', not_interested: 'Not interested', do_not_contact: 'Do not contact' };
 const SCHEMA = { org_name: S.str(200), first_name: S.str(100), last_name: S.str(100), role: S.str(120), email: S.email, phone: S.str(60), website: S.str(300), city: S.str(100), country: S.str(60),
@@ -52,23 +52,13 @@ api.put('/prospects/:id', wrap((req, res) => {
   d.updated_at = nowSql(); const k = Object.keys(d);
   db.prepare(`UPDATE prospects SET ${k.map(x => x + '=?').join(',')} WHERE id=?`).run(...Object.values(d), row.id); res.json({ ok: true });
 }));
-api.delete('/prospects/:id', wrap((req, res) => { byId(req.params.id); db.prepare('DELETE FROM prospects WHERE id=?').run(req.params.id); res.json({ ok: true }); }));
-api.post('/prospects/import', wrap((req, res) => {            // { rows: [...], dry_run? } — duplicates (same email, or same website with no email) are skipped
-  const rows = Array.isArray(req.body.rows) ? req.body.rows : null; if (!rows) throw bad('No rows to import');
-  if (rows.length > 2000) throw bad('Import at most 2000 prospects at a time');
-  const res_ = { created: 0, skipped: 0, errors: [] }, seen = new Set(), co = scope(req);
-  db.transaction(() => rows.forEach((r, i) => {
-    try {
-      const d = clean(r, SCHEMA), key = norm(d.email) || siteKey(d.website) || '';
-      if (key && seen.has(key)) { res_.skipped++; return; } if (key) seen.add(key);
-      if (duplicate(d)) { res_.skipped++; return; }
-      if (req.body.dry_run) { if (!(d.org_name || '').trim() && !d.first_name && !d.last_name && !r.name) throw bad('Give the prospect a company or a name'); res_.created++; return; }
-      insert(r, co); res_.created++;
-    } catch (e) { res_.errors.push({ row: i + 1, error: e.message }); }
-  }))();
-  res.json(res_);
+api.get('/prospects/:id/timeline', wrap((req, res) => res.json(db.prepare('SELECT id,type,text,date,by FROM activities WHERE prospect_id=? ORDER BY date DESC, id DESC LIMIT 500').all(byId(req.params.id).id))));
+api.post('/prospects/:id/notes', wrap((req, res) => {
+  const p = byId(req.params.id), text = S.str(5000)(req.body.text);
+  if (!text) throw bad('Write a note first');
+  db.prepare("INSERT INTO activities (prospect_id,type,text,date,by) VALUES (?,'note',?,?,?)").run(p.id, text, today(), actor.getStore()?.name || ''); res.json({ ok: true });
 }));
-
+api.delete('/prospects/:id', wrap((req, res) => { byId(req.params.id); db.prepare('DELETE FROM activities WHERE prospect_id=?').run(req.params.id); db.prepare('DELETE FROM prospects WHERE id=?').run(req.params.id); res.json({ ok: true }); }));
 // ---- outreach ----
 const fill = (t, p, co, s) => String(t || '').replace(/\{(first_name|company|org|my_company|booking_link)\}/g, (_, k) => ({ first_name: p.first_name || 'there', company: p.org_name || '', org: p.org_name || '', my_company: co.from_name || co.name, booking_link: s.booking_url || '' }[k]));
 const DEFAULT_SUBJECT = 'IT support for {company}', DEFAULT_BODY = "Hi {first_name},\n\nI'm an IT consultant working with small and mid-sized firms on Microsoft 365 and Google Workspace administration, security and day-to-day support. If {company} could use an extra pair of hands, I'd be glad to talk it through.\n\nIf it's easier, you can pick a time that suits you here: {booking_link}\n\nBest,\n{my_company}";
@@ -86,7 +76,7 @@ api.post('/prospects/:id/send', wrap(async (req, res) => {
   catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
   const next = String(b.next_follow_up || '') || addDays(+s.follow_up_days || 5);
   db.prepare("UPDATE prospects SET status=CASE WHEN status='new' THEN 'contacted' ELSE status END, last_contacted=?, next_follow_up=?, emails_sent=emails_sent+1, updated_at=? WHERE id=?").run(today(), next, nowSql(), p.id);
-  logSentEmail({ deal_id: p.deal_id || null, to: p.email, subject, text }); res.json({ ok: true, next_follow_up: next });
+  logSentEmail({ deal_id: p.deal_id || null, prospect_id: p.id, to: p.email, subject, text }); res.json({ ok: true, next_follow_up: next });
 }));
 api.post('/prospects/:id/promote', wrap((req, res) => {         // becomes a lead in the Leads pipeline; the prospect stays, linked to it
   const p = byId(req.params.id); if (p.deal_id) return res.json({ id: p.deal_id, existing: true });
@@ -104,5 +94,7 @@ app.get('/unsubscribe/:token', wrap((req, res) => { const p = byToken(req.params
 app.post('/unsubscribe/:token', express_urlencoded(), wrap((req, res) => { const p = byToken(req.params.token); if (!p) return res.status(404).send(page('This link is no longer valid.')); optOut(p); res.send(page('Done. You will not hear from us again.')); }));
 function express_urlencoded() { return ctx.express.urlencoded({ extended: false, limit: '1kb' }); }
 
+// the shared spreadsheet import (routes/tools.js) saves prospects through these
+ctx.prospectDuplicate = d => duplicate(d); ctx.prospectInsert = (row, co) => insert(row, co);
 Object.assign(ctx, { PROSPECT_STATUSES: STATUSES, PROSPECT_LABEL: LABEL });
 };

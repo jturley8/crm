@@ -10,7 +10,7 @@ with sync_playwright() as p:
     def go(h): pg.goto(B+'#/'+h); pg.wait_for_timeout(800)
     # week grid edit
     pg.evaluate("localStorage.setItem('view:time','week')"); go('time')
-    inp=pg.locator('input.wkin[data-p]').nth(7)   # 2nd project Mon
+    inp=pg.locator('input.wkin[data-p]:not([readonly])').nth(7)   # an editable cell (some days hold several entries and are locked)
     pid=inp.get_attribute('data-p'); d=inp.get_attribute('data-d'); print('cell',pid,d)
     inp.fill('2.5'); inp.press('Tab'); pg.wait_for_timeout(700)
     print('total',pg.locator('[data-gt]').inner_text())

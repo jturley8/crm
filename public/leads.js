@@ -573,21 +573,24 @@ function parseCSV(text) {
 const CSV_TARGETS = {
   contacts: [['first_name', 'First name', /^first|given|forename/], ['last_name', 'Last name', /^last|sur|family/], ['name', 'Full name (if not split)', /^(full )?name$|contact name/], ['company', 'Organization / company', /company|organi[sz]ation|business|employer/], ['email', 'Email', /e-?mail/], ['phone', 'Phone', /phone|mobile|tel|cell/], ['job_title', 'Job title', /title|position|role/], ['street', 'Street', /street|address ?1|^address$/], ['address2', 'Address line 2', /address ?2|suite|unit/], ['city', 'City', /city|town/], ['region', 'State / region', /state|region|county|province/], ['postcode', 'Postcode / ZIP', /zip|post ?code|postal/], ['country', 'Country', /country/], ['currency', 'Currency', /currency/], ['tax_id', 'Tax / VAT ID', /tax|vat/], ['notes', 'Notes', /note|comment/], ['status', 'Status (lead / client / inactive)', /status/]],
   leads: [['lead_first_name', 'First name', /^first|given/], ['lead_last_name', 'Last name', /^last|sur|family/], ['lead_name', 'Full name (if not split)', /^(full )?name$|contact/], ['lead_company', 'Company', /company|organi[sz]ation/], ['lead_email', 'Email', /e-?mail/], ['lead_phone', 'Phone', /phone|mobile|tel/], ['title', 'Lead title', /title|subject|deal/], ['source', 'Source', /source|channel/], ['value', 'Value', /value|amount|worth/], ['stage', 'Stage (new, contacted, meeting, proposal, won, lost)', /stage|status/], ['note', 'First note', /note|comment|message/]],
+  prospects: [['org_name', 'Company', /company|organi[sz]ation|business|firm|practice|studio/], ['first_name', 'First name', /^first|given|forename/], ['last_name', 'Last name', /^last|sur|family/], ['name', 'Full name (if not split)', /^(full )?name$|contact name/], ['role', 'Role', /role|title|position/], ['email', 'Email', /e-?mail/], ['phone', 'Phone', /phone|mobile|tel|cell/], ['website', 'Website', /web|url|site/], ['city', 'City', /city|town|location/], ['country', 'Country', /country/], ['sector', 'Sector', /sector|industry/], ['size_note', 'Size', /size|employees|staff/], ['fit_reason', 'Why they might need IT help', /why|reason|fit/], ['source_url', 'Source link', /source|link/], ['notes', 'Notes', /note|comment/]],
   expenses: [['date', 'Date', /date/], ['vendor', 'Vendor', /vendor|payee|supplier|merchant|description/], ['category', 'Category', /categor|type/], ['amount', 'Amount', /amount|total|cost|price/], ['currency', 'Currency', /currency/], ['notes', 'Notes', /note|memo|comment/]],
 };
 function csvCard() {
   if (!can('contacts|expenses', 'edit')) return '';
-  return `<div class="card" id="csvCard"><h3>Import from a spreadsheet (CSV)</h3><p class="muted">Bring in people, leads or expenses from FileMaker, Excel, Google Sheets or another CRM. Export them as CSV first. Nothing is saved until you have seen a check of every row, and anything already in the CRM (same email, or same date, vendor and amount for expenses) is skipped, so running it twice is safe.</p>
-  <div class="two"><div class="field"><label>What are you importing?</label><select id="csvType">${can('contacts', 'edit') ? '<option value="contacts">People (and their organizations)</option><option value="leads">Leads</option>' : ''}${can('expenses', 'edit') ? '<option value="expenses">Expenses</option>' : ''}</select></div>
+  return `<div class="card" id="csvCard"><h3>Import from a spreadsheet (CSV)</h3><p class="muted">Bring in people, leads, prospects or expenses from FileMaker, Excel, Google Sheets or another CRM. Export them as CSV first. Nothing is saved until you have seen a check of every row, and anything already in the CRM (same email, or same date, vendor and amount for expenses) is skipped, so running it twice is safe.</p>
+  <div class="two"><div class="field"><label>What are you importing?</label><select id="csvType">${can('contacts', 'edit') ? '<option value="contacts">People (and their organizations)</option><option value="leads">Leads</option><option value="prospects">Prospects (companies to approach)</option>' : ''}${can('expenses', 'edit') ? '<option value="expenses">Expenses</option>' : ''}</select></div>
   <div class="field"><label>CSV file</label><input type="file" id="csvFile" accept=".csv,.tsv,.txt,text/csv"></div></div>
   <div id="csvMap" class="hidden"></div><div id="csvOut"></div></div>`;
 }
 function wireCsvImport() {
   const card = $('#csvCard'); if (!card) return;
   let table = null;
+  const want = sessionStorage.getItem('csvType'); sessionStorage.removeItem('csvType');   // the Prospects screen sends you here with its type already chosen
+  if (want && $('#csvType').querySelector(`option[value="${want}"]`)) $('#csvType').value = want;
   const type = () => $('#csvType').value;
   // Each column of the file gets a dropdown above it, with the first rows shown underneath so you can see what you are matching.
-  const EXTRA = { contacts: [['x_email', 'Another email'], ['x_phone', 'Another phone'], ['x_note', 'Add to notes (with the column name)']], leads: [['x_note', 'Add to the note (with the column name)']], expenses: [['x_note', 'Add to notes (with the column name)']] };
+  const EXTRA = { contacts: [['x_email', 'Another email'], ['x_phone', 'Another phone'], ['x_note', 'Add to notes (with the column name)']], leads: [['x_note', 'Add to the note (with the column name)']], prospects: [['x_email', 'Another email'], ['x_phone', 'Another phone'], ['x_note', 'Add to notes (with the column name)']], expenses: [['x_note', 'Add to notes (with the column name)']] };
   const MULTI = { email: 'x_email', phone: 'x_phone', lead_email: 'x_email', lead_phone: 'x_phone' };
   let colMap = [];
   const autoMap = head => {
@@ -653,7 +656,7 @@ function wireCsvImport() {
     const out = $('#csvOut');
     if (e.target.id === 'csvCheck') {
       const r = await send(true);
-      const what = type() === 'expenses' ? 'expenses' : type() === 'leads' ? 'leads' : 'people';
+      const what = type() === 'expenses' ? 'expenses' : type() === 'leads' ? 'leads' : type() === 'prospects' ? 'prospects' : 'people';
       out.innerHTML = `<div class="csvtiles"><div class="csvt ok"><b>${r.created}</b><span>will be added</span></div><div class="csvt"><b>${r.skipped.length}</b><span>already exist, skipped</span></div><div class="csvt ${r.errors.length ? 'bad' : ''}"><b>${r.errors.length}</b><span>${r.errors.length ? 'have a problem, left out' : 'problems'}</span></div></div>
         ${r.errors.length ? `<ul class="csverr">${r.errors.slice(0, 25).map(x => `<li>Row ${x.line}: ${esc(x.reason)}</li>`).join('')}${r.errors.length > 25 ? `<li>…and ${r.errors.length - 25} more</li>` : ''}</ul>` : ''}
         ${r.created ? `<p><button class="btn primary" id="csvGo">Import ${r.created} ${what}</button></p>` : '<p class="muted">Nothing new to import. Check the column matches above.</p>'}`;
@@ -662,7 +665,7 @@ function wireCsvImport() {
       e.target.disabled = true;
       const r = await send(false);
       toast(`Imported ${r.created}${r.skipped.length ? `, skipped ${r.skipped.length}` : ''}${r.errors.length ? `, ${r.errors.length} problems` : ''}`);
-      out.innerHTML = `<div class="csvres">Done: <b>${r.created}</b> added. <a href="#/${type() === 'expenses' ? 'expenses' : type() === 'leads' ? 'leads' : 'contacts'}">View them</a></div>`;
+      out.innerHTML = `<div class="csvres">Done: <b>${r.created}</b> added. <a href="#/${type() === 'expenses' ? 'expenses' : type() === 'leads' ? 'leads' : type() === 'prospects' ? 'prospects' : 'contacts'}">View them</a></div>`;
       $('#csvFile').value = ''; table = null; $('#csvMap').classList.add('hidden');
     }
   }));

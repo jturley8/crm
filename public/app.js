@@ -246,7 +246,7 @@ function route() {
   routeSeq++; crumbMore = '';
   if (ME && typeof refreshBadge === 'function') refreshBadge();
   const path = location.hash.slice(1).split('?')[0] || '/';
-  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/account': '/settings' };
+  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/prospect': '/prospects', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/account': '/settings' };
   const area = PATH_AREA[path.split('/')[1] || ''];
   if (area && !can(area) && !(area === 'companies' || area === 'settings')) {      // not allowed here: go to the first screen this person can use
     const first = Object.entries(NAV_AREA).find(([, a]) => can(a));
@@ -271,7 +271,7 @@ const wireTabNav = show => { const nav = $('#main').querySelector('.setnav'); na
 const showCoTab = (id, k) => { coTab = k; history.replaceState(null, '', '#/company/' + id + '/' + k); $('#main').querySelectorAll('.setnav [data-tab]').forEach(b => { const on = b.dataset.tab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }); $('#main').querySelectorAll('.sset').forEach(x => x.hidden = x.id !== 'c-' + k); };
 const can = (area, level = 'view') => !!ME && area.split('|').some(a => ({ none: 0, view: 1, edit: 2 })[ME.perms[a] || 'none'] >= ({ view: 1, edit: 2 })[level]);
 const NAV_AREA = { '#/': 'invoices|reports|projects|expenses', '#/contacts': 'contacts', '#/leads': 'contacts', '#/prospects': 'contacts', '#/tasks': 'contacts', '#/emails': 'contacts', '#/projects': 'projects', '#/time': 'time', '#/quotes': 'quotes', '#/invoices': 'invoices', '#/expenses': 'expenses', '#/products': 'invoices|quotes', '#/credits': 'invoices', '#/recurring': 'recurring', '#/reports': 'reports', '#/users': 'users' };
-const PATH_AREA = { leads: 'contacts', prospects: 'contacts', deal: 'contacts', tasks: 'contacts', emails: 'contacts', organization: 'contacts', contact: 'contacts', contacts: 'contacts', project: 'projects', projects: 'projects', time: 'time', quote: 'quotes', quotes: 'quotes', invoice: 'invoices', invoices: 'invoices', expenses: 'expenses', products: 'invoices|quotes', credit: 'invoices', credits: 'invoices', duplicates: 'contacts', recurring: 'recurring', reports: 'reports', company: 'companies', companies: 'companies', settings: 'settings', users: 'users', '': 'invoices|reports|projects|expenses' };
+const PATH_AREA = { leads: 'contacts', prospects: 'contacts', prospect: 'contacts', deal: 'contacts', tasks: 'contacts', emails: 'contacts', organization: 'contacts', contact: 'contacts', contacts: 'contacts', project: 'projects', projects: 'projects', time: 'time', quote: 'quotes', quotes: 'quotes', invoice: 'invoices', invoices: 'invoices', expenses: 'expenses', products: 'invoices|quotes', credit: 'invoices', credits: 'invoices', duplicates: 'contacts', recurring: 'recurring', reports: 'reports', company: 'companies', companies: 'companies', settings: 'settings', users: 'users', '': 'invoices|reports|projects|expenses' };
 const loadItems = async cid => { try { ITEMS = await get('/item-suggestions?contact_id=' + (cid || 0), true); } catch { ITEMS = []; } };
 let crumbMore = '';                      // extra trail pieces a screen may add, e.g. the organization above a person
 const CRUMB_ROOT = { deal: ['Leads', '#/leads'], contact: ['Contacts', '#/contacts?tab=people'], organization: ['Contacts', '#/contacts?tab=orgs'], project: ['Projects', '#/projects'], invoice: ['Invoices', '#/invoices'], quote: ['Quotes', '#/quotes'], company: ['Companies', '#/companies'] };
@@ -1276,9 +1276,9 @@ async function accountView() {      // password, two-factor and signed-in device
       <label>First name<input name="first_name" value="${esc(a.first_name)}" autocomplete="given-name" required></label>
       <label>Last name<input name="last_name" value="${esc(a.last_name)}" autocomplete="family-name"></label>
       <label>Email (you sign in with this)<input name="email" type="text" inputmode="email" value="${esc(a.email)}" autocomplete="username" required></label>
-      <label id="profCurL" hidden>Current password (needed to change your sign-in email)<input name="current" type="password" autocomplete="current-password"></label>
       <label>Phone<input name="phone" type="tel" value="${esc(a.phone)}" autocomplete="tel"></label>
       <label>Job title<input name="job_title" value="${esc(a.job_title)}" autocomplete="organization-title"></label>
+      <label id="profCurL" hidden>Current password (needed to change your sign-in email)<input name="current" type="password" autocomplete="current-password"></label>
       <div class="full"><button class="btn primary" id="profSave">Save details</button></div>
     </form>
     <h4>Password</h4>
