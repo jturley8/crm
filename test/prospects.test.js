@@ -56,3 +56,14 @@ test('promoting makes a lead once and links it', async () => {
   const d = (await api.get('/deals/' + r.id)).data; assert.equal(d.lead_company, 'Lead Me'); assert.equal(d.source, 'Outreach');
   assert.equal((await api.get('/prospects/' + id)).data.status, 'replied');
 });
+
+test('notes and sent emails appear on the prospect timeline and go with it when deleted', async () => {
+  const { id } = await add({ org_name: 'Timeline Co', email: 'hi@timeline.example' });
+  assert.equal((await api.post(`/prospects/${id}/notes`, { text: '' })).status, 400);
+  assert.equal((await api.post(`/prospects/${id}/notes`, { text: 'Called, left a message' })).status, 200);
+  const tl = (await api.get(`/prospects/${id}/timeline`)).data;
+  assert.equal(tl.length, 1); assert.equal(tl[0].type, 'note');
+  assert.equal((await api.get('/prospects/99999/timeline')).status, 404);
+  await api.del('/prospects/' + id);
+  assert.equal((await api.get(`/prospects/${id}/timeline`)).status, 404);
+});

@@ -72,10 +72,10 @@ api.post('/lists/:name/add', wrap((req, res) => {   // "Add new…" from inside 
 }));
 
 // ---------- email people and leads; every email the CRM sends is kept in the notes timeline ----------
-function logSentEmail({ contact_id = null, deal_id = null, to, subject, text, attach = '' }) {
+function logSentEmail({ contact_id = null, deal_id = null, prospect_id = null, to, subject, text, attach = '' }) {
   try {
     const body = `To: ${[].concat(to).join(', ')}\nSubject: ${subject}${attach ? `\nAttached: ${attach}` : ''}\n\n${text}`.slice(0, 10000);
-    db.prepare("INSERT INTO activities (contact_id,deal_id,type,text,date,by) VALUES (?,?,'email',?,?,?)").run(contact_id, deal_id, body, today(), actor.getStore()?.name || '');
+    db.prepare("INSERT INTO activities (contact_id,deal_id,prospect_id,type,text,date,by) VALUES (?,?,?,'email',?,?,?)").run(contact_id, deal_id, prospect_id, body, today(), actor.getStore()?.name || '');
   } catch (e) { console.error('log email', e.message); }
 }
 const TEMPLATE_DEFAULTS = [

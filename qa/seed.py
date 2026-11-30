@@ -23,6 +23,7 @@ call('POST','/catalog',{'description':'Consulting hour','unit':'hour','unit_pric
 call('POST','/catalog',{'description':'Router','unit':'each','unit_price':9900,'kind':'product'})
 d=call('POST','/deals',{'lead_first_name':'Mary Ann','lead_last_name':'Smith','lead_company':'Smith & Co','lead_email':'ma@smith.test','value':500000,'note':'Needs M365 migration'})['id']
 call('POST','/deals',{'lead_first_name':'Bo','lead_last_name':'Li','stage':'meeting','value':120000})
+call('POST','/prospects',{'org_name':'Seed Architects','first_name':'Sam','email':'sam@seed-architects.test','city':'Santa Monica','sector':'Architecture','fit_reason':'No IT provider listed'})
 call('POST','/activities',{'deal_id':d,'type':'note','text':'Called back'})
 import datetime; t=datetime.date.today()
 for n,dd in [('Call Acme',t),('Send proposal',t+datetime.timedelta(days=2)),('Chase invoice',t-datetime.timedelta(days=3))]: call('POST','/activities',{'text':n,'type':'task','contact_id':us,'due_date':dd.isoformat()})

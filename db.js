@@ -447,6 +447,7 @@ CREATE INDEX IF NOT EXISTS idx_prospects_status ON prospects(status);
 CREATE INDEX IF NOT EXISTS idx_prospects_email ON prospects(email);
 CREATE TABLE IF NOT EXISTS do_not_contact (email TEXT PRIMARY KEY COLLATE NOCASE, reason TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 `);
+addCol('activities', 'prospect_id', 'INTEGER');
 addCol('invoices', 'internal_notes', "TEXT DEFAULT ''");
 addCol('quotes', 'internal_notes', "TEXT DEFAULT ''");
 const getCompany = id => db.prepare('SELECT * FROM companies WHERE id=?').get(id) || db.prepare('SELECT * FROM companies ORDER BY id LIMIT 1').get();

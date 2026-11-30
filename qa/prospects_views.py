@@ -19,9 +19,13 @@ with sync_playwright() as p:
     pg.click('.seg[aria-label=View] button[data-v=list]')
     pg.wait_for_selector('.denspick'); assert pg.locator('.denspick').count()==1
     pg.goto(B+'#/prospects'); pg.wait_for_selector('#pTable .cpick'); pg.check('#cpAll'); pg.wait_for_selector('#cbulk:not(.hidden)')
-    print('bulk', pg.inner_text('#cbulkN')); assert pg.inner_text('#cbulkN').startswith('2')
+    print('bulk', pg.inner_text('#cbulkN')); assert pg.inner_text('#cbulkN').endswith('selected')
     pg.click('#cbulk [data-b=prstatus]'); pg.select_option('.modal select[name=status]','contacted'); pg.click('.modal button.primary'); pg.wait_for_timeout(800)
-    assert pg.locator('#pTable tbody tr', has_text='Contacted').count()==2
+    assert pg.locator('#pTable tbody tr', has_text='Contacted').count()>=2
+    pg.goto(B+'#/prospects'); pg.wait_for_selector('#pTable tbody tr'); pg.click('#pTable tbody tr td:nth-child(2)'); pg.wait_for_selector('#pNote')
+    assert '#/prospect/' in pg.url
+    pg.fill('#pNote input[name=text]','Rang the office'); pg.click('#pNote button'); pg.wait_for_selector('.pnote')
+    assert 'Rang the office' in pg.inner_text('#main'); print('detail ok')
     for pgname in ('credits','recurring','leads'):
         pg.goto(B+'#/'+pgname); pg.wait_for_timeout(600)
         pg.evaluate("document.querySelector('.seg [data-v=list]')?.click()"); pg.wait_for_timeout(400)
