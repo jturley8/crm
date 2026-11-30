@@ -18,6 +18,9 @@
     tasks: { modes: [L, ['calendar', 'Calendar']] },
     products: { modes: [L, G, C] },
     prospects: { modes: [L, G, C] },
+    credits: { modes: [L, G, C] },
+    recurring: { modes: [L, G, C] },
+    leads: { modes: [L, ['board', 'Board']], pref: 'leadView', own: true },      // has its own Board/List switcher; density applies to the list
   };
   const narrow = () => matchMedia('(max-width:640px)').matches;
   const prefName = (P, page) => P.pref || 'view:' + (P.key ? P.key() : page);
@@ -248,7 +251,7 @@
   function enhance() {
     const m = document.getElementById('main'); if (!m) return;
     const bar = m.querySelector('.bar'); if (!bar || bar.dataset.vw) return;
-    const mm = location.hash.match(/^#\/(contacts|projects|invoices|quotes|time|expenses|tasks|products|prospects)(?:\?|$)/); if (!mm) return;
+    const mm = location.hash.match(/^#\/(contacts|projects|invoices|quotes|time|expenses|tasks|products|prospects|credits|recurring|leads)(?:\?|$)/); if (!mm) return;
     const page = mm[1], P = PAGES[page];
     if (page === 'tasks' && qs().get('f') === 'done') return;
     bar.dataset.vw = '1';

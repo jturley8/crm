@@ -14,7 +14,7 @@ with sync_playwright() as p:
             gap=pg.evaluate("document.querySelector('#foot').getBoundingClientRect().top - document.querySelector('.savebar').getBoundingClientRect().bottom")
             print(W,r,'savebar gap',round(gap)); assert gap>=-1, (W,r,gap)
         # tables fill their box unless too wide
-        pg.goto(B+'#/credits'); pg.wait_for_timeout(600)
+        pg.goto(B+'#/credits'); pg.wait_for_timeout(600); pg.evaluate("document.querySelector('.seg [data-v=list]')?.click()"); pg.wait_for_timeout(500)
         w=pg.evaluate("(()=>{const t=document.querySelector('#main table');const p=t.parentElement,s=getComputedStyle(p);return [t.getBoundingClientRect().width,p.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight),t.classList.contains('tw')]})()")
         print(W,'credits table',w); assert w[2] or w[0]>=w[1]-2, w
         if W>900:   # sidebar controls keep their full height on short screens

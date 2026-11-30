@@ -18,4 +18,8 @@ with sync_playwright() as p:
     vis=pg.locator('#main .vcard:not(.hidden)').count(); print('search',vis); assert vis==1
     pg.click('.seg[aria-label=View] button[data-v=list]')
     pg.wait_for_selector('.denspick'); assert pg.locator('.denspick').count()==1
+    for pgname in ('credits','recurring','leads'):
+        pg.goto(B+'#/'+pgname); pg.wait_for_timeout(600)
+        pg.evaluate("document.querySelector('.seg [data-v=list]')?.click()"); pg.wait_for_timeout(400)
+        print(pgname,'density',pg.locator('.denspick').count()); assert pg.locator('.denspick').count()==1,pgname
     print('errors',errs); assert not errs; b.close()

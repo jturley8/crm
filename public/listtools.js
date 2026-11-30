@@ -6,7 +6,7 @@
 (() => {
   'use strict';
   const main = document.getElementById('main'); if (!main) return;
-  const LIST = /^#\/(contacts|projects|invoices|quotes|time|expenses|tasks|products|prospects)(?:\?|$)/;
+  const LIST = /^#\/(contacts|projects|invoices|quotes|time|expenses|tasks|products|prospects|credits|recurring)(?:\?|$)/;
   const typing = el => !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
   const pageOf = () => (location.hash.match(LIST) || [])[1];
   const KEY = 'savedviews';
