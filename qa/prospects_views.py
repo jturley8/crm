@@ -18,6 +18,10 @@ with sync_playwright() as p:
     vis=pg.locator('#main .vcard:not(.hidden)').count(); print('search',vis); assert vis==1
     pg.click('.seg[aria-label=View] button[data-v=list]')
     pg.wait_for_selector('.denspick'); assert pg.locator('.denspick').count()==1
+    pg.goto(B+'#/prospects'); pg.wait_for_selector('#pTable .cpick'); pg.check('#cpAll'); pg.wait_for_selector('#cbulk:not(.hidden)')
+    print('bulk', pg.inner_text('#cbulkN')); assert pg.inner_text('#cbulkN').startswith('2')
+    pg.click('#cbulk [data-b=prstatus]'); pg.select_option('.modal select[name=status]','contacted'); pg.click('.modal button.primary'); pg.wait_for_timeout(800)
+    assert pg.locator('#pTable tbody tr', has_text='Contacted').count()==2
     for pgname in ('credits','recurring','leads'):
         pg.goto(B+'#/'+pgname); pg.wait_for_timeout(600)
         pg.evaluate("document.querySelector('.seg [data-v=list]')?.click()"); pg.wait_for_timeout(400)

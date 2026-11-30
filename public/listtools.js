@@ -73,7 +73,7 @@
     if (seg) seg.after(d); else bar.insertBefore(d, bar.querySelector('.mkbtns') || bar.querySelector('.btn.primary') || null);
   }
 
-  /* ---------- 2. bulk actions: People, Leads (list), Projects (list), Expenses ---------- */
+  /* ---------- 2. bulk actions: People, Leads (list), Projects (list), Expenses, Prospects ---------- */
   const hashIs = re => re.test(location.hash);
   const hrefId = tr => +((tr.dataset.href || '').split('/').pop()) || 0;
   const csvCell = v => { const s = String(v ?? ''); return /[",\n\r]|^[=+\-@]/.test(s) ? '"' + (/^[=+\-@]/.test(s) ? "'" : '') + s.replace(/"/g, '""') + '"' : s; };
@@ -99,6 +99,12 @@
       cols: ['name', 'contact_name', 'contact_company', 'status', 'start_date', 'due_date', 'hours', 'unbilled_hours'],
       actions: [['pstatus', 'Set status'], ['csv', 'Export CSV'], ['delete', 'Delete']],
       deleteNote: 'and their time? Projects with invoices are kept.',
+    },
+    prospects: {
+      table: () => hashIs(/^#\/prospects(\?|$)/) ? main.querySelector(':scope > table#pTable') : null,
+      id: tr => +tr.dataset.id || 0, area: 'contacts', noun: ['prospect', 'prospects'], list: () => get('/prospects'), api: '/prospects/',
+      cols: ['org_name', 'first_name', 'last_name', 'role', 'email', 'phone', 'website', 'city', 'country', 'sector', 'size_note', 'status', 'last_contacted', 'next_follow_up', 'fit_reason', 'source_url', 'notes'],
+      actions: [['prstatus', 'Set status'], ['csv', 'Export CSV'], ['delete', 'Delete']],
     },
     expenses: {
       table: () => hashIs(/^#\/expenses(\?|$)/) && main.querySelector(':scope > table tr[data-eid]') ? main.querySelector(':scope > table') : null,
@@ -126,6 +132,7 @@
       if (act === 'delete') { if (await confirmBox(`Delete ${n} ${noun}${c.deleteNote ? ' ' + c.deleteNote : '?'}`)) await each(r => del(c.api + r.id), 'Deleted'); return; }
       if (act === 'tag') { const v = await ask('Add a tag', { name: 'tag', label: `Tag to add to ${n} ${noun}` }, 'Add tag'); const t = String(v?.tag || '').trim(); if (t) await each(r => put(c.api + r.id, { tags: [...String(r.tags || '').split(',').filter(Boolean), t].join(',') }), 'Tagged'); return; }
       if (act === 'status') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: (LISTS.contact_statuses || ['lead', 'client', 'inactive']).map(x => [x, x]) }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
+      if (act === 'prstatus') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: PSTAT }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
       if (act === 'pstatus') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: [['proposed', 'Proposed'], ['active', 'Active'], ['on_hold', 'On hold'], ['done', 'Done']] }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
       if (act === 'stage') {
         const v = await modal('Move to stage', [{ name: 'stage', label: 'Stage', type: 'select', options: STAGES }, { name: 'lost_reason', label: 'Why were they lost? (only for Lost)' }], { stage: 'contacted' }, { submit: 'Move' });
@@ -141,7 +148,7 @@
   }
   const picks = () => [...main.querySelectorAll('.cpick:checked')].map(x => +x.value).filter(Boolean);
   const upd = () => { const b = main.querySelector('#cbulk'); if (!b) return; const n = picks().length; b.classList.toggle('hidden', !n); main.querySelector('#cbulkN').textContent = n + ' selected'; };
-  main.addEventListener('change', e => { if (e.target.id === 'cpAll') main.querySelectorAll('tbody tr:not([hidden]) .cpick').forEach(x => x.checked = e.target.checked); if (e.target.matches('.cpick, #cpAll')) upd(); });
+  main.addEventListener('change', e => { if (e.target.id === 'cpAll') main.querySelectorAll('tbody tr:not([hidden]):not(.hidden) .cpick').forEach(x => x.checked = e.target.checked); if (e.target.matches('.cpick, #cpAll')) upd(); });
   main.addEventListener('click', e => { if (e.target.closest('.pickc')) e.stopPropagation(); }, true);           // ticking a box does not open the person
   const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
 
