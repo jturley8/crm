@@ -67,7 +67,7 @@ ${co.payment_url && inv.balance > 0 && inv.status === 'sent' ? `<p class="noprin
 ${inv.balance > 0 && bank.trim() ? `<div class="box"><b>Pay by bank transfer (${esc(cur)})</b>\n${esc(bank)}\nReference: ${esc(inv.number)}</div>` : ''}
 ${LO.show_footer ? `<p class="muted" style="margin-top:28px">${esc(co.invoice_footer)}</p>` : ''}
 <p class="noprint"><a href="/pay/${esc(inv.token)}/pdf" target="_blank">Download PDF</a>${c.portal_token ? ` &nbsp;·&nbsp; <a href="/portal/${esc(c.portal_token)}">All your invoices</a>` : ''}</p>
-</div></body></html>`;
+${ctx.poweredBy()}</div></body></html>`;
 }
 
 app.get('/pay/:token', wrap((req, res) => {
@@ -101,7 +101,7 @@ ${open.length ? `<table><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><t
 ${quotes.length ? `<h2>Quotes</h2><table><tbody>${quotes.map(q => `<tr><td><b>${esc(q.number)}</b></td><td class="muted">${esc(q.display_status)}</td><td class="r">${money(q.total, q.currency, L)}</td><td class="r"><a href="/quote/${esc(q.token)}">Open</a></td></tr>`).join('')}</tbody></table>` : ''}
 ${done.length ? `<h2>Paid invoices</h2><table><tbody>${done.map(i => `<tr><td><b>${esc(i.number)}</b></td><td>${esc(fdate(i.issue_date, L))}</td><td class="r">${money(i.total, i.currency, L)}</td><td class="r"><a href="/pay/${esc(i.token)}">View</a></td></tr>`).join('')}</tbody></table>` : ''}
 ${pays.length ? `<h2>Payments received</h2><table><tbody>${pays.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc(p.number)}</td><td class="muted">${esc(p.method)}</td><td class="r">${money(p.amount, p.currency, L)}</td></tr>`).join('')}</tbody></table>` : ''}
-<p class="muted" style="margin-top:34px">Questions? ${co.email ? `Email <a href="mailto:${esc(co.email)}">${esc(co.email)}</a>.` : `Contact ${esc(co.name)}.`}</p></div></body></html>`;
+<p class="muted" style="margin-top:34px">Questions? ${co.email ? `Email <a href="mailto:${esc(co.email)}">${esc(co.email)}</a>.` : `Contact ${esc(co.name)}.`}</p>${ctx.poweredBy()}</div></body></html>`;
 }
 const portalContact = t => /^[\w-]{16,64}$/.test(t || '') ? db.prepare('SELECT * FROM contacts WHERE portal_token=?').get(t) : null;
 app.get('/portal/:token', wrap((req, res) => { const c = portalContact(req.params.token); if (!c) return res.status(404).send('Page not found'); res.send(renderPortal(c)); }));

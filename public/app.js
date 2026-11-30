@@ -212,7 +212,7 @@ function paintMe() {      // your name and initials in the account menu at the t
 async function boot() {
   const me = await (await fetch('/api/me')).json();
   if (!me.authed) return showLogin();
-  ME = me.user; buildQuick(); { const h = location.hostname, tag = $('#envTag'); if (tag && (/staging/.test(h) || h === 'localhost' || h === '127.0.0.1')) { tag.textContent = h === 'localhost' || h === '127.0.0.1' ? 'Local' : 'Staging'; tag.className = h.includes('staging') ? '' : 'local'; } } if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; $('#footInfo').textContent = `CRM v${VERSION.version} · build ${VERSION.build}`; }
+  ME = me.user; buildQuick(); { const h = location.hostname, tag = $('#envTag'); if (tag && (/staging/.test(h) || h === 'localhost' || h === '127.0.0.1')) { tag.textContent = h === 'localhost' || h === '127.0.0.1' ? 'Local' : 'Staging'; tag.className = h.includes('staging') ? '' : 'local'; } } if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; $('#footInfo').innerHTML = `CRM by <a href="https://boxtobox.tech" target="_blank" rel="noopener">BoxToBox.tech</a> · v${esc(VERSION.version)} · build ${esc(String(VERSION.build))}`; }
   paintMe();
   $('#userUsers').classList.toggle('hidden', !can('users'));
   S = await get('/settings', true); applyNav(); await refreshCompanies(); timerUi(); await loadLists(); refreshBadge();
@@ -1171,6 +1171,7 @@ async function settingsView(tab) {
     <div class="field"><label>Accent colour</label><div class="swatches" id="swatches">${ACCENTS.map(([c, n]) => `<button class="sw ${c === acc ? 'on' : ''}" data-accent="${c}" title="${n}" style="background:${c}"></button>`).join('')}<input type="color" id="customAccent" value="${acc}" title="Custom colour"></div></div>
     <p class="muted">Saved in this browser only. This changes the app, not your invoices.</p></div>
   <div class="card" id="aboutCard"><h3>About this CRM</h3><div class="kv" id="aboutKv"><div>Version</div><div>Loading…</div></div><p><button type="button" class="btn sm" id="aboutCopy">Copy details</button></p></div>
+  <div class="card"><h3>About this CRM</h3><p>Built by <a href="https://boxtobox.tech" target="_blank" rel="noopener">BoxToBox.tech</a>. ${VERSION ? `Version ${esc(VERSION.version)}, build ${esc(String(VERSION.build))}.` : ""}</p><div class="field cb"><label><input type="checkbox" id="poweredBy" ${S.powered_by === '0' ? '' : 'checked'}> Show “Powered by BoxToBox.tech” on client pages and emails</label></div><p class="muted">A small credit at the bottom of the invoice, quote, client portal and enquiry pages, and in invoice emails.</p></div>
   <div class="card"><h3>Simple mode</h3><div class="field cb"><label><input type="checkbox" id="simpleMode" ${S.simple_mode === '1' ? 'checked' : ''}> Show only the essentials</label></div><p class="muted">Hides Quotes, Expenses, Recurring and Reports from the menu so you see just the essentials. Nothing is deleted, and you can switch it off any time.</p></div>
   ${ME.is_admin ? calendarCard() : ''}
   <div class="card"><h3>Your profile</h3><p class="muted">Your name, email, phone, password, two-factor sign-in and signed-in devices are under your name at the top right. <a href="#/account">Open your profile</a></p></div>
@@ -1225,6 +1226,7 @@ async function settingsView(tab) {
   $('#customAccent').oninput = e => { setPref('accent', e.target.value); applyTheme(); };
   if ($('#mileCard')) $('#mileCard').onchange = guard(async () => { await put('/settings', { mileage_rate: Math.round((parseFloat($('#mileRate').value) || 0) * 100), mileage_unit: $('#mileUnit').value }); S = await get('/settings'); toast('Saved'); });
   if ($('#qaCard')) $('#qaCard').onchange = guard(async () => { await put('/settings', { quote_accept_invoice: $('#qaOn').checked ? 1 : 0, quote_accept_deposit: +$('#qaDep').value || 0, quote_accept_balance_days: +$('#qaDays').value || 0 }); S = await get('/settings'); toast('Saved'); });
+  if ($('#poweredBy')) $('#poweredBy').onchange = guard(async e => { await put('/settings', { powered_by: e.target.checked ? 1 : 0 }); S = await get('/settings'); toast(e.target.checked ? 'Credit shown' : 'Credit hidden'); });
   if ($('#simpleMode')) $('#simpleMode').onchange = guard(async e => { await put('/settings', { simple_mode: e.target.checked ? 1 : 0 }); S = await get('/settings'); applyNav(); toast(e.target.checked ? 'Simple mode on' : 'Simple mode off'); settingsView(); });
   if ($('#intBox')) integrationsUi();
   const loadBackups = guard(async () => {
@@ -1274,9 +1276,9 @@ async function accountView() {      // password, two-factor and signed-in device
       <label>First name<input name="first_name" value="${esc(a.first_name)}" autocomplete="given-name" required></label>
       <label>Last name<input name="last_name" value="${esc(a.last_name)}" autocomplete="family-name"></label>
       <label>Email (you sign in with this)<input name="email" type="text" inputmode="email" value="${esc(a.email)}" autocomplete="username" required></label>
-      <label id="profCurL" hidden>Current password (needed to change your sign-in email)<input name="current" type="password" autocomplete="current-password"></label>
       <label>Phone<input name="phone" type="tel" value="${esc(a.phone)}" autocomplete="tel"></label>
       <label>Job title<input name="job_title" value="${esc(a.job_title)}" autocomplete="organization-title"></label>
+      <label id="profCurL" hidden>Current password (needed to change your sign-in email)<input name="current" type="password" autocomplete="current-password"></label>
       <div class="full"><button class="btn primary" id="profSave">Save details</button></div>
     </form>
     <h4>Password</h4>
@@ -1289,6 +1291,11 @@ async function accountView() {      // password, two-factor and signed-in device
     ${a.sessions.length > 1 ? '<p><button class="btn sm" id="revoke">Sign out other devices</button></p>' : ''}`;
     const pf = $('#prof'), curL = $('#profCurL');
     pf.email.oninput = () => { curL.hidden = pf.email.value.trim().toLowerCase() === a.email.toLowerCase(); };
+    pf.phone.onchange = async () => {      // tidy and check the number as soon as it's typed, like contacts
+      const el = pf.phone; if (!el.value.trim()) { el.classList.remove('bad'); el.title = ''; return; }
+      try { const r = await get(`/phone/format?number=${encodeURIComponent(el.value)}`); el.value = r.value; el.classList.toggle('bad', !r.valid); el.title = r.valid ? '' : 'This number looks incomplete. Add the area code, or + and the country code.'; } catch { /* keep what was typed */ }
+    };
+    pf.email.onchange = () => { const v = pf.email.value.trim(), ok = !v.includes('@') || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); pf.email.classList.toggle('bad', !ok); pf.email.title = ok ? '' : 'This is not a valid email address'; };
     pf.onsubmit = guard(async e => {
       e.preventDefault();
       const body = Object.fromEntries(['first_name', 'last_name', 'email', 'phone', 'job_title'].map(k => [k, pf[k].value]));

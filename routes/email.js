@@ -28,7 +28,7 @@ function emailHtml(co, body, link, label, facts) {
   return `<!doctype html><html><body style="margin:0;padding:0;background:#f3f5f8"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f8;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fff;border-radius:14px;border:1px solid #e7eaf0;border-top:5px solid ${acc}"><tr><td style="padding:28px 32px 8px">${logo}</td></tr>
 <tr><td style="padding:12px 32px 8px;font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2330">${card}${placed ? para.replace('@@BTN@@', btn) : para + btn}</td></tr>
-<tr><td style="padding:16px 32px 26px;font:12.5px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667;border-top:1px solid #eef1f6">${e(co.name)}${co.email ? ` · <a href="mailto:${e(co.email)}" style="color:#667">${e(co.email)}</a>` : ''}</td></tr></table></td></tr></table></body></html>`;
+<tr><td style="padding:16px 32px 26px;font:12.5px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667;border-top:1px solid #eef1f6">${e(co.name)}${co.email ? ` · <a href="mailto:${e(co.email)}" style="color:#667">${e(co.email)}</a>` : ''}${ctx.getSettings().powered_by === '0' ? '' : `<br><span style="color:#99a">Powered by <a href="${ctx.MAKER.url}" style="color:#99a">${ctx.MAKER.name}</a></span>`}</td></tr></table></td></tr></table></body></html>`;
 }
 const mailParts = (co, text, link, label, facts) => ({ text, ...(co.email_html == null || +co.email_html ? { html: emailHtml(co, text, link, label, facts) } : {}) });
 function fillTemplate(inv, kind) {
