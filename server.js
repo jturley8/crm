@@ -43,6 +43,7 @@ require('./routes/documents')(ctx);
 require('./routes/email')(ctx);
 require('./routes/prospects')(ctx);
 require('./routes/quotes')(ctx);
+require('./routes/assistant')(ctx);
 require('./routes/tools')(ctx);
 
 const {

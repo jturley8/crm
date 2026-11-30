@@ -6,8 +6,9 @@ set -u
 cd "$(dirname "$0")/.."
 PORT="${QA_PORT:-3951}"; export QA_BASE="http://localhost:$PORT"
 DIR="$(mktemp -d)"; OUT="$DIR/out"; mkdir -p "$OUT"
-PORT=$PORT DATA_DIR="$DIR/data" CRM_PASSWORD=testpassword123 node server.js > "$DIR/server.log" 2>&1 &
-SRV=$!; trap 'kill $SRV 2>/dev/null; rm -rf "$DIR"' EXIT
+MOCKPORT=$((PORT + 9)); python3 -I qa/mock_claude.py $MOCKPORT > /dev/null 2>&1 & MOCK=$!    # stand-in Claude API for the assistant
+ANTHROPIC_API_KEY=test-key ANTHROPIC_BASE_URL="http://127.0.0.1:$MOCKPORT" PORT=$PORT DATA_DIR="$DIR/data" CRM_PASSWORD=testpassword123 node server.js > "$DIR/server.log" 2>&1 &
+SRV=$!; trap 'kill $SRV $MOCK 2>/dev/null; rm -rf "$DIR"' EXIT
 for i in $(seq 1 40); do curl -sf "$QA_BASE/api/me" >/dev/null && break; sleep 0.5; done
 curl -sf "$QA_BASE/api/me" >/dev/null || { echo "server did not start"; cat "$DIR/server.log"; exit 1; }
 FAIL=0
@@ -44,5 +45,6 @@ step pick-client pickclient.py
 step timeline timeline.py
 step reports-print reports_print.py
 step company-logo company_logo.py
+step assistant assistant.py
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
 exit $FAIL

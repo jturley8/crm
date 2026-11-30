@@ -121,6 +121,15 @@ Each company can send from its own mailbox. Companies page → open a company �
 ## Calendar feeds
 Settings → General → Calendar feeds (admin only, all off by default). Every company gets its own private link, plus an "Everything" link. Subscribe each one in Google, Apple or Outlook, to a different calendar if you like. A feed shows that company's follow-ups, lead next steps, invoice due dates and quote expiry dates as read-only all-day items, refreshed about hourly. Anyone with a link can see those items; "New link" replaces it. Your site must be on a public https address for Google and Outlook to reach it.
 
+## Assistant (optional, uses the Claude API)
+Ask questions in plain English ("Who owes me money?", "What unbilled time do I have?") and get email drafts, from the **✦ Assistant** button at the top right. It is off until you add an Anthropic API key:
+
+    fly secrets set ANTHROPIC_API_KEY=sk-ant-… -a jturley8-crm
+
+- **Read-only.** Its tools call the CRM's own API as the person asking, so the normal permissions apply. It never sends, changes or deletes anything; emails come back as drafts you review and send. Payment, portal and unsubscribe links are never passed to the model.
+- **Costs** are billed by Anthropic per use, separately from any Claude subscription. Settings → General → Assistant sets the model, a monthly token limit (default 2,000,000) and who can use it (administrators only by default), and shows this month's usage. Every question is in the activity log.
+- Tests and QA use a stand-in API (`qa/mock_claude.py`, `ANTHROPIC_BASE_URL`), so no key is needed to develop.
+
 ## Version
 The version and build number are in the bottom-left of the sidebar; click them for more (Settings → General → About: version, build and date, Node version, uptime, and for admins the data folder, database size and web address, with a Copy button for support). They come from `version.json`, which is bumped with each release.
 

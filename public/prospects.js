@@ -36,13 +36,13 @@ async function prospectsView() {
   }), sig);
 }
 /* the row and page buttons share these; each returns true when something changed */
-async function prospectAct(act, p) {
+async function prospectAct(act, p, draft) {   // draft: { subject, body } to start the email from (e.g. from the assistant)
   if (act === 'edit') { const v = await modal('Edit prospect', pFields(), p); if (!v) return false; await put('/prospects/' + p.id, v); return true; }
   if (act === 'promote') { const r = await post(`/prospects/${p.id}/promote`); location.hash = '#/deal/' + r.id; return false; }
   if (act === 'delete') { if (!(await confirmBox('Delete this prospect and its notes? This cannot be undone.'))) return false; await del('/prospects/' + p.id); location.hash = '#/prospects'; return false; }
   if (act === 'email') {
     const s = await get('/prospects/settings');
-    const v = await modal(`Email ${p.org_name || p.who}`, [{ type: 'note', html: `To ${esc(p.email)}. Placeholders are filled in when it sends, and an unsubscribe link is added.` }, { name: 'subject', label: 'Subject', wide: true }, { name: 'body', label: 'Message', type: 'textarea' }], { subject: s.outreach_subject, body: s.outreach_body }, { submit: 'Send' });
+    const v = await modal(`Email ${p.org_name || p.who}`, [{ type: 'note', html: `To ${esc(p.email)}. Placeholders are filled in when it sends, and an unsubscribe link is added.` }, { name: 'subject', label: 'Subject', wide: true }, { name: 'body', label: 'Message', type: 'textarea' }], { subject: (draft && draft.subject) || s.outreach_subject, body: (draft && draft.body) || s.outreach_body }, { submit: 'Send' });
     if (!v) return false; const r = await post(`/prospects/${p.id}/send`, v); toast('Sent. Follow-up set for ' + fdate(r.next_follow_up, S.default_locale)); return true;
   }
   return false;
