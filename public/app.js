@@ -213,7 +213,7 @@ async function boot() {
   const me = await (await fetch('/api/me')).json();
   if (!me.authed) return showLogin();
   ME = me.user; buildQuick(); { const h = location.hostname, tag = $('#envTag'); if (tag && (/staging/.test(h) || h === 'localhost' || h === '127.0.0.1')) { tag.textContent = h === 'localhost' || h === '127.0.0.1' ? 'Local' : 'Staging'; tag.className = h.includes('staging') ? '' : 'local'; } } if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; $('#footInfo').innerHTML = `CRM by <a href="https://boxtobox.tech" target="_blank" rel="noopener">BoxToBox.tech</a> · v${esc(VERSION.version)} · build ${esc(String(VERSION.build))}`; }
-  paintMe();
+  paintMe(); if (window.aiInit) aiInit();
   $('#userUsers').classList.toggle('hidden', !can('users'));
   S = await get('/settings', true); applyNav(); await refreshCompanies(); timerUi(); await loadLists(); refreshBadge();
   const btz = Intl.DateTimeFormat().resolvedOptions().timeZone;       // first run: adopt this browser's timezone as the business timezone
@@ -1172,6 +1172,7 @@ async function settingsView(tab) {
     <p class="muted">Saved in this browser only. This changes the app, not your invoices.</p></div>
   <div class="card" id="aboutCard"><h3>About this CRM</h3><div class="kv" id="aboutKv"><div>Version</div><div>Loading…</div></div><p><button type="button" class="btn sm" id="aboutCopy">Copy details</button></p></div>
   <div class="card"><h3>About this CRM</h3><p>Built by <a href="https://boxtobox.tech" target="_blank" rel="noopener">BoxToBox.tech</a>. ${VERSION ? `Version ${esc(VERSION.version)}, build ${esc(String(VERSION.build))}.` : ""}</p><div class="field cb"><label><input type="checkbox" id="poweredBy" ${S.powered_by === '0' ? '' : 'checked'}> Show “Powered by BoxToBox.tech” on client pages and emails</label></div><p class="muted">A small credit at the bottom of the invoice, quote, client portal and enquiry pages, and in invoice emails.</p></div>
+  <div class="card" id="aiCard"></div>
   <div class="card"><h3>Simple mode</h3><div class="field cb"><label><input type="checkbox" id="simpleMode" ${S.simple_mode === '1' ? 'checked' : ''}> Show only the essentials</label></div><p class="muted">Hides Quotes, Expenses, Recurring and Reports from the menu so you see just the essentials. Nothing is deleted, and you can switch it off any time.</p></div>
   ${ME.is_admin ? calendarCard() : ''}
   <div class="card"><h3>Your profile</h3><p class="muted">Your name, email, phone, password, two-factor sign-in and signed-in devices are under your name at the top right. <a href="#/account">Open your profile</a></p></div>
@@ -1226,6 +1227,7 @@ async function settingsView(tab) {
   $('#customAccent').oninput = e => { setPref('accent', e.target.value); applyTheme(); };
   if ($('#mileCard')) $('#mileCard').onchange = guard(async () => { await put('/settings', { mileage_rate: Math.round((parseFloat($('#mileRate').value) || 0) * 100), mileage_unit: $('#mileUnit').value }); S = await get('/settings'); toast('Saved'); });
   if ($('#qaCard')) $('#qaCard').onchange = guard(async () => { await put('/settings', { quote_accept_invoice: $('#qaOn').checked ? 1 : 0, quote_accept_deposit: +$('#qaDep').value || 0, quote_accept_balance_days: +$('#qaDays').value || 0 }); S = await get('/settings'); toast('Saved'); });
+  if ($('#aiCard') && window.aiSettingsCard) aiSettingsCard($('#aiCard'));
   if ($('#poweredBy')) $('#poweredBy').onchange = guard(async e => { await put('/settings', { powered_by: e.target.checked ? 1 : 0 }); S = await get('/settings'); toast(e.target.checked ? 'Credit shown' : 'Credit hidden'); });
   if ($('#simpleMode')) $('#simpleMode').onchange = guard(async e => { await put('/settings', { simple_mode: e.target.checked ? 1 : 0 }); S = await get('/settings'); applyNav(); toast(e.target.checked ? 'Simple mode on' : 'Simple mode off'); settingsView(); });
   if ($('#intBox')) integrationsUi();
