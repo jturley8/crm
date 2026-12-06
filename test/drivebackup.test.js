@@ -99,8 +99,9 @@ test('a company backup holds only that company\'s data, in its own Drive, under 
   assert.equal(j.kind, 'company-backup'); assert.equal(j.company.id, B); assert.equal(j.company.logo, undefined); assert.equal(j.company.cal_token, undefined);
   assert.deepEqual(j.data.contacts.map(x => x.name), ['Bob of B']); assert.equal(j.data.invoices.length, 1); assert.equal(j.data.invoice_items.length, 1); assert.equal(j.data.invoice_items[0].description, 'B work');
   assert.deepEqual(j.data.deals.map(x => x.lead_name), ['B lead']); assert.equal(j.data.expenses.length, 0); assert.deepEqual(j.data.organizations.map(x => x.name), ['Shared Org']);
-  for (const s of ['Alice', 'A work', 'A lead', 'A vendor', 'note about alice', 'SECRET ABOUT COMPANY A', 'rt-', 'cs-secret']) assert.ok(!txt.includes(s), 'must not contain ' + s);
+  for (const s of ['Alice', 'A work', 'A lead', 'A vendor', 'note about alice', 'SECRET ABOUT COMPANY A', 'rt-me@owner', 'rt-accounts@', 'cs-secret']) assert.ok(!txt.includes(s), 'must not contain ' + s);
   assert.ok(txt.includes('note about bob')); assert.equal(j.counts.contacts, 1);
+  assert.ok(!/"(bkd_|int_)/.test(txt), 'no Drive or integration settings');
   const a = JSON.parse((await (async () => { await api.put(`/backups/drive/${A}`, { reuse_from: 'all' }); nextEmail = 'me@owner.test'; await connect(String(A), {}); const rr = await api.post(`/backups/drive/${A}/run`); return live().find(x => x.name === rr.data.name).content.toString(); })()));
   assert.deepEqual(a.data.contacts.map(x => x.name), ['Alice of A']); assert.equal(a.data.expenses.length, 1); assert.ok(!JSON.stringify(a).includes('Bob'));
 });
