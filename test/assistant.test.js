@@ -84,3 +84,12 @@ test('a rejected API key gives a clear message', async () => {
   const r = await ask('hi'); assert.equal(r.status, 502); assert.match(r.data.error, /API key was not accepted/);
   process.env.ANTHROPIC_API_KEY = 'test-key';
 });
+
+test('if the Claude API cannot be reached, the answer is a clear 502, not a 500', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  const was = process.env.ANTHROPIC_BASE_URL, dead = http.createServer(); await new Promise(r => dead.listen(0, '127.0.0.1', r));
+  const port = dead.address().port; await new Promise(r => dead.close(r));            // a port with nothing listening
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${port}`;
+  try { const r = await ask('hi'); assert.equal(r.status, 502); assert.match(r.data.error, /could not reach/i); assert.doesNotMatch(r.data.error, /fetch failed/); }
+  finally { process.env.ANTHROPIC_BASE_URL = was; }
+});
