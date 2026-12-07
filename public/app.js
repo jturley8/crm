@@ -424,6 +424,8 @@ function attentionStrip(d) {
     od && ['bad', plural(od, 'overdue invoice', 'overdue invoices'), '#/invoices?status=overdue', 'Chase payment'],
     fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due', '#/tasks', 'Open tasks'],
     ub > 0 && ['info', ub + ' unbilled hours', '#/projects?unbilled=1', 'Bill them'],
+    (d.project_tasks_due || 0) > 0 && ['warn', plural(d.project_tasks_due, 'project task') + ' due', '#/tasks', 'Open tasks'],
+    (d.over_budget || []).length > 0 && [d.over_budget.some(b => b.budget_state === 'over') ? 'bad' : 'warn', plural(d.over_budget.length, 'project') + ' near or over budget', '#/projects?budget=1', 'Review'],
     dr && ['mute', plural(dr, 'draft invoice', 'draft invoices'), '#/invoices?status=draft', 'Review and send']
   ].filter(Boolean);
   if (!items.length) return '<div class="attn ok"><b>All caught up.</b> Nothing overdue, unbilled or waiting on you.</div>';
@@ -574,22 +576,29 @@ async function contactView(id) {
 async function newProject(contact) {
   let contacts = contact ? [contact] : await get('/contacts');
   if (!contacts.length) { toast('Add the client first, then the project'); if (!await editContact()) return; contacts = await get('/contacts'); }
+  const tpls = can('projects', 'edit') ? await get('/project-templates').catch(() => []) : [];
   const v = await modal('New project', [
     { name: 'contact_id', label: 'Client', type: 'select', options: contacts.map(c => [c.id, clientLabel(c)]) },
+    ...(tpls.length ? [{ name: 'template_id', label: 'Start from a template', type: 'select', options: [['', 'No template'], ...tpls.map(t => [t.id, `${t.name} (${plural(t.tasks.length, 'task')})`])] }] : []),
     { name: 'name', label: 'Project name' }, { name: 'status', label: 'Status', type: 'select', options: ['proposed', 'active', 'on_hold', 'done'] },
-    { name: 'rate', label: 'Hourly rate (defaults to the client rate)', type: 'money' }, { name: 'budget', label: 'Budget (optional)', type: 'money' },
+    ...PM_BILLING_FIELDS('Hourly rate (defaults to the client rate)'),
     { name: 'start_date', label: 'Start', type: 'date' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'notes', label: 'Notes', type: 'textarea' }],
     { status: 'active', start_date: today(), rate: contacts[0]?.rate || 0 },
     { onchange: (n, f) => { if (n === 'contact_id') f.elements.rate.value = major(contacts.find(c => c.id == f.elements.contact_id.value)?.rate); } });
-  if (v && v.name) return (await post('/projects', v)).id;
+  if (v && v.name) { if (!v.template_id) delete v.template_id; return (await post('/projects', v)).id; }
 }
+// how a project is billed, and its budget in money and/or hours
+const PM_BILLING_FIELDS = rateLabel => [
+  { name: 'billing', label: 'Billing', type: 'select', options: [['hourly', 'Hourly (bill the time logged)'], ['fixed', 'Fixed fee (time is tracked, not billed)']] },
+  { name: 'rate', label: rateLabel, type: 'money' }, { name: 'fixed_fee', label: 'Fixed fee (if fixed)', type: 'money' },
+  { name: 'budget', label: 'Budget in money (optional)', type: 'money' }, { name: 'budget_hours', label: 'Budget in hours (optional)', type: 'number', step: '0.5' }];
 async function projectsView() {
-  const all = await get('/projects'), pq = qs().get('q') || '', pst = qs().get('status') || '', pub = qs().get('unbilled') === '1';
-  const rows = all.filter(p => (!pst || p.status === pst) && (!pub || p.unbilled_hours > 0) && [p.name, name(p), p.notes].join(' ').toLowerCase().includes(pq.toLowerCase()));
-  view(`<div class="bar"><h1 class="grow">Projects</h1><input id="pq" placeholder="Search…" aria-label="Search projects" value="${esc(pq)}"><select id="pst" aria-label="Status"><option value="">All statuses</option>${COLS.map(([k, l]) => `<option value="${k}" ${k === pst ? 'selected' : ''}>${l}</option>`).join('')}</select><label class="chk"><input type="checkbox" id="pub" ${pub ? 'checked' : ''}> Has unbilled time</label><a class="btn" href="/api/export/projects.csv">Export CSV</a><button class="btn primary" id="new">+ New project</button></div>
-  ${rows.length ? `<table><thead><tr><th>Project</th><th>Client</th><th>Status</th><th class="r">Hours</th><th class="r">Unbilled</th><th>Due</th></tr></thead><tbody>${rows.map(p => `<tr data-href="#/project/${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(name(p))}</td><td>${badge(p.status)}</td><td class="r">${+p.hours.toFixed(2)}</td><td class="r">${+p.unbilled_hours.toFixed(2)}</td><td>${esc(p.due_date)}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${all.length ? 'No projects match' : 'No projects yet'}</div>`}`);
+  const all = await get('/projects'), pq = qs().get('q') || '', pst = qs().get('status') || '', pub = qs().get('unbilled') === '1', pbu = qs().get('budget') === '1';
+  const rows = all.filter(p => (!pst || p.status === pst) && (!pub || p.unbilled_hours > 0) && (!pbu || ['warn', 'over'].includes(p.budget_state)) && [p.name, name(p), p.notes].join(' ').toLowerCase().includes(pq.toLowerCase()));
+  view(`<div class="bar"><h1 class="grow">Projects</h1><input id="pq" placeholder="Search…" aria-label="Search projects" value="${esc(pq)}"><select id="pst" aria-label="Status"><option value="">All statuses</option>${COLS.map(([k, l]) => `<option value="${k}" ${k === pst ? 'selected' : ''}>${l}</option>`).join('')}</select><label class="chk"><input type="checkbox" id="pub" ${pub ? 'checked' : ''}> Has unbilled time</label><label class="chk"><input type="checkbox" id="pbu" ${pbu ? 'checked' : ''}> Near or over budget</label><a class="btn" href="#/project-templates">Templates</a><a class="btn" href="/api/export/projects.csv">Export CSV</a><button class="btn primary" id="new">+ New project</button></div>
+  ${rows.length ? `<table><thead><tr><th>Project</th><th>Client</th><th>Status</th><th>Tasks</th><th>Budget</th><th class="r">Hours</th><th class="r">Unbilled</th><th>Due</th></tr></thead><tbody>${rows.map(p => `<tr data-href="#/project/${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(name(p))}</td><td>${badge(p.status)}</td><td>${p.tasks_total ? `${p.tasks_done}/${p.tasks_total}` : '<span class="muted">—</span>'}</td><td>${p.used_pct != null ? `<span class="pmmini">${pmBar(p.used_pct, pmState(p.used_pct))}<span class="${p.budget_state === 'over' ? 'neg' : ''}">${p.used_pct}%</span></span>` : '<span class="muted">—</span>'}</td><td class="r">${+p.hours.toFixed(2)}</td><td class="r">${p.billing === 'fixed' ? '<span class="muted" title="Fixed fee">fixed</span>' : +p.unbilled_hours.toFixed(2)}</td><td>${p.due_date ? esc(fdate(p.due_date, p.locale)) : ''}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${all.length ? 'No projects match' : 'No projects yet'}</div>`}`);
   { const act = rows.filter(p => p.status === 'active').length, ub = rows.reduce((n, p) => n + (+p.unbilled_hours || 0), 0); subline([plural(rows.length, 'project'), act && act + ' active', ub > 0 && (Math.round(ub * 10) / 10) + ' unbilled hours']); }
-  { const go = () => location.hash = `#/projects?q=${encodeURIComponent($('#pq').value)}&status=${$('#pst').value}&unbilled=${$('#pub').checked ? 1 : 0}`; $('#pq').onchange = go; $('#pst').onchange = go; $('#pub').onchange = go; }
+  { const go = () => location.hash = `#/projects?q=${encodeURIComponent($('#pq').value)}&status=${$('#pst').value}&unbilled=${$('#pub').checked ? 1 : 0}&budget=${$('#pbu').checked ? 1 : 0}`; $('#pq').onchange = go; $('#pst').onchange = go; $('#pub').onchange = go; $('#pbu').onchange = go; }
   $('#new').onclick = guard(async () => { const id = await newProject(); if (id) location.hash = '#/project/' + id; });
   if (rows.length) projectsBoard(rows);
 }
@@ -611,28 +620,43 @@ function projectsBoard(rows) {          // list/board toggle; cards move between
   board.onkeydown = guard(async e => { const a = e.target.closest('.pcard'); if (!a || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return; e.preventDefault(); const i = COLS.findIndex(c => c[0] === a.closest('.col').dataset.col), j = i + (e.key === 'ArrowRight' ? 1 : -1); if (COLS[j]) await move(a.dataset.id, COLS[j][0]); });
 }
 async function logTime(project) {
-  const v = await modal('Log time', [{ name: 'date', label: 'Date', type: 'date' }, { name: 'hours', label: 'Hours', type: 'number', step: '0.05' }, { name: 'description', label: 'What did you do?' }, { name: 'rate', label: 'Rate override (blank = project rate)', type: 'money' }], { date: today(), rate: '' });
-  if (v && v.hours > 0) { await post('/time_entries', { ...v, project_id: project.id, rate: v.rate || project.rate }); return true; }
+  const open = (project.tasks || []).filter(t => !+t.done);
+  const v = await modal('Log time', [{ name: 'date', label: 'Date', type: 'date' }, { name: 'hours', label: 'Hours', type: 'number', step: '0.05' },
+    ...(open.length ? [{ name: 'task_id', label: 'Task (optional)', type: 'select', options: [['', 'No particular task'], ...open.map(t => [t.id, t.title])] }] : []),
+    { name: 'description', label: 'What did you do?' }, ...(project.billing === 'fixed' ? [] : [{ name: 'rate', label: 'Rate override (blank = project rate)', type: 'money' }])], { date: today(), rate: '' });
+  if (v && v.hours > 0) { if (!v.task_id) delete v.task_id; await post('/time_entries', { ...v, project_id: project.id, rate: v.rate || project.rate }); return true; }
 }
 async function projectView(id) {
-  const p = await get('/projects/' + id), L = p.locale, un = p.time.filter(t => !t.billed_invoice_id), notes = can('contacts') ? await get('/activities?project_id=' + id) : null;
+  const p = await get('/projects/' + id), L = p.locale, g = p.progress, fixed = p.billing === 'fixed', un = fixed ? [] : p.time.filter(t => !t.billed_invoice_id), notes = can('contacts') ? await get('/activities?project_id=' + id) : null;
+  const taskName = Object.fromEntries(p.tasks.map(t => [t.id, t.title]));
   crumbMore = `<a href="#/contact/${p.contact_id}">${esc(name(p))}</a>`;
-  view(`<div class="bar"><h1 class="grow">${esc(p.name)} ${badge(p.status)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="log">+ Log time</button><button class="btn primary" id="bill" ${un.length ? '' : 'disabled'}>Bill ${+un.reduce((a, t) => a + t.hours, 0).toFixed(2)}h unbilled</button></div>
-  <p><a href="#/contact/${p.contact_id}">${esc(name(p))}</a> · ${p.rate ? money(p.rate, p.currency, L) + '/hour' : 'no hourly rate'}${p.budget ? ' · budget ' + money(p.budget, p.currency, L) : ''}${p.due_date ? ' · due ' + esc(fdate(p.due_date, L)) : ''}</p>
+  const main = fixed ? `<button class="btn primary" id="billFixed" ${g.fixed_remaining > 0 ? '' : 'disabled'}>${g.fixed_remaining > 0 ? 'Invoice the fixed fee' : 'Fee invoiced'}</button>`
+    : `<button class="btn primary" id="bill" ${un.length ? '' : 'disabled'}>Bill ${+un.reduce((a, t) => a + t.hours, 0).toFixed(2)}h unbilled</button>`;
+  view(`<div class="bar"><h1 class="grow">${esc(p.name)} ${badge(p.status)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="log">+ Log time</button>${main}</div>
+  <p><a href="#/contact/${p.contact_id}">${esc(name(p))}</a> · ${fixed ? 'fixed fee ' + (p.fixed_fee ? money(p.fixed_fee, p.currency, L) : 'not set') : p.rate ? money(p.rate, p.currency, L) + '/hour' : 'no hourly rate'}${p.start_date ? ' · started ' + esc(fdate(p.start_date, L)) : ''}${p.due_date ? ' · due ' + esc(fdate(p.due_date, L)) : ''}</p>
+  ${pmProgressCard(p)}
+  ${pmTasksCard(p)}
   ${p.notes ? `<div class="card" style="white-space:pre-line">${esc(p.notes)}</div>` : ''}
   ${notes ? notesCard({ project_id: id }, notes, { locale: L }) : ''}${filesCard('project', +id)}
-  <h2>Time</h2>${p.time.length ? `<table><thead><tr><th>Date</th><th>Description</th><th class="r">Hours</th><th class="r">Rate</th><th>Billed</th><th></th></tr></thead><tbody>${p.time.map(t => `<tr><td>${esc(fdate(t.date, L))}</td><td>${esc(t.description)}</td><td class="r">${t.hours}</td><td class="r">${money(t.rate, p.currency, L)}</td><td>${t.billed_invoice_id ? `<a href="#/invoice/${t.billed_invoice_id}">invoiced</a>` : '—'}</td><td class="r">${t.billed_invoice_id ? '' : `<span class="link" data-del="${t.id}">✕</span>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No time logged</div>'}
+  <h2>Time</h2>${p.time.length ? `<table><thead><tr><th>Date</th><th>Description</th><th class="r">Hours</th>${fixed ? '' : '<th class="r">Rate</th><th>Billed</th>'}<th></th></tr></thead><tbody>${p.time.map(t => `<tr><td>${esc(fdate(t.date, L))}</td><td>${t.task_id && taskName[t.task_id] ? `<span class="muted">${esc(taskName[t.task_id])}${t.description ? ' · ' : ''}</span>` : ''}${esc(t.description)}</td><td class="r">${t.hours}</td>${fixed ? '' : `<td class="r">${money(t.rate, p.currency, L)}</td><td>${t.billed_invoice_id ? `<a href="#/invoice/${t.billed_invoice_id}">invoiced</a>` : '—'}</td>`}<td class="r">${t.billed_invoice_id ? '' : `<span class="link" data-del="${t.id}" role="button" tabindex="0" aria-label="Delete time entry">✕</span>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No time logged</div>'}
   <h2>Invoices</h2>${invTable(p.invoices)}
   <p><button class="btn danger sm" id="delp">Delete project</button></p>`);
+  { const s = [g.tasks_total && `${g.tasks_done}/${g.tasks_total} tasks done`, g.used_pct != null && `${g.used_pct}% of budget`, g.hours && `${pmHours(g.hours)} h logged`]; subline(s); }
+  const again = () => projectView(id);
   $('#edit').onclick = guard(async () => {
-    const v = await modal('Edit project', [{ name: 'name', label: 'Name' }, { name: 'status', label: 'Status', type: 'select', options: ['proposed', 'active', 'on_hold', 'done'] }, { name: 'rate', label: 'Hourly rate', type: 'money' }, { name: 'budget', label: 'Budget', type: 'money' }, { name: 'start_date', label: 'Start', type: 'date' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'notes', label: 'Notes', type: 'textarea' }], p);
-    if (v) { await put('/projects/' + id, v); projectView(id); }
+    const v = await modal('Edit project', [{ name: 'name', label: 'Name' }, { name: 'status', label: 'Status', type: 'select', options: ['proposed', 'active', 'on_hold', 'done'] }, ...PM_BILLING_FIELDS('Hourly rate'), { name: 'start_date', label: 'Start', type: 'date' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'notes', label: 'Notes', type: 'textarea' }], p);
+    if (v) { await put('/projects/' + id, v); again(); }
   });
-  if (notes) wireNotes(() => projectView(id));
-  $('#log').onclick = guard(async () => { if (await logTime(p)) projectView(id); });
-  $('#bill').onclick = guard(async () => { const r = await post(`/projects/${id}/bill-time`); location.hash = '#/invoice/' + r.id; });
-  $('#main').onclick = guard(async e => { if (e.target.dataset.del) { await del('/time_entries/' + e.target.dataset.del); projectView(id); } });
-  $('#delp').onclick = guard(async () => { if (await confirmBox('Delete this project and its time entries?')) { await del('/projects/' + id); location.hash = '#/projects'; } });
+  if (notes) wireNotes(again);
+  wirePm(p, again);
+  $('#log').onclick = guard(async () => { if (await logTime(p)) again(); });
+  if ($('#bill')) $('#bill').onclick = guard(async () => { const r = await post(`/projects/${id}/bill-time`); location.hash = '#/invoice/' + r.id; });
+  if ($('#billFixed')) $('#billFixed').onclick = guard(async () => {
+    const v = await modal('Invoice the fixed fee', [{ name: 'amount', label: `Amount to invoice now (${money(g.fixed_remaining, p.currency, L)} not yet invoiced)`, type: 'money' }, { type: 'note', html: '<span class="muted">Invoice it all now, or part of it (for example a deposit) and the rest later.</span>' }], { amount: g.fixed_remaining }, { submit: 'Create invoice' });
+    if (!v) return; const r = await post(`/projects/${id}/bill-fixed`, { amount: v.amount }); location.hash = '#/invoice/' + r.id;
+  });
+  $('#main').onclick = guard(async e => { if (e.target.dataset.del) { await del('/time_entries/' + e.target.dataset.del); again(); } });
+  $('#delp').onclick = guard(async () => { if (await confirmBox('Delete this project, its tasks and its time entries?')) { await del('/projects/' + id); location.hash = '#/projects'; } });
 }
 async function timeView() {
   const [all, projects] = await Promise.all([get('/time'), get('/projects')]);

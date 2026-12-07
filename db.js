@@ -418,6 +418,33 @@ addCol('users', 'first_name', "TEXT DEFAULT ''");
 addCol('users', 'last_name', "TEXT DEFAULT ''");
 addCol('users', 'phone', "TEXT DEFAULT ''");
 addCol('users', 'job_title', "TEXT DEFAULT ''");
+// project management: tasks inside projects, budgets in hours, fixed-fee billing, and reusable project templates
+db.exec(`CREATE TABLE IF NOT EXISTS project_tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  done INTEGER DEFAULT 0,
+  done_at TEXT DEFAULT '',
+  due_date TEXT DEFAULT '',
+  estimate_hours REAL DEFAULT 0,
+  notes TEXT DEFAULT '',
+  position INTEGER DEFAULT 0,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS project_tasks_project ON project_tasks(project_id, position);
+CREATE TABLE IF NOT EXISTS project_templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  billing TEXT DEFAULT 'hourly',
+  budget_hours REAL DEFAULT 0,
+  tasks TEXT DEFAULT '[]',
+  created_at TEXT DEFAULT (datetime('now'))
+);`);
+addCol('time_entries', 'task_id', 'INTEGER REFERENCES project_tasks(id) ON DELETE SET NULL');
+addCol('projects', 'billing', "TEXT DEFAULT 'hourly'");      // hourly | fixed
+addCol('projects', 'fixed_fee', 'INTEGER DEFAULT 0');        // minor units, client currency
+addCol('projects', 'budget_hours', 'REAL DEFAULT 0');
 // leads and staff users: older rows have one full name; split it (last word = last name) so every person is first + last everywhere
 function upgradeNames() {
   db.transaction(() => {
