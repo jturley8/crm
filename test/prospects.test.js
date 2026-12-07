@@ -94,3 +94,19 @@ test('a website only counts as a duplicate when it is the same site, not one tha
   const r = (await api.post('/import/rows', { type: 'prospects', rows: [{ org_name: 'Ab', website: 'ab.example' }, { org_name: 'Grab dup', website: 'GRAB.example' }] })).data;
   assert.equal(r.created, 1); assert.equal(r.skipped.length, 1);
 });
+
+test('anyone with contacts can read the outreach settings, but only settings access changes them', async () => {
+  const admin = T.getCookie();
+  assert.equal((await api.post('/groups', { name: 'Outreach staff', perms: { contacts: 'edit' } })).status, 200);
+  const grp = (await api.get('/groups')).data.groups.find(x => x.name === 'Outreach staff');
+  await api.post('/users', { email: 'outreach@example.com', name: 'O', password: 'a-long-test-password', group_id: grp.id });
+  const before = (await api.get('/prospects/settings')).data;
+  const lg = await T.call('POST', '/api/login', { email: 'outreach@example.com', password: 'a-long-test-password' }, { auth: false }); T.setCookie(lg.headers.get('set-cookie').split(';')[0]);
+  try {
+    assert.equal((await api.get('/prospects/settings')).status, 200);
+    assert.equal((await api.put('/prospects/settings', { booking_url: 'https://evil.example', outreach_body: 'changed' })).status, 403);
+    assert.ok((await add({ org_name: 'Staff Added Co' })).id, 'they can still work with prospects');
+  } finally { T.setCookie(admin); }
+  assert.deepEqual((await api.get('/prospects/settings')).data, before, 'nothing changed');
+  assert.equal((await api.put('/prospects/settings', { booking_url: before.booking_url, follow_up_days: before.follow_up_days })).status, 200, 'an administrator still can');
+});
