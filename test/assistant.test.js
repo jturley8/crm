@@ -84,3 +84,14 @@ test('a rejected API key gives a clear message', async () => {
   const r = await ask('hi'); assert.equal(r.status, 502); assert.match(r.data.error, /API key was not accepted/);
   process.env.ANTHROPIC_API_KEY = 'test-key';
 });
+
+test('unbilled time is valued in each client\'s own currency, never as a bare number', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  const us = (await api.post('/contacts', { name: 'Uma Dollar', company: 'Dollar Co', country: 'US', currency: 'USD', rate: 10000 })).data.id;
+  const gb = (await api.post('/contacts', { name: 'Gil Pound', company: 'Pound Ltd', country: 'GB', currency: 'GBP', rate: 8000 })).data.id;
+  const pu = (await api.post('/projects', { contact_id: us, name: 'US build' })).data.id, pg = (await api.post('/projects', { contact_id: gb, name: 'UK build' })).data.id;
+  await api.post('/time_entries', { project_id: pu, hours: 2, rate: 10000 }); await api.post('/time_entries', { project_id: pg, hours: 3, rate: 8000 });
+  queue.push(tool('unbilled_time', {}), text('ok')); assert.equal((await ask('unbilled?')).status, 200);
+  const r = lastToolResult(), by = n => r.projects.find(p => p.project === n);
+  assert.equal(by('US build').value, 'USD 200.00'); assert.equal(by('UK build').value, 'GBP 240.00');
+});
