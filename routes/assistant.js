@@ -55,11 +55,11 @@ const TOOLS = [
       const st = a.status || 'all', keep = i => st === 'all' || (st === 'overdue' ? i.display_status === 'overdue' : st === 'unpaid' ? i.balance > 0 && !['draft', 'void'].includes(i.status) : st === 'draft' ? i.status === 'draft' : i.display_status === 'paid');
       const rows = r.filter(keep); return { count: rows.length, invoices: rows.slice(0, 40).map(invRow) };
     } },
-  { name: 'unbilled_time', description: 'Time logged but not yet invoiced, totalled by project, with the individual entries.',
+  { name: 'unbilled_time', description: 'Time logged but not yet invoiced, totalled by project, with the individual entries. Fixed-fee projects are left out (their time is not billed by the hour).',
     input_schema: { type: 'object', properties: { contact_name: { type: 'string', description: 'Optional: only this client (matches name or company)' } } },
     run: async (req, a) => {
       const r = await callApi(req, '/time'); if (!Array.isArray(r)) return r;
-      const m = String(a.contact_name || '').toLowerCase(), rows = r.filter(t => !t.billed_invoice_id && (!m || `${t.contact_name} ${t.contact_company}`.toLowerCase().includes(m)));
+      const m = String(a.contact_name || '').toLowerCase(), rows = r.filter(t => !t.billed_invoice_id && t.billing !== 'fixed' && (!m || `${t.contact_name} ${t.contact_company}`.toLowerCase().includes(m)));
       const by = {}; for (const t of rows) { const k = t.project_id; by[k] = by[k] || { project: t.project_name, client: t.contact_company || t.contact_name, currency: t.currency, hours: 0, value_minor: 0, link: `#/project/${k}` }; by[k].hours += +t.hours; by[k].value_minor += Math.round(t.hours * (t.rate || 0)); }
       return { projects: Object.values(by).map(p => ({ ...p, hours: +p.hours.toFixed(2), value: money(p.value_minor, p.currency), value_minor: undefined })), entries: rows.slice(0, 50).map(t => pick(t, ['date', 'hours', 'description', 'project_name', 'contact_company'])) };
     } },
