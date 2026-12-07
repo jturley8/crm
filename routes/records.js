@@ -349,7 +349,7 @@ api.get('/projects/:id', wrap((req, res) => {
   p.invoices = can(u, 'invoices') ? listInvoices('WHERE i.project_id=?', p.id) : [];
   res.json(p);
 }));
-api.get('/time', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT t.*, p.name AS project_name, c.name AS contact_name, c.company AS contact_company
+api.get('/time', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT t.*, p.name AS project_name, c.name AS contact_name, c.company AS contact_company, c.currency AS currency
   FROM time_entries t JOIN projects p ON p.id=t.project_id JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY t.date DESC, t.id DESC LIMIT 500`).all(co, co)); }));
 
 api.get('/recurring', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT r.*, c.name AS contact_name, c.company AS contact_company, c.currency, c.locale FROM recurring r JOIN contacts c ON c.id=r.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY r.next_date`).all(co, co)); }));
