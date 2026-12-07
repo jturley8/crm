@@ -1025,3 +1025,27 @@ td.bad{color:var(--danger)}
 .aibar{height:6px;border-radius:3px;background:var(--bg);border:1px solid var(--border);overflow:hidden;max-width:420px}.aibar i{display:block;height:100%;background:var(--accent)}
 .aicmd{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;overflow-x:auto;font-size:13px}
 @media (max-width:700px){.aibtn .ail{display:none}.aiset{grid-template-columns:1fr}#aiPanel{width:100vw;border-left:0}.aimsg{max-width:100%}}
+/* Project management: progress, tasks, templates */
+.pmprog h3,.pmtasks h3,.pmtpl h3{margin:0}
+.pmrow{display:grid;grid-template-columns:90px minmax(80px,1fr) minmax(200px,34%);gap:12px;align-items:center;padding:6px 0}
+.pml{color:var(--muted);font-size:13px}.pmv{font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+.pmbar{display:block;height:8px;border-radius:4px;background:var(--bg);border:1px solid var(--border);overflow:hidden}.pmbar i{display:block;height:100%;background:var(--accent)}
+.pmbar.warn i{background:#d97706}.pmbar.over i{background:var(--danger,#c0392b)}.pmbar.none{border:0;background:none}
+.pmwarn{margin:8px 0 4px;padding:8px 10px;border-radius:8px;background:#fef3c7;color:#7c4a03;font-size:14px}.pmwarn.over{background:#fde2e1;color:#8a1c14}
+.pmhead{display:flex;align-items:center;gap:8px;margin-bottom:10px}.pmhead h3{flex:1}
+.pmadd{display:grid;grid-template-columns:minmax(0,1fr) 150px 110px auto;gap:8px;margin-bottom:8px}
+.pmlist{list-style:none;margin:0;padding:0;width:100%}
+.pmtask{display:flex;align-items:flex-start;gap:10px;padding:9px 2px;border-top:1px solid var(--border)}.pmlist .pmtask:first-child{border-top:0}
+.pmtask input[type=checkbox]{margin-top:3px;width:18px;height:18px;flex:none}
+.pmt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.pmtt{overflow-wrap:anywhere}.pmtask.done .pmtt{text-decoration:line-through;color:var(--muted)}
+.pmnote{white-space:pre-line}
+.pmact{display:flex;gap:4px;flex:none;opacity:.55}.pmtask:hover .pmact,.pmtask:focus-within .pmact{opacity:1}
+.btn.ghost{background:none;border-color:transparent;box-shadow:none}.btn.ghost:hover{border-color:var(--border)}
+.pmdone summary{cursor:pointer;color:var(--muted);padding:8px 0 4px}
+.pmmini{display:inline-flex;align-items:center;gap:6px;min-width:90px}.pmmini .pmbar{width:54px}
+.pmtpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}.pmtplt{margin:6px 0 0;padding-left:20px;font-size:14px}
+@media (max-width:700px){
+  .pmadd{grid-template-columns:1fr 1fr}.pmadd input[name=title]{grid-column:1/-1}.pmadd .btn{grid-column:1/-1}
+  .pmrow{grid-template-columns:70px minmax(60px,1fr);row-gap:2px}.pmv{grid-column:1/-1;text-align:left}
+  .pmact{opacity:1}.pmhead{flex-wrap:wrap}
+}

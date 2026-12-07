@@ -10,8 +10,9 @@ const SCHEMAS = {
   contacts: { company_id: S.fk('companies'), name: S.str(200, true), company: S.str(200), email: S.email, phone: S.str(60), address: S.str(1000), country: v => countryCode(v), currency: S.enm(...CURRENCIES), locale: S.enm(...LOCALES),
     tax_id: S.str(60), rate: S.int(0, 1e9), terms_days: S.int(0, 365, true), status: v => { if (blank(v)) return undefined; const ok = ctx.contactStatuses().find(x => x.toLowerCase() === String(v).trim().toLowerCase()); if (!ok) throw bad(`"${v}" is not one of your contact statuses`); return ok; }, notes: S.str(10000),
     organization_id: S.fk('organizations', true), job_title: S.str(120), first_name: S.str(100), last_name: S.str(100), street: S.str(300), address2: S.str(300), city: S.str(100), region: S.str(100), postcode: S.str(20), tags: S.tags, custom: S.custom },
-  projects: { contact_id: S.fk('contacts'), name: S.str(200, true), status: S.enm('proposed', 'active', 'on_hold', 'done'), rate: S.int(0, 1e9), budget: S.int(0, 1e12), start_date: S.date(true), due_date: S.date(true), notes: S.str(10000) },
-  time_entries: { project_id: S.fk('projects'), date: S.date(), hours: S.num(0, 1000), description: S.str(1000), rate: S.int(0, 1e9) },
+  projects: { contact_id: S.fk('contacts'), name: S.str(200, true), status: S.enm('proposed', 'active', 'on_hold', 'done'), rate: S.int(0, 1e9), budget: S.int(0, 1e12), start_date: S.date(true), due_date: S.date(true), notes: S.str(10000),
+    billing: S.enm('hourly', 'fixed'), fixed_fee: S.int(0, 1e12), budget_hours: S.num(0, 100000) },
+  time_entries: { project_id: S.fk('projects'), date: S.date(), hours: S.num(0, 1000), description: S.str(1000), rate: S.int(0, 1e9), task_id: S.fk('project_tasks', true) },
   activities: { contact_id: S.fk('contacts', true), organization_id: S.fk('organizations', true), project_id: S.fk('projects', true), deal_id: S.fk('deals', true), type: S.enm('note', 'call', 'email', 'meeting', 'task'), text: S.str(10000), date: S.date(), due_date: S.date(true), done: S.bool, pinned: S.bool },
   expenses: { company_id: S.fk('companies'), contact_id: S.fk('contacts', true), billable: S.bool, date: S.date(), vendor: S.str(200), category: S.str(60), amount: S.int(0, 1e12), currency: S.enm(...CURRENCIES), notes: S.str(5000), miles: S.num(0, 100000), mile_rate: S.int(0, 1e7) },
   recurring: { contact_id: S.fk('contacts'), project_id: S.fk('projects', true), description: S.str(1000, true), amount: S.int(0, 1e12), interval: S.enm('monthly', 'quarterly', 'yearly'), next_date: S.date(), terms_days: S.int(0, 365, true), auto_send: S.bool, active: S.bool },
@@ -21,6 +22,7 @@ const rateFor = projectId => {          // hourly rate fallback: project → cli
   const r = db.prepare('SELECT p.rate pr, c.rate cr FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.id=?').get(projectId);
   return (r && (r.pr || r.cr)) || Math.round(+getSettings().default_rate || 0);
 };
+const taskInProject = (taskId, projectId) => { if (taskId && !db.prepare('SELECT 1 FROM project_tasks WHERE id=? AND project_id=?').get(taskId, projectId)) throw bad('That task belongs to a different project'); };
 const mileageAmount = (d, row = {}) => { if (!('miles' in d) && !('mile_rate' in d)) return; const m = d.miles ?? row.miles, r = d.mile_rate ?? row.mile_rate; if (m > 0 && r > 0) d.amount = Math.round(m * r); };      // distance × rate sets the amount
 function createRow(t, body) {
   const schema = SCHEMAS[t];
@@ -30,13 +32,15 @@ function createRow(t, body) {
     if (t === 'contacts') { contactParts(d); applyCountryDefaults(d, body.country); linkOrganization(d); }
     if (t === 'expenses') { mileageAmount(d); d.company_id ??= getCompany().id; d.date ??= today(); d.currency ??= getSettings().base_currency; }
     if (t === 'projects' && !d.rate) d.rate = db.prepare('SELECT rate FROM contacts WHERE id=?').get(d.contact_id)?.rate || 0;
-    if (t === 'time_entries') { d.date ??= today(); d.hours ??= 0; if (!d.rate) d.rate = rateFor(d.project_id); }
+    if (t === 'time_entries') { d.date ??= today(); d.hours ??= 0; if (!d.rate) d.rate = rateFor(d.project_id); taskInProject(d.task_id, d.project_id); }
     if (t === 'activities') { d.date ??= today(); d.by = actor.getStore()?.name || ''; if (!['contact_id', 'organization_id', 'project_id', 'deal_id'].some(k => d[k])) throw bad('A note has to belong to a person, organization, project or lead'); if (d.done) d.done_at = ctx.nowSql(); }
     if (t === 'recurring') { d.start_date = d.next_date; d.terms_days ??= 30; }
     if (t === 'recurring' && d.project_id && db.prepare('SELECT contact_id FROM projects WHERE id=?').get(d.project_id).contact_id !== d.contact_id) throw bad('That project belongs to a different client');
+    if (t === 'projects' && body.template_id && !db.prepare('SELECT 1 FROM project_templates WHERE id=?').get(+body.template_id)) throw bad('That template no longer exists');
     const keys = Object.keys(d);
     const r = db.prepare(`INSERT INTO ${t} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...Object.values(d));
     if (pts) ctx.savePoints('contact', r.lastInsertRowid, pts);
+    if (t === 'projects' && body.template_id) ctx.applyTemplate(r.lastInsertRowid, +body.template_id);   // start with a template's tasks
     return r.lastInsertRowid;
 }
 for (const [t, schema] of Object.entries(SCHEMAS)) {
@@ -51,6 +55,7 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
     if (t === 'activities' && 'done' in d) d.done_at = d.done ? ctx.nowSql() : '';
     for (const k of REQUIRED[t]) if (k in d && !d[k] && d[k] !== 0) throw bad(`${k.replace(/_/g, ' ')} is required`);
     if (t === 'time_entries' && 'rate' in d && !d.rate) d.rate = rateFor(row.project_id);
+    if (t === 'time_entries' && d.task_id) taskInProject(d.task_id, d.project_id || row.project_id);
     if (t === 'recurring' && d.next_date && d.next_date !== row.next_date) d.start_date = d.next_date;
     if (t === 'recurring' && 'terms_days' in d && d.terms_days === null) d.terms_days = 30;
     const keys = Object.keys(d);
@@ -66,7 +71,7 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
     if (t === 'projects' && db.prepare('SELECT 1 FROM invoices WHERE project_id=?').get(row.id)) throw bad('This project has invoices — mark it done instead of deleting');
     db.transaction(() => {
       if (t === 'contacts') { db.prepare('DELETE FROM activities WHERE contact_id=?').run(row.id); db.prepare('DELETE FROM recurring WHERE contact_id=?').run(row.id); for (const p of db.prepare('SELECT id FROM projects WHERE contact_id=?').all(row.id)) { db.prepare('DELETE FROM time_entries WHERE project_id=?').run(p.id); db.prepare('DELETE FROM recurring WHERE project_id=?').run(p.id); db.prepare('DELETE FROM projects WHERE id=?').run(p.id); } }
-      if (t === 'projects') { db.prepare('DELETE FROM time_entries WHERE project_id=?').run(row.id); db.prepare('UPDATE recurring SET project_id=NULL WHERE project_id=?').run(row.id); }
+      if (t === 'projects') { db.prepare('DELETE FROM time_entries WHERE project_id=?').run(row.id); db.prepare('DELETE FROM project_tasks WHERE project_id=?').run(row.id); db.prepare('UPDATE recurring SET project_id=NULL WHERE project_id=?').run(row.id); }
       db.prepare(`DELETE FROM ${t} WHERE id=?`).run(row.id);
     })();
     res.json({ ok: true });
@@ -339,14 +344,17 @@ api.get('/contacts/:id', wrap((req, res) => {
 }));
 api.get('/projects', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale,
   COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id),0) AS hours,
-  COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id AND billed_invoice_id IS NULL),0) AS unbilled_hours
-  FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY p.id DESC`).all(co, co)); }));
+  CASE WHEN p.billing='fixed' THEN 0 ELSE COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id AND billed_invoice_id IS NULL),0) END AS unbilled_hours
+  FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY p.id DESC`).all(co, co)
+  .map(p => { const g = ctx.progressOf(p); return { ...p, tasks_total: g.tasks_total, tasks_done: g.tasks_done, used_pct: g.used_pct, budget_state: g.budget_state }; })); }));
 api.get('/projects/:id', wrap((req, res) => {
   const p = db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.id=?`).get(req.params.id);
   if (!p) throw bad('Not found', 404);
   const u = authUser(req);
   p.time = can(u, 'time') ? db.prepare('SELECT * FROM time_entries WHERE project_id=? ORDER BY date DESC, id DESC').all(p.id) : [];
   p.invoices = can(u, 'invoices') ? listInvoices('WHERE i.project_id=?', p.id) : [];
+  p.tasks = db.prepare('SELECT t.*, COALESCE((SELECT SUM(hours) FROM time_entries WHERE task_id=t.id),0) AS hours FROM project_tasks t WHERE t.project_id=? ORDER BY t.done, t.position, t.id').all(p.id);
+  p.progress = ctx.progressOf(p);
   res.json(p);
 }));
 api.get('/time', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT t.*, p.name AS project_name, c.name AS contact_name, c.company AS contact_company
@@ -359,6 +367,7 @@ api.post('/projects/:id/bill-time', wrap((req, res) => {
   const p = db.prepare('SELECT p.*, c.currency FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.id=?').get(req.params.id);
   if (!p) throw bad('Not found', 404);
   const entries = db.prepare('SELECT * FROM time_entries WHERE project_id=? AND billed_invoice_id IS NULL ORDER BY date').all(p.id);
+  if (p.billing === 'fixed') throw bad('This project has a fixed fee. Use "Invoice the fixed fee" instead of billing hours.');
   if (!entries.length) throw bad('No unbilled time');
   const items = entries.map(e => ({ description: `${e.date} — ${e.description || p.name}`, qty: e.hours, unit_price: e.rate || rateFor(p.id), time_entry_ids: [e.id] }));
   res.json({ id: createInvoice({ contact_id: p.contact_id, project_id: p.id, items, notes: '' }) });

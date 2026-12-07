@@ -31,7 +31,7 @@ api.get('/backups/:name', wrap((req, res, next) => {
 // ---------- import data from an older copy (an uploaded crm.db, or one of this server's own backups) ----------
 let importing = false;
 const keyFrom = t => { t = String(t || '').trim(); if (!t) return null; return /^[0-9a-f]{64}$/i.test(t) ? Buffer.from(t, 'hex') : crypto.createHash('sha256').update(t).digest(); };
-const IMPORT_TABLES = ['users', 'companies', 'organizations', 'contacts', 'projects', 'time_entries', 'quotes', 'invoices', 'payments', 'expenses', 'recurring', 'activities', 'deals', 'contact_points', 'saved_reports', 'report_schedules'];
+const IMPORT_TABLES = ['users', 'companies', 'organizations', 'contacts', 'projects', 'project_tasks', 'time_entries', 'quotes', 'invoices', 'payments', 'expenses', 'recurring', 'activities', 'deals', 'contact_points', 'saved_reports', 'report_schedules', 'project_templates'];
 const countTables = h => Object.fromEntries(IMPORT_TABLES.map(t => { try { return [t, h.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n]; } catch { return [t, null]; } }));
 function openSource(file) {                                  // validate before anything is touched
   const fd = fs.openSync(file, 'r'), head = Buffer.alloc(16); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
@@ -147,6 +147,7 @@ function companyExport(id) {       // everything that belongs to one company, as
     contact_points: q(`SELECT * FROM contact_points WHERE contact_id IN (${mine})`),
     projects: q(`SELECT * FROM projects WHERE id IN (${prj})`),
     time_entries: q(`SELECT * FROM time_entries WHERE project_id IN (${prj})`),
+    project_tasks: q(`SELECT * FROM project_tasks WHERE project_id IN (${prj})`),
     deals: q('SELECT * FROM deals WHERE company_id=?'),
     activities: q(`SELECT * FROM activities WHERE contact_id IN (${mine}) OR project_id IN (${prj}) OR deal_id IN (${deals})`, 3),
     quotes: q('SELECT * FROM quotes WHERE company_id=?'),

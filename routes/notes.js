@@ -106,6 +106,7 @@ api.get('/tasks', wrap((req, res) => res.json({ today: today(), rows: taskRows(s
 api.get('/nav/badges', wrap((req, res) => {
   const u = authUser(req), out = {};
   if (can(u, 'contacts')) out.tasks = taskRows(scope(req), 'open').filter(r => r.bucket === 'overdue' || r.bucket === 'today').length;
+  if (can(u, 'projects') && ctx.dueTasks) out.tasks = (out.tasks || 0) + ctx.dueTasks(scope(req), 0).length;   // project tasks due today or late count too
   if (can(u, 'invoices')) out.overdue = invScoped(req).filter(i => i.display_status === 'overdue').length;
   res.json(out);
 }));
