@@ -1,7 +1,7 @@
 // Prospects: companies and people you have researched but not yet talked to. Outreach email, follow-ups, opt-out, and promotion to a lead.
 // Part of server.js; shared names come in through ctx.
 module.exports = ctx => {
-const { S, actor, api, app, bad, cfg, clean, createDeal, db, esc, explainMailError, getCompany, getSettings, logSentEmail, mailOk, nowSql, parseRecipients, scope, sendMail, setSetting, splitName, today, token, wrap } = ctx;
+const { S, actor, addDays, api, app, bad, cfg, clean, createDeal, db, esc, explainMailError, getCompany, getSettings, isoDate, logSentEmail, mailOk, nowSql, parseRecipients, scope, sendMail, setSetting, splitName, today, token, wrap } = ctx;
 const STATUSES = ['new', 'contacted', 'replied', 'meeting', 'not_interested', 'do_not_contact'];
 const LABEL = { new: 'New', contacted: 'Contacted', replied: 'Replied', meeting: 'Meeting', not_interested: 'Not interested', do_not_contact: 'Do not contact' };
 const SCHEMA = { org_name: S.str(200), first_name: S.str(100), last_name: S.str(100), role: S.str(120), email: S.email, phone: S.str(60), website: S.str(300), city: S.str(100), country: S.str(60),
@@ -11,7 +11,6 @@ const siteKey = w => String(w || '').toLowerCase().replace(/^https?:\/\//, '').r
 const blocked = e => !!e && !!db.prepare('SELECT 1 FROM do_not_contact WHERE email=?').get(norm(e));
 const byId = id => { const p = db.prepare('SELECT * FROM prospects WHERE id=?').get(id); if (!p) throw bad('Not found', 404); return p; };
 const out = p => ({ ...p, who: [p.first_name, p.last_name].filter(Boolean).join(' '), overdue: !!p.next_follow_up && p.next_follow_up < today() && ['new', 'contacted'].includes(p.status), blocked: blocked(p.email) });
-const addDays = (n) => { const d = new Date(Date.now() + n * 864e5); return d.toISOString().slice(0, 10); };
 const duplicate = (p, selfId = 0) => {
   const e = norm(p.email), w = siteKey(p.website);
   if (e) { const r = db.prepare('SELECT id FROM prospects WHERE LOWER(email)=? AND id<>?').get(e, selfId); if (r) return r.id; }
@@ -71,10 +70,11 @@ api.post('/prospects/:id/send', wrap(async (req, res) => {
   if (!String(co.address || '').trim()) throw bad('Add a postal address for this company first (Companies); outreach emails must include one.');
   const b = req.body || {}, subject = fill(b.subject || s.outreach_subject || DEFAULT_SUBJECT, p, co, s).slice(0, 300), bodyIn = fill(b.body || s.outreach_body || DEFAULT_BODY, p, co, s);
   if (/\{booking_link\}/.test(String(b.body || s.outreach_body || DEFAULT_BODY)) && !s.booking_url) throw bad('Add your booking link under Prospects → Settings, or remove {booking_link} from the message');
+  const next = b.next_follow_up ? String(b.next_follow_up) : addDays(today(), +s.follow_up_days || 5);   // counted from today in the business timezone
+  if (!isoDate(next)) throw bad('The follow-up date must be a real date (YYYY-MM-DD)');
   const text = bodyIn.trim() + footer(p, co);
   try { await sendMail({ copy: true, co, replyTo: co.reply_to || co.email || undefined, to: parseRecipients(p.email), subject, text, headers: { 'List-Unsubscribe': `<${unsubLink(p)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }); }
   catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
-  const next = String(b.next_follow_up || '') || addDays(+s.follow_up_days || 5);
   db.prepare("UPDATE prospects SET status=CASE WHEN status='new' THEN 'contacted' ELSE status END, last_contacted=?, next_follow_up=?, emails_sent=emails_sent+1, updated_at=? WHERE id=?").run(today(), next, nowSql(), p.id);
   logSentEmail({ deal_id: p.deal_id || null, prospect_id: p.id, to: p.email, subject, text }); res.json({ ok: true, next_follow_up: next });
 }));

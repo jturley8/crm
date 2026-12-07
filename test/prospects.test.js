@@ -67,3 +67,21 @@ test('notes and sent emails appear on the prospect timeline and go with it when 
   await api.del('/prospects/' + id);
   assert.equal((await api.get(`/prospects/${id}/timeline`)).status, 404);
 });
+
+test('the follow-up date after sending is counted from today in the business timezone, and a bad date is refused', async () => {
+  await api.put('/prospects/settings', { booking_url: 'https://cal.example/jason', follow_up_days: 3 });
+  const plus = (iso, n) => { const t = new Date(iso + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+  for (const tz of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {          // between them, one is always on a different date from UTC
+    assert.equal((await api.put('/settings', { timezone: tz })).status, 200);
+    const { id } = await add({ org_name: 'Tz ' + tz, email: `tz${tz.length}@tz.example` });
+    const r = await api.post(`/prospects/${id}/send`, {}); assert.equal(r.status, 200, JSON.stringify(r.data));
+    const local = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+    assert.equal(r.data.next_follow_up, plus(local, 3), tz);
+    assert.equal((await api.get('/prospects/' + id)).data.last_contacted, local, tz);
+  }
+  await api.put('/settings', { timezone: 'UTC' });
+  const { id } = await add({ org_name: 'Bad Date Co', email: 'bd@baddate.example' });
+  assert.equal((await api.post(`/prospects/${id}/send`, { next_follow_up: 'next tuesday' })).status, 400);
+  assert.equal((await api.get('/prospects/' + id)).data.emails_sent, 0, 'nothing is sent when the date is refused');
+  assert.equal((await api.post(`/prospects/${id}/send`, { next_follow_up: '2030-01-15' })).data.next_follow_up, '2030-01-15');
+});
