@@ -8,7 +8,7 @@ const pFields = () => [{ name: 'org_name', label: 'Company' }, { name: 'first_na
 async function prospectsView() {
   let rows = await get('/prospects'), q = '', st = ''; const edit = can('contacts', 'edit');
   view(`<div class="bar"><h1 class="grow">Prospects</h1><input id="q" placeholder="Search prospects…" aria-label="Search prospects"><select id="st" aria-label="Status"><option value="">All statuses</option>${PSTAT.map(s => `<option value="${s[0]}">${s[1]}</option>`).join('')}</select>
-    ${edit ? '<button class="btn" id="pSet">Settings</button><button class="btn" id="pImp">Import</button><button class="btn primary" id="pNew">Add prospect</button>' : ''}</div>`);
+    ${edit ? `${can('settings', 'edit') ? '<button class="btn" id="pSet">Settings</button>' : ''}<button class="btn" id="pImp">Import</button><button class="btn primary" id="pNew">Add prospect</button>` : ''}</div>`);
   const row = p => `<tr data-id="${p.id}" data-href="#/prospect/${p.id}" data-st="${esc(p.status)}" data-s="${esc([p.org_name, p.who, p.email, p.sector, p.city, p.fit_reason].join(' ').toLowerCase())}"><td><b>${esc(p.org_name || p.who)}</b>${p.org_name && p.who ? `<div class="muted">${esc(p.who)}${p.role ? ', ' + esc(p.role) : ''}</div>` : ''}${p.fit_reason ? `<div class="muted">${esc(p.fit_reason)}</div>` : ''}</td>
         <td>${esc([p.sector, p.city].filter(Boolean).join(' · '))}</td><td>${esc(pLabel(p.status))}${p.emails_sent ? `<div class="muted">${p.emails_sent} sent</div>` : ''}</td><td>${esc(fdate(p.last_contacted, S.default_locale))}</td>
         <td class="${p.overdue ? 'bad' : ''}">${esc(fdate(p.next_follow_up, S.default_locale))}${p.overdue ? ' · overdue' : ''}</td>
