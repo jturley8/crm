@@ -14,7 +14,10 @@ const out = p => ({ ...p, who: [p.first_name, p.last_name].filter(Boolean).join(
 const duplicate = (p, selfId = 0) => {
   const e = norm(p.email), w = siteKey(p.website);
   if (e) { const r = db.prepare('SELECT id FROM prospects WHERE LOWER(email)=? AND id<>?').get(e, selfId); if (r) return r.id; }
-  if (!e && w) { const r = db.prepare("SELECT id FROM prospects WHERE email='' AND LOWER(website) LIKE ? AND id<>?").get('%' + w + '%', selfId); if (r) return r.id; }
+  if (!e && w) {                       // the same site (any page, with or without www/https), not just any site whose address contains it
+    const r = db.prepare("SELECT id, website FROM prospects WHERE email='' AND instr(LOWER(website), ?) > 0 AND id<>?").all(w, selfId).find(x => siteKey(x.website) === w);
+    if (r) return r.id;
+  }
   return 0;
 };
 function insert(body, co) {
