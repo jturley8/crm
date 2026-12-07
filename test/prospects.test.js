@@ -86,6 +86,15 @@ test('the follow-up date after sending is counted from today in the business tim
   assert.equal((await api.post(`/prospects/${id}/send`, { next_follow_up: '2030-01-15' })).data.next_follow_up, '2030-01-15');
 });
 
+test('a website only counts as a duplicate when it is the same site, not one that merely contains it', async () => {
+  assert.ok((await add({ org_name: 'Grab Co', website: 'https://www.grab.example' })).id);
+  assert.ok((await add({ org_name: 'Rab Co', website: 'rab.example' })).id, 'rab.example is not grab.example');
+  assert.ok((await add({ org_name: 'Wild Co', website: 'g_ab.example' })).id, 'an underscore is not a wildcard');
+  assert.equal((await api.post('/prospects', { org_name: 'Grab again', website: 'http://grab.example/contact' })).status, 409, 'same site, different page');
+  const r = (await api.post('/import/rows', { type: 'prospects', rows: [{ org_name: 'Ab', website: 'ab.example' }, { org_name: 'Grab dup', website: 'GRAB.example' }] })).data;
+  assert.equal(r.created, 1); assert.equal(r.skipped.length, 1);
+});
+
 test('anyone with contacts can read the outreach settings, but only settings access changes them', async () => {
   const admin = T.getCookie();
   assert.equal((await api.post('/groups', { name: 'Outreach staff', perms: { contacts: 'edit' } })).status, 200);

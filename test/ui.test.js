@@ -40,3 +40,13 @@ test('company logo upload and removal keep unsaved edits in the other boxes', ()
   assert.ok(app.includes('const rerender = async () =>') && app.includes('await rerender(); } catch'), 'logo upload redraws through rerender()');
   assert.ok(!app.includes("toast('Logo saved'); companyView(id)"), 'no bare redraw after the logo upload');
 });
+
+test('assistant draft card shows the recipient once-escaped, with or without a name', () => {
+  const vm = require('vm'), app = pub('app.js'), sb = {};
+  vm.runInNewContext(app.match(/^const esc = .*$/m)[0] + '\n' + pub('assistant.js').match(/function aiDraftCard[\s\S]*?\n}\n/)[0] + '\nthis.card = aiDraftCard; this.esc = esc;', sb);
+  const head = d => /<div class="aidh">(.*?)<\/div>/.exec(sb.card(d, 0))[1];
+  assert.equal(head({ to_email: 'bob@x.test', subject: 's', body: 'b' }), 'Draft email to &lt;bob@x.test&gt;');
+  assert.equal(head({ to_name: 'Bob & Co', to_email: 'bob@x.test', subject: 's', body: 'b' }), 'Draft email to Bob &amp; Co &lt;bob@x.test&gt;');
+  assert.equal(head({ to_name: '<i>Eve</i>', subject: 's', body: 'b' }), 'Draft email to &lt;i&gt;Eve&lt;/i&gt;');
+  assert.equal(head({ subject: 's', body: 'b' }), 'Draft email');
+});

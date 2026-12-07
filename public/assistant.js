@@ -23,7 +23,7 @@ function aiMd(t) {
 }
 
 function aiDraftCard(d, i) {
-  const to = [d.to_name, d.to_email && `&lt;${esc(d.to_email)}&gt;`].filter(Boolean).map((x, k) => k ? x : esc(x)).join(' ');
+  const to = [d.to_name && esc(d.to_name), d.to_email && `&lt;${esc(d.to_email)}&gt;`].filter(Boolean).join(' ');   // each part escaped exactly once
   const send = d.prospect_id ? `<button class="btn primary sm" data-aisend="${i}">Review and send from the CRM</button>`
     : d.to_email ? `<a class="btn primary sm" href="mailto:${encodeURIComponent(d.to_email)}?subject=${encodeURIComponent(d.subject || '')}&body=${encodeURIComponent(d.body || '')}">Open in your email app</a>` : '';
   return `<div class="aidraft" data-i="${i}"><div class="aidh">Draft email${to ? ` to ${to}` : ''}</div><div class="aids"><b>${esc(d.subject || '')}</b></div><div class="aidb">${esc(d.body || '')}</div>
