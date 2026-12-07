@@ -108,7 +108,9 @@ Today is ${today()} (${s.timezone || 'UTC'}).
 };
 
 const callClaude = async body => {
-  const r = await fetch(`${baseUrl()}/v1/messages`, { method: 'POST', headers: { 'x-api-key': keyOf(), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(90000) });
+  let r;
+  try { r = await fetch(`${baseUrl()}/v1/messages`, { method: 'POST', headers: { 'x-api-key': keyOf(), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(90000) }); }
+  catch (e) { throw bad(e.name === 'TimeoutError' ? 'The assistant took too long to answer. Try again, or ask a narrower question.' : 'The assistant could not reach the Claude API. Try again shortly.', 502); }   // network down or timed out: a clear answer, not a 500
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const m = (j.error && j.error.message) || `HTTP ${r.status}`;
