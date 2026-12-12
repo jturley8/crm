@@ -1,5 +1,7 @@
 name: Deploy staging
 # After CI passes on main, deploy to the Fly.io staging app. Does nothing until the FLY_API_TOKEN secret is added.
+# Then check staging (sign in and open every main screen) and, if that passes, release the same commit to production.
+# To stop automatic production releases, set the repository variable AUTO_DEPLOY_PRODUCTION to false.
 on:
   workflow_run:
     workflows: [CI]
@@ -7,6 +9,9 @@ on:
     branches: [main]
   workflow_dispatch:
 concurrency: deploy-staging
+permissions:
+  contents: read
+  actions: write        # to start the production deploy
 jobs:
   deploy:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
@@ -14,6 +19,7 @@ jobs:
     timeout-minutes: 35
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      STAGING_PASSWORD: ${{ secrets.STAGING_PASSWORD }}
     steps:
       - name: Skip when Fly.io is not set up yet
         if: env.FLY_API_TOKEN == ''
@@ -40,6 +46,25 @@ jobs:
           APP=$(grep -m1 '^app' fly.staging.toml | cut -d'"' -f2)
           for i in $(seq 1 30); do curl -sf "https://$APP.fly.dev/healthz" && echo " staging is up" && exit 0; sleep 5; done
           echo "staging did not come up"; exit 1
+      - name: Staging check, signed out
+        if: env.FLY_API_TOKEN != ''
+        run: |
+          APP=$(grep -m1 '^app' fly.staging.toml | cut -d'"' -f2)
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://$APP.fly.dev/api/me"); [ "$code" = 401 ] || { echo "expected 401 when signed out, got $code"; exit 1; }
+          echo "STAGING_URL=https://$APP.fly.dev" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v7
+        if: env.FLY_API_TOKEN != '' && env.STAGING_PASSWORD != ''
+        with: { python-version: '3.12' }
+      - name: Staging check, signed in (opens every main screen, changes nothing)
+        if: env.FLY_API_TOKEN != '' && env.STAGING_PASSWORD != ''
+        run: pip install playwright && playwright install --with-deps chromium && python3 qa/staging_smoke.py
+      - name: Release to production
+        # only commits on main, only when everything above passed, not after the nightly re-check (nothing new), and not when switched off
+        if: success() && env.FLY_API_TOKEN != '' && vars.AUTO_DEPLOY_PRODUCTION != 'false' && (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' || github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event != 'schedule')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: gh workflow run deploy-production.yml --ref main --repo "${{ github.repository }}" -f sha="$SHA" && echo "production release started for $SHA"
       - name: Notify
         continue-on-error: true
         if: always() && env.FLY_API_TOKEN != ''
