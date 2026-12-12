@@ -1,9 +1,14 @@
 name: Deploy production
-# Runs only when YOU start it: GitHub -> Actions -> "Deploy production" -> Run workflow (pick "main", or an older tag to roll back).
-# That click is the approval, which suits a free private repo; the "production" environment can add required reviewers on a paid plan.
+# Starts by itself after a staging deploy passes its checks (see deploy-staging.yml), with the exact commit staging tested.
+# You can also start it yourself: GitHub -> Actions -> "Deploy production" -> Run workflow (pick "main", or an older tag to roll back).
 # Does nothing until the FLY_API_TOKEN_PROD secret is added.
 on:
   workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit to release (leave blank for the branch or tag picked above)
+        required: false
+        default: ''
 concurrency: deploy-production
 jobs:
   deploy:
@@ -18,10 +23,10 @@ jobs:
         run: echo "FLY_API_TOKEN_PROD secret not set, skipping."
       - uses: actions/checkout@v7
         if: env.FLY_API_TOKEN != ''
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, ref: '${{ inputs.sha || github.sha }}' }
       - name: Only release what is on main
         if: env.FLY_API_TOKEN != ''
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "this commit is not on main"; exit 1; }
+        run: git merge-base --is-ancestor HEAD origin/main || { echo "this commit is not on main"; exit 1; }
       - uses: superfly/flyctl-actions/setup-flyctl@master
         if: env.FLY_API_TOKEN != ''
       - name: Deploy
@@ -47,5 +52,5 @@ jobs:
         with:
           topic: ${{ secrets.NTFY_TOPIC }}
           title: ${{ job.status == 'success' && 'PRODUCTION updated' || 'PRODUCTION deploy FAILED' }}
-          message: ${{ github.ref_name }}
+          message: ${{ inputs.sha && format('commit {0}', inputs.sha) || github.ref_name }}
           priority: ${{ job.status == 'success' && 'default' || 'urgent' }}
