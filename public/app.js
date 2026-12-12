@@ -769,6 +769,11 @@ const cOf0 = (list, id) => list.find(c => c.id == id);
 const termsFor = (c, co) => c.terms_days ?? (co || coOf(c.company_id)).default_terms_days ?? 30;
 /* A new invoice or quote starts by choosing who it is for (nothing is picked for you, so nobody gets billed by accident).
    Type to filter; ↑/↓ and Enter to choose. Before you type, the people you billed most recently come first. */
+// what the next number will look like, e.g. INV-001042 (the server makes the final choice when the document is saved)
+const docNo = (prefix, n, digits) => (prefix || '') + String(n || 1).padStart(Math.max(0, Math.min(12, +digits || 0)), '0');
+const numField = (doc, kind, co, editable) => editable
+  ? `<div class="field"><label for="f_num">${kind} number</label><input id="f_num" value="${doc.id ? esc(doc.number) : ''}" placeholder="${doc.id ? '' : esc(docNo(kind === 'Invoice' ? co.invoice_prefix : co.quote_prefix || 'Q-', kind === 'Invoice' ? co.next_invoice_number : co.next_quote_number, co.number_digits)) + ' (next number)'}" maxlength="40" autocomplete="off"><small class="muted">${doc.id ? 'Can be changed until it is sent.' : 'Leave blank for the next number, or type your own.'}</small></div>`
+  : '';
 async function pickClient(kind, contacts) {
   const what = kind === 'quote' ? 'quote' : 'invoice', rank = c => c.status === 'client' ? 0 : c.status === 'lead' ? 1 : 2;
   const all = [...contacts].sort((a, b) => rank(a) - rank(b) || clientLabel(a).localeCompare(clientLabel(b)));
@@ -828,7 +833,7 @@ async function invoiceEditor(id) {
         <div class="field"><label>Project (optional)</label><select id="f_project"><option value="">—</option>${projects.filter(p => p.contact_id == inv.contact_id).map(p => `<option value="${p.id}" ${p.id == inv.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
         <div class="field"><label>Currency</label><select id="f_cur">${CURRENCIES.map(x => `<option ${x === inv.currency ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
         ${inv.currency !== S.base_currency ? `<div class="field"><label>Exchange rate: 1 ${inv.currency} = ? ${S.base_currency} (for reporting)</label><input id="f_fx" type="number" step="0.0001" value="${inv.fx_rate}"></div>` : ''}</div>
-      <div><div class="field"><label>Issue date (shown ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'} to client)</label><input id="f_issue" type="date" value="${inv.issue_date}"></div>
+      <div>${numField(inv, 'Invoice', COS.find(x => x.id == inv.company_id) || COS[0] || {}, isNew || inv.status === 'draft')}<div class="field"><label>Issue date (shown ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'} to client)</label><input id="f_issue" type="date" value="${inv.issue_date}"></div>
         <div class="field"><label>Due date</label><input id="f_due" type="date" value="${inv.due_date}"></div>
         <div class="field"><label>Tax label</label><input id="f_taxl" list="dl_taxl" autocomplete="off" value="${esc(inv.tax_label)}"><datalist id="dl_taxl">${listOf('tax_labels').map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
         <div class="field"><label>Tax rate %</label><input id="f_tax" type="number" step="0.01" value="${inv.tax_rate}"></div>
@@ -850,7 +855,7 @@ async function invoiceEditor(id) {
     wire(); recalc();
   };
   const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value), ...(tr.dataset.exp ? { expense_id: +tr.dataset.exp } : {}) }));
-  const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: +($('#f_company')?.value || inv.company_id) } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, due_date: $('#f_due').value,
+  const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: +($('#f_company')?.value || inv.company_id) } : {}), ...($('#f_num') && $('#f_num').value.trim() ? { number: $('#f_num').value.trim() } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, due_date: $('#f_due').value,
     tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, ...($('#f_dep') ? { deposit: toMinor($('#f_dep').value) } : {}), ...($('#f_nolate') ? { late_fee_off: $('#f_nolate').checked ? 1 : 0 } : {}), ...($('#f_fx') ? { fx_rate: +$('#f_fx').value || 1 } : {}), items: readItems() });
   const sync = () => { Object.assign(inv, readForm()); };
   function recalc() {
@@ -985,7 +990,7 @@ async function quoteEditor(id) {
       <div class="field"><label>Client</label><select id="f_contact" ${isNew ? '' : 'disabled'}>${contacts.map(x => `<option value="${x.id}" ${x.id == q.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
       <div class="field"><label>Project (optional)</label><select id="f_project"><option value="">—</option>${projects.filter(p => p.contact_id == q.contact_id).map(p => `<option value="${p.id}" ${p.id == q.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
       <div class="field"><label>Currency</label><select id="f_cur">${CURRENCIES.map(x => `<option ${x === q.currency ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
-      <div><div class="field"><label>Issue date</label><input id="f_issue" type="date" value="${q.issue_date}"></div><div class="field"><label>Valid until</label><input id="f_until" type="date" value="${q.valid_until}"></div>
+      <div>${numField(q, 'Quote', COS.find(x => x.id == q.company_id) || COS[0] || {}, isNew || q.status === 'draft')}<div class="field"><label>Issue date</label><input id="f_issue" type="date" value="${q.issue_date}"></div><div class="field"><label>Valid until</label><input id="f_until" type="date" value="${q.valid_until}"></div>
       <div class="field"><label>Tax label</label><input id="f_taxl" list="dl_taxl" autocomplete="off" value="${esc(q.tax_label)}"><datalist id="dl_taxl">${listOf('tax_labels').map(x => `<option value="${esc(x)}">`).join('')}</datalist></div><div class="field"><label>Tax rate %</label><input id="f_tax" type="number" step="0.01" value="${q.tax_rate}"></div></div></div></div>
     <table class="items"><thead><tr><th>Description</th><th style="width:80px">Qty</th><th style="width:120px">Unit price</th><th class="r" style="width:120px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="rows">
       ${q.items.map((it, i) => `<tr><td><input class="d" value="${esc(it.description)}">${lineNote(it)}</td><td><input class="q" type="number" step="0.01" value="${it.qty}"></td><td><input class="p" value="${major(it.unit_price)}"></td><td class="r a"></td><td><span class="link" data-star title="Save this line to your saved items">★</span> <span class="link" data-rm="${i}">✕</span></td></tr>`).join('')}</tbody></table>
@@ -998,7 +1003,7 @@ async function quoteEditor(id) {
     wire(); recalc();
   };
   const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value) }));
-  const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: q.company_id } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, valid_until: $('#f_until').value,
+  const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: q.company_id } : {}), ...($('#f_num') && $('#f_num').value.trim() ? { number: $('#f_num').value.trim() } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, valid_until: $('#f_until').value,
     tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, items: readItems(), ...(isNew && qs().get('deal') ? { deal_id: +qs().get('deal') } : {}) });
   const sync = () => Object.assign(q, readForm());
   function recalc() {
@@ -1648,7 +1653,7 @@ async function companyView(id, tab) {
   window.coLast = id;
   if (qs().get('mail') || qs().get('mail_error')) coTab = 'email';       // back from signing in to this company's mailbox
   const isNew = id === 'new';
-  const c = isNew ? { name: '', address: '', email: '', tax_id: '', invoice_prefix: 'INV-', next_invoice_number: 1001, default_terms_days: 30, us_tax_label: 'Sales tax', us_tax_rate: 0, gb_tax_label: 'VAT', gb_tax_rate: 20, bank_USD: '', bank_GBP: '', bank_EUR: '', payment_url: '', payment_label: '', invoice_footer: 'Thank you for your business.', accent: '#3b6cf6', quote_prefix: 'Q-', next_quote_number: 1001, credit_prefix: 'CN-', next_credit_number: 1, reminders_on: 0, reminder_days: '3,10,20' }
+  const c = isNew ? { name: '', address: '', email: '', tax_id: '', invoice_prefix: 'INV-', next_invoice_number: 1001, number_digits: 6, default_terms_days: 30, us_tax_label: 'Sales tax', us_tax_rate: 0, gb_tax_label: 'VAT', gb_tax_rate: 20, bank_USD: '', bank_GBP: '', bank_EUR: '', payment_url: '', payment_label: '', invoice_footer: 'Thank you for your business.', accent: '#3b6cf6', quote_prefix: 'Q-', next_quote_number: 1001, credit_prefix: 'CN-', next_credit_number: 1, reminders_on: 0, reminder_days: '3,10,20' }
     : (await get('/companies')).find(x => x.id == id);
   if (!c) return view('<div class="empty">Company not found</div>');
   const F = (k, label, type = 'text') => `<div class="field"><label>${label}</label>${type === 'textarea' ? `<textarea data-k="${k}">${esc(c[k])}</textarea>` : `<input data-k="${k}" type="${type}" ${type === 'number' ? 'step="any"' : ''} value="${esc(c[k])}">`}</div>`;
@@ -1662,7 +1667,7 @@ async function companyView(id, tab) {
     <div class="card"><h3>Invoice colour</h3>${F('accent', 'Accent colour used on this company\'s invoice page and PDF', 'color')}</div>
   </section>
   <section class="sset" id="c-invoicing" role="tabpanel" aria-labelledby="t-invoicing" ${coTab === 'invoicing' ? '' : 'hidden'}><h2>Invoicing</h2><p class="muted sd">Numbering, tax, terms and late fees for this company\'s invoices and quotes.</p>
-    <div class="card"><h3>Numbering & terms</h3><div class="two">${F('invoice_prefix', 'Invoice prefix')}${F('next_invoice_number', 'Next number', 'number')}</div><div class="two">${F('quote_prefix', 'Quote prefix')}${F('next_quote_number', 'Next quote number', 'number')}</div><div class="two">${F('credit_prefix', 'Credit note prefix')}${F('next_credit_number', 'Next credit note number', 'number')}</div><p class="muted">Next numbers used: invoice <b>${esc((c.invoice_prefix || '') + (c.next_invoice_number || 1))}</b> · quote <b>${esc((c.quote_prefix || '') + (c.next_quote_number || 1001))}</b> · credit note <b>${esc((c.credit_prefix || 'CN-') + (c.next_credit_number || 1))}</b></p>${F('default_terms_days', 'Default payment terms (days)', 'number')}<p class="muted">A client can override the terms on their own record.</p></div>
+    <div class="card"><h3>Numbering & terms</h3><div class="two">${F('invoice_prefix', 'Invoice prefix')}${F('next_invoice_number', 'Next number', 'number')}</div><div class="two">${F('number_digits', 'Number digits (padded with zeros)', 'number')}<div class="field"><label>Next invoice will be</label><p id="numPreview" class="numprev"></p></div></div><div class="two">${F('quote_prefix', 'Quote prefix')}${F('next_quote_number', 'Next quote number', 'number')}</div><div class="two">${F('credit_prefix', 'Credit note prefix')}${F('next_credit_number', 'Next credit note number', 'number')}</div><p class="muted">Next numbers used: invoice <b>${esc((c.invoice_prefix || '') + (c.next_invoice_number || 1))}</b> · quote <b>${esc((c.quote_prefix || '') + (c.next_quote_number || 1001))}</b> · credit note <b>${esc((c.credit_prefix || 'CN-') + (c.next_credit_number || 1))}</b></p>${F('default_terms_days', 'Default payment terms (days)', 'number')}<p class="muted">A client can override the terms on their own record.</p></div>
     <div class="card"><h3>Default tax</h3><div class="two">${F('us_tax_label', 'US label')}${F('us_tax_rate', 'US rate %', 'number')}${F('gb_tax_label', 'UK label')}${F('gb_tax_rate', 'UK rate %', 'number')}</div><p class="muted">Applied to new invoices by client country; editable per invoice.</p></div>
     ${isNew ? '' : layoutCard(c)}
     <div class="card"><h3>Terms & conditions</h3><p class="muted">Printed on the invoice page and PDF. Turn on the checkbox to make clients agree before they pay online.</p>${F('terms_text', 'Terms', 'textarea')}<div class="field"><label><input type="checkbox" data-k="require_terms" ${+c.require_terms ? 'checked' : ''}> Clients must agree before paying online</label></div></div>
@@ -1684,6 +1689,8 @@ async function companyView(id, tab) {
   <div class="savebar"><button class="btn primary" id="save">${isNew ? 'Create company' : 'Save'}</button>${isNew ? '' : '<button class="btn danger" id="del">Delete company</button>'}</div>`);
   wireTabNav(k => showCoTab(id, k)); if (!isNew) layoutWire(id);
   if ($('#cmail')) companyMail(id);
+  { const pv = () => { const v = k => (document.querySelector(`[data-k="${k}"]`) || {}).value; if ($('#numPreview')) $('#numPreview').textContent = docNo(v('invoice_prefix'), v('next_invoice_number'), v('number_digits')) + ' · quotes ' + docNo(v('quote_prefix') || 'Q-', v('next_quote_number'), v('number_digits')); };
+    ['invoice_prefix', 'next_invoice_number', 'number_digits', 'quote_prefix', 'next_quote_number'].forEach(k => { const el = document.querySelector(`[data-k="${k}"]`); if (el) el.addEventListener('input', pv); }); pv(); }
   $('#save').onclick = guard(async () => {
     const body = {}; document.querySelectorAll('[data-k]').forEach(el => body[el.dataset.k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.type === 'number' ? +el.value || 0 : el.value);
     if (!body.name.trim()) return toast('Company name required', true);

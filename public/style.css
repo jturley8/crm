@@ -1049,3 +1049,4 @@ td.bad{color:var(--danger)}
   .pmrow{grid-template-columns:70px minmax(60px,1fr);row-gap:2px}.pmv{grid-column:1/-1;text-align:left}
   .pmact{opacity:1}.pmhead{flex-wrap:wrap}
 }
+.numprev{margin:6px 0 0;font-weight:600;font-variant-numeric:tabular-nums}

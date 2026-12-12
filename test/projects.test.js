@@ -1,6 +1,6 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { boot, daysAgo } = require('./helpers');
+const { boot } = require('./helpers');
 let T, api, C;
 before(async () => { T = await boot({ smtp: false }); api = T.api; await T.login(); C = (await api.post('/contacts', { name: 'Pat Client', country: 'US', currency: 'USD', rate: 15000 })).data.id; });
 after(() => T.close());
@@ -62,7 +62,7 @@ test('templates: save a project as a template, start a new project from it with 
   const tpl = (await api.post('/project-templates', { from_project_id: p, name: 'M365 migration' })).data.id;
   const t = (await api.get('/project-templates')).data.find(x => x.id === tpl);
   assert.deepEqual(t.tasks.map(k => [k.title, k.due_in_days]), [['Audit mailboxes', 2], ['Set up MFA', null]]); assert.equal(t.budget_hours, 16);
-  const start = daysAgo(0), np = await project({ name: 'Client B migration', start_date: start, template_id: tpl });
+  const start = (await api.get('/project-tasks/due')).data.today, np = await project({ name: 'Client B migration', start_date: start, template_id: tpl });
   const x = await get(np);
   assert.deepEqual(x.tasks.map(k => [k.title, k.due_date, k.estimate_hours]), [['Audit mailboxes', addDays(start, 2), 2], ['Set up MFA', '', 1]]);
   assert.equal(x.budget_hours, 16);
@@ -76,7 +76,8 @@ test('templates: save a project as a template, start a new project from it with 
 
 test('project tasks due today or late show in Follow-ups and the menu badge', async () => {
   const p = await project({ name: 'Due soon' });
-  await api.post(`/projects/${p}/tasks`, { tasks: [{ title: 'Late one', due_date: daysAgo(2) }, { title: 'Today one', due_date: daysAgo(0) }, { title: 'Done late', due_date: daysAgo(3), done: 1 }] });
+  const t0 = (await api.get('/project-tasks/due')).data.today;      // the CRM's today (business timezone), not UTC
+  await api.post(`/projects/${p}/tasks`, { tasks: [{ title: 'Late one', due_date: addDays(t0, -2) }, { title: 'Today one', due_date: t0 }, { title: 'Done late', due_date: addDays(t0, -3), done: 1 }] });
   const r = (await api.get('/project-tasks/due')).data.rows.filter(k => k.project_id === p);
   assert.deepEqual(r.map(k => [k.title, k.bucket]), [['Late one', 'overdue'], ['Today one', 'today']]);
   assert.ok((await api.get('/nav/badges')).data.tasks >= 2);
