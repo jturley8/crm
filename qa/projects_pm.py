@@ -23,7 +23,7 @@ with sync_playwright() as p:
     pg.fill('#pmAdd input[name=title]','First task'); pg.fill('#pmAdd input[name=estimate_hours]','2'); pg.press('#pmAdd input[name=title]','Enter')
     until(pg, "document.querySelectorAll('.pmtasks .pmtask').length===1")
     assert pg.evaluate("document.activeElement && document.activeElement.name==='title'"), 'focus stays in the add box'
-    pg.click('#pmMany'); pg.fill('#modalRoot textarea[name=lines]','Second task | 1.5h\nThird task'); pg.click('#modalRoot .btn.primary')
+    pg.click('#pmMany'); pg.fill('form.formpage textarea[name=lines]','Second task | 1.5h\nThird task'); pg.locator('form.formpage .btn.primary').first.click()   # record forms are full pages
     until(pg, "document.querySelectorAll('.pmtasks .pmtask').length===3")
     # reorder: move Third up
     pg.locator('.pmtask', has_text='Third task').locator('[data-tmove="-1"]').click()
@@ -32,15 +32,15 @@ with sync_playwright() as p:
     pg.locator('.pmtask', has_text='First task').locator('input[type=checkbox]').check()
     until(pg, "/1 of 3 done/.test(document.querySelector('.pmprog')?.innerText||'')")
     # log time against a task; budget warning appears at 80%
-    pg.click('#log'); pg.fill('#modalRoot input[name=hours]','3.5'); pg.select_option('#modalRoot select[name=task_id]', label='Second task'); pg.click('#modalRoot .btn.primary')
+    pg.click('#log'); pg.fill('form.formpage input[name=hours]','3.5'); pg.select_option('form.formpage select[name=task_id]', label='Second task'); pg.locator('form.formpage .btn.primary').first.click()
     until(pg, "!!document.querySelector('.pmwarn')"); print('warning:', pg.inner_text('.pmwarn'))
     assert 'Second task' in pg.inner_text('#main table')
     # edit a task, then delete one
-    pg.locator('.pmtask', has_text='Third task').locator('[data-tedit]').click(); pg.fill('#modalRoot input[name=title]','Third task (renamed)'); pg.click('#modalRoot .btn.primary')
-    until(pg, "/Third task \\(renamed\\)/.test(document.querySelector('.pmtasks').innerText)")
-    pg.locator('.pmtask', has_text='renamed').locator('[data-tedit]').click(); pg.check('#modalRoot input[name=remove]'); pg.click('#modalRoot .btn.primary')
+    pg.locator('.pmtask', has_text='Third task').locator('[data-tedit]').click(); pg.fill('form.formpage input[name=title]','Third task (renamed)'); pg.locator('form.formpage .btn.primary').first.click()
+    until(pg, "/Third task \\(renamed\\)/.test((document.querySelector('.pmtasks')||{innerText:''}).innerText)")
+    pg.locator('.pmtask', has_text='renamed').locator('[data-tedit]').click(); pg.check('form.formpage input[name=remove]'); pg.locator('form.formpage .btn.primary').first.click()
     pg.wait_for_selector('#modalRoot .back'); pg.locator('#modalRoot button', has_text='OK').or_(pg.locator('#modalRoot .btn.danger')).or_(pg.locator('#modalRoot .btn.primary')).first.click()
-    until(pg, "!/renamed/.test(document.querySelector('.pmtasks').innerText)")
+    until(pg, "!/renamed/.test((document.querySelector('.pmtasks')||{innerText:''}).innerText)")
     # save as template, see it on the Templates page, start a new project from it
     pg.click('#pmTpl'); pg.fill('#modalRoot input[name=name]','QA template'); pg.click('#modalRoot .btn.primary'); pg.wait_for_timeout(400)
     pg.goto(B+'#/project-templates'); pg.wait_for_selector('.pmtpl'); assert 'QA template' in pg.inner_text('#main')
