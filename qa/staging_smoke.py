@@ -2,7 +2,9 @@
 Env: STAGING_URL, STAGING_PASSWORD, optional STAGING_USER (default admin). Never creates or edits anything."""
 import os, sys
 from playwright.sync_api import sync_playwright
-B=os.environ['STAGING_URL'].rstrip('/')+'/'; U=os.environ.get('STAGING_USER') or 'admin'; P=os.environ['STAGING_PASSWORD']
+B=os.environ['STAGING_URL'].rstrip('/')+'/'; U0=os.environ.get('STAGING_USER') or 'admin'; P0=os.environ['STAGING_PASSWORD']
+U, P = U0.strip(), P0.strip().strip('"').strip("'")   # pasted secrets often carry a newline, a space or the quotes from a shell command
+if (U, P) != (U0, P0): print('note: removed spaces, line breaks or quotes around the saved sign-in details')
 ROUTES=['','contacts','leads','tasks','emails','projects','time','quotes','invoices','products','recurring','expenses','reports','companies','settings']
 bad=[]
 with sync_playwright() as p:
