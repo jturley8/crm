@@ -11,7 +11,12 @@ with sync_playwright() as p:
     pg.on('response',lambda r:bad.append(('http %d'%r.status,r.url)) if r.status>=500 else None)
     pg.goto(B); pg.wait_for_selector('#login:not(.hidden), #shell:not(.hidden)')
     if pg.locator('#login:not(.hidden)').count(): pg.fill('#email',U); pg.fill('#pw',P); pg.click('#loginBtn')
-    pg.wait_for_selector('#shell:not(.hidden)',timeout=15000); pg.wait_for_timeout(600); pg.keyboard.press('Escape')
+    try: pg.wait_for_selector('#shell:not(.hidden)',timeout=15000)
+    except Exception:          # say why sign-in failed, without printing the password
+        why = (pg.locator('#loginErr').inner_text() or '').strip() if pg.locator('#loginErr').count() else ''
+        if pg.locator('#codeRow:not(.hidden)').count() and pg.locator('#codeRow').is_visible(): why = 'this account uses two-factor sign-in, so the check cannot sign in (use an account without two-factor, or switch it off on staging)'
+        print(f'could not sign in as {U!r}: {why or "no message shown"}'); sys.exit(1)
+    pg.wait_for_timeout(600); pg.keyboard.press('Escape')
     for r in ROUTES:
         pg.goto(B+'#/'+r); pg.wait_for_timeout(900)
         t=pg.inner_text('#main')
