@@ -275,9 +275,9 @@ const NAV_AREA = { '#/': 'invoices|reports|projects|expenses', '#/contacts': 'co
 const PATH_AREA = { leads: 'contacts', prospects: 'contacts', prospect: 'contacts', deal: 'contacts', tasks: 'contacts', emails: 'contacts', organization: 'contacts', contact: 'contacts', contacts: 'contacts', project: 'projects', projects: 'projects', time: 'time', quote: 'quotes', quotes: 'quotes', invoice: 'invoices', invoices: 'invoices', expenses: 'expenses', products: 'invoices|quotes', credit: 'invoices', credits: 'invoices', duplicates: 'contacts', recurring: 'recurring', reports: 'reports', company: 'companies', companies: 'companies', settings: 'settings', users: 'users', '': 'invoices|reports|projects|expenses' };
 const loadItems = async cid => { try { ITEMS = await get('/item-suggestions?contact_id=' + (cid || 0), true); } catch { ITEMS = []; } };
 let crumbMore = '';                      // extra trail pieces a screen may add, e.g. the organization above a person
-const CRUMB_ROOT = { deal: ['Leads', '#/leads'], contact: ['Contacts', '#/contacts?tab=people'], organization: ['Contacts', '#/contacts?tab=orgs'], project: ['Projects', '#/projects'], invoice: ['Invoices', '#/invoices'], quote: ['Quotes', '#/quotes'], company: ['Companies', '#/companies'] };
+const CRUMB_ROOT = { deal: ['Leads', '#/leads'], contact: ['Contacts', '#/contacts?tab=people'], organization: ['Contacts', '#/contacts?tab=orgs'], project: ['Projects', '#/projects'], invoice: ['Invoices', '#/invoices'], quote: ['Quotes', '#/quotes'], company: ['Companies', '#/companies'], prospect: ['Prospects', '#/prospects'], credit: ['Credit notes', '#/credits'] };
 const crumbs = () => {                   // "Contacts › Acme › Pat": always a way back from a detail or editor screen
-  const m = location.hash.match(/^#\/(contact|organization|project|invoice|quote|company|deal)\/(\w+)/), r = m && CRUMB_ROOT[m[1]];
+  const m = location.hash.match(/^#\/(contact|organization|project|invoice|quote|company|deal|prospect|credit)\/(\w+)/), r = m && CRUMB_ROOT[m[1]];
   return r ? `<nav class="crumbs" aria-label="Breadcrumb"><a href="${r[1]}">${r[0]}</a>${crumbMore}<span aria-current="page">${m[2] === 'new' ? 'New' : ''}</span></nav>` : '';
 };
 
@@ -520,7 +520,7 @@ async function organizationView(id) {
   const o = await get('/organizations/' + id);
   o.activities = can('contacts') ? await get('/activities?organization_id=' + id) : [];
   const byCur = {}; for (const i of o.invoices) if (i.balance > 0 && i.status === 'sent') byCur[i.currency] = (byCur[i.currency] || 0) + i.balance;
-  view(`<div class="bar"><h1 class="grow">${esc(o.name)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="share">Share</button><button class="btn" id="addPerson">+ Person</button><button class="btn" id="newDeal">+ Lead</button></div>
+  view(`<div class="bar"><h1 class="grow">${esc(o.name)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="share">Share contact</button><button class="btn" id="addPerson">+ Person</button><button class="btn" id="newDeal">+ Lead</button></div>
   <div class="two"><div class="card"><div class="kv"><div>Website</div><div>${o.website ? `<a href="${/^https?:\/\//i.test(o.website) ? esc(o.website) : '#'}" target="_blank" rel="noopener">${esc(o.website)}</a>` : ''}</div><div>Phone</div><div>${o.phone ? `<a href="tel:${telHref(o.phone)}">${esc(o.phone)}</a>` : ''}</div>${pointRows(o.points)}<div>Country</div><div>${esc(cname(o.country))}</div><div>Tax ID</div><div>${esc(o.tax_id)}</div><div>Address</div><div style="white-space:pre-line">${esc(o.address)}</div><div>Notes</div><div style="white-space:pre-line">${esc(o.notes)}</div></div></div>
   <div class="card"><b>Owes you</b><p style="font-size:1.4em;margin:.3em 0">${Object.keys(byCur).length ? Object.entries(byCur).map(([c, v]) => money(v, c)).join(' · ') : '<span class="muted">Nothing outstanding</span>'}</p><span class="muted">${o.people.length} ${o.people.length === 1 ? 'person' : 'people'} · ${o.projects.length} project${o.projects.length === 1 ? '' : 's'} · ${o.invoices.length} invoice${o.invoices.length === 1 ? '' : 's'}</span></div></div>
   ${notesCard({ organization_id: o.id }, o.activities, { showAbout: true })}${filesCard('organization', o.id)}
@@ -1511,10 +1511,11 @@ async function expensesView() {
 async function creditView(id) {
   const c = await get('/credit-notes/' + id), L = c.locale;
   crumbMore = `<a href="#/invoice/${c.invoice_id}">${esc(c.invoice_number)}</a>`;
-  view(`<div class="bar"><h1 class="grow">${esc(c.number)}</h1><a class="btn" href="/api/credit-notes/${c.id}/pdf" target="_blank">PDF</a><button class="btn" id="cnMail">Email</button><button class="btn" id="cnDel">Delete</button></div>
+  view(`<div class="bar"><h1 class="grow">${esc(c.number)}</h1><a class="btn" href="/api/credit-notes/${c.id}/pdf" target="_blank">Download PDF</a><button class="btn primary" id="cnMail">Email credit note</button></div>
   <div class="card"><div class="kv"><div>Client</div><div><a href="#/contact/${c.contact_id}">${esc(c.contact_company || c.contact_name)}</a></div><div>Against invoice</div><div><a href="#/invoice/${c.invoice_id}">${esc(c.invoice_number)}</a></div><div>Date</div><div>${esc(fdate(c.date, L))}</div>${c.reason ? `<div>Reason</div><div>${esc(c.reason)}</div>` : ''}${c.refunded ? `<div>Refunded</div><div>${money(c.refunded, c.currency, L)}</div>` : ''}</div></div>
   <table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead><tbody>${c.items.map(i => `<tr><td>${esc(i.description)}${i.details ? `<div class="muted">${esc(i.details)}</div>` : ''}</td><td class="r">${+i.qty}</td><td class="r">${money(i.unit_price, c.currency, L)}</td><td class="r">${money(Math.round(i.qty * i.unit_price), c.currency, L)}</td></tr>`).join('')}</tbody></table>
-  <div class="totals"><div><span>Subtotal</span><b>${money(c.subtotal, c.currency, L)}</b></div>${c.tax_rate ? `<div><span>${esc(c.tax_label)} (${+c.tax_rate}%)</span><b>${money(c.tax, c.currency, L)}</b></div>` : ''}<div class="grand"><span>Total credited</span><b>${money(c.total, c.currency, L)}</b></div></div>`);
+  <div class="totals"><div><span>Subtotal</span><b>${money(c.subtotal, c.currency, L)}</b></div>${c.tax_rate ? `<div><span>${esc(c.tax_label)} (${+c.tax_rate}%)</span><b>${money(c.tax, c.currency, L)}</b></div>` : ''}<div class="grand"><span>Total credited</span><b>${money(c.total, c.currency, L)}</b></div></div>
+  <p><button class="btn danger sm" id="cnDel">Delete credit note</button></p>`);
   subline([money(c.total, c.currency, L) + ' credited', 'against ' + c.invoice_number]);
   $('#cnMail').onclick = guard(async () => {
     const ct = await get('/contacts/' + c.contact_id).catch(() => ({}));
