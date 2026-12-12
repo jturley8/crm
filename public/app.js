@@ -94,7 +94,8 @@ const countryFor = c => c === 'GB' ? { currency: 'GBP', locale: 'en-GB' } : c ==
 
 /* ---------- modal form ---------- */
 /* Big forms open as a full page; everything else (confirmations, quick actions) stays a pop-up. Pass page:true/false to override. */
-const PAGE_FORMS = /^(New|Edit|Add) (person|organization|project|lead|expense|product|user|group|recurring)|^New invoice/;
+// record forms open as full pages (like Contacts); short confirmations and one-off actions stay as small pop-ups
+const PAGE_FORMS = /^(New|Edit|Add) (person|organization|project|lead|expense|product|user|group|recurring|prospect|task|note|template|follow-up)|^New invoice|^Add several tasks|^(Log|Save) time$|^Outreach settings$/;
 function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {}) {
   page = page ?? PAGE_FORMS.test(title);
   return new Promise(resolve => {
