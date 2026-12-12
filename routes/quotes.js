@@ -24,7 +24,7 @@ const getQuoteBy = (col, val) => decorateQuote(db.prepare(`${QUOTE_SQL} WHERE q.
 function nextQuoteNumber(companyId) {
   const co = getCompany(companyId);
   let n = co.next_quote_number || 1001, num;
-  do { num = (co.quote_prefix || 'Q-') + n++; } while (db.prepare('SELECT 1 FROM quotes WHERE company_id=? AND number=?').get(co.id, num));
+  do { num = ctx.docNumber(co.quote_prefix || 'Q-', n++, co.number_digits); } while (db.prepare('SELECT 1 FROM quotes WHERE company_id=? AND number=?').get(co.id, num));
   db.prepare('UPDATE companies SET next_quote_number=? WHERE id=?').run(n, co.id);
   return num;
 }
@@ -58,12 +58,21 @@ api.get('/quotes/:id', wrap((req, res) => {
   q.view_url = `${cfg.BASE_URL}/quote/${q.token}`;
   res.json(q);
 }));
-api.post('/quotes', wrap((req, res) => { const id = createQuote(req.body); linkDealQuote(req.body.deal_id, id); res.json({ id }); }));
+api.post('/quotes', wrap((req, res) => {
+  let id; try { id = createQuote(req.body); } catch (e) { if (/UNIQUE/.test(e.message)) throw bad('That quote number is already used by this company'); throw e; }
+  linkDealQuote(req.body.deal_id, id); res.json({ id });
+}));
 api.put('/quotes/:id', wrap((req, res) => {
   const q = getQuoteBy('id', req.params.id); if (!q) throw bad('Not found', 404);
   if (q.converted_invoice_id) throw bad('This quote has been converted to an invoice and can no longer be edited');
   if (['accepted', 'declined'].includes(q.status)) throw bad('Reopen the quote (set it back to sent) before editing it');
   const f = clean(req.body, QUOTE_FIELDS), items = req.body.items !== undefined ? lineItems(req.body.items) : null;
+  if ('number' in f) {
+    f.number = String(f.number || '').trim();
+    if (!f.number) throw bad('The quote needs a number');
+    if (f.number === q.number) delete f.number;
+    else if (q.status !== 'draft') throw bad('The number can only be changed while the quote is a draft');
+  }
   if (f.project_id && db.prepare('SELECT contact_id FROM projects WHERE id=?').get(f.project_id).contact_id !== q.contact_id) throw bad('That project belongs to a different client');
   if ((f.valid_until || q.valid_until) < (f.issue_date || q.issue_date)) throw bad('"Valid until" is before the issue date');
   try {

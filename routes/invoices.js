@@ -28,7 +28,7 @@ const listInvoices = (where = '', ...p) => db.prepare(`${INV_SQL} ${where} ORDER
 function nextNumber(companyId) {
   const co = getCompany(companyId);
   let n = co.next_invoice_number || 1, num;
-  do { num = co.invoice_prefix + n++; } while (db.prepare('SELECT 1 FROM invoices WHERE company_id=? AND number=?').get(co.id, num));
+  do { num = ctx.docNumber(co.invoice_prefix, n++, co.number_digits); } while (db.prepare('SELECT 1 FROM invoices WHERE company_id=? AND number=?').get(co.id, num));
   db.prepare('UPDATE companies SET next_invoice_number=? WHERE id=?').run(n, co.id);
   return num;
 }
@@ -171,12 +171,19 @@ api.get('/invoices/:id', wrap((req, res) => {
   inv.pay_url = `${cfg.BASE_URL}/pay/${inv.token}`;
   res.json(inv);
 }));
-api.post('/invoices', wrap((req, res) => { const { recurring_id, ...body } = req.body || {}; void recurring_id; res.json({ id: createInvoice(body) }); }));   // recurring_id is set only by the recurring-billing job
+api.post('/invoices', wrap((req, res) => { const { recurring_id, ...body } = req.body || {}; void recurring_id;
+  try { res.json({ id: createInvoice(body) }); } catch (e) { if (/UNIQUE/.test(e.message)) throw bad('That invoice number is already used by this company'); throw e; } }));   // recurring_id is set only by the recurring-billing job
 api.put('/invoices/:id', wrap((req, res) => {
   const inv = getInvoiceBy('id', req.params.id);
   if (!inv) throw bad('Not found', 404);
   if (inv.status === 'void') throw bad('Void invoices cannot be edited');
   const f = clean(req.body, INV_FIELDS);
+  if ('number' in f) {                       // the number can change only before the invoice goes out; after that, void it and issue a new one
+    f.number = String(f.number || '').trim();
+    if (!f.number) throw bad('The invoice needs a number');
+    if (f.number === inv.number) delete f.number;
+    else if (inv.status !== 'draft') throw bad('The number can only be changed while the invoice is a draft. To correct a sent invoice, void it and issue a new one.');
+  }
   const items = req.body.items !== undefined ? lineItems(req.body.items) : null;
   if (f.currency && f.currency !== inv.currency && db.prepare('SELECT 1 FROM payments WHERE invoice_id=?').get(inv.id)) throw bad('The currency cannot be changed once a payment has been recorded');
   if (f.project_id && db.prepare('SELECT contact_id FROM projects WHERE id=?').get(f.project_id).contact_id !== inv.contact_id) throw bad('That project belongs to a different client');
@@ -184,6 +191,7 @@ api.put('/invoices/:id', wrap((req, res) => {
   try {
     db.transaction(() => {
       if (Object.keys(f).length) db.prepare(`UPDATE invoices SET ${Object.keys(f).map(k => k + '=?').join(',')} WHERE id=?`).run(...Object.values(f), inv.id);
+      if (f.number) logEvent(inv.id, 'number_changed', `${inv.number} → ${f.number}`);
       if (items) setItems(inv.id, items);
       checkDeposit(inv.id);
       if (inv.paid > 0) { const after = getInvoiceBy('id', inv.id); if (after.total !== inv.total) logEvent(inv.id, 'edited_after_payment', `${money(inv.total, inv.currency, inv.locale)} → ${money(after.total, inv.currency, inv.locale)}`); }   // visible in the history

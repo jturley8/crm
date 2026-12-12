@@ -27,7 +27,7 @@ function creditTotals(id) {
 }
 function nextCreditNumber(companyId) {
   const co = getCompany(companyId); let n = co.next_credit_number || 1, num;
-  do { num = (co.credit_prefix || 'CN-') + n++; } while (db.prepare('SELECT 1 FROM credit_notes WHERE company_id=? AND number=?').get(co.id, num));
+  do { num = ctx.docNumber(co.credit_prefix || 'CN-', n++, co.number_digits); } while (db.prepare('SELECT 1 FROM credit_notes WHERE company_id=? AND number=?').get(co.id, num));
   db.prepare('UPDATE companies SET next_credit_number=? WHERE id=?').run(n, co.id); return num;
 }
 const creditOut = id => {

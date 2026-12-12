@@ -31,7 +31,7 @@ test('answers by reading the CRM through its own API, and never passes on secret
   process.env.ANTHROPIC_API_KEY = 'test-key';
   const c = (await api.post('/contacts', { name: 'Ann Client', country: 'US', email: 'ann@client.test' })).data.id;
   const inv = (await api.post('/invoices', { contact_id: c, items: [{ description: 'Work', qty: 1, unit_price: 25000 }] })).data.id;
-  await api.post(`/invoices/${inv}/send`, {});
+  await api.post(`/invoices/${inv}/status`, { status: 'sent' });
   await api.post(`/contacts/${c}/portal`, {});
   queue.push(tool('list_invoices', { status: 'all' }), text('You have [one invoice](#/invoice/' + inv + ').'));
   const r = await ask('Who owes me money?'); assert.equal(r.status, 200, JSON.stringify(r.data));

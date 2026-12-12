@@ -406,6 +406,7 @@ CREATE INDEX IF NOT EXISTS idx_act_org ON activities(organization_id);
 CREATE INDEX IF NOT EXISTS idx_act_project ON activities(project_id);
 CREATE INDEX IF NOT EXISTS idx_act_deal ON activities(deal_id);
 `);
+addCol('companies', 'number_digits', 'INTEGER DEFAULT 6');        // invoice, quote and credit note numbers are padded with zeros to at least this many digits
 addCol('companies', 'invoice_layout', "TEXT DEFAULT ''");                 // JSON: what the invoice PDF shows and how it is worded
 addCol('contact_points', 'deal_id', 'INTEGER REFERENCES deals(id) ON DELETE CASCADE');                // a lead that is not a person yet can hold extra emails and phones too
 db.exec('CREATE INDEX IF NOT EXISTS idx_cp_deal ON contact_points(deal_id)');

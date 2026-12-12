@@ -231,7 +231,7 @@ describe('payments & status logic', () => {
     const co2 = (await api.post('/companies', { name: 'Second Co', invoice_prefix: 'SC-', next_invoice_number: 50 })).data.id;
     const c = (await api.post('/contacts', { name: 'Other', company_id: co2, email: 'o@example.com' })).data.id;
     const a = await inv((await api.post('/invoices', { contact_id: c, items: [] })).data.id), b = await inv((await api.post('/invoices', { contact_id: c, items: [] })).data.id);
-    assert.deepEqual([a.number, b.number], ['SC-50', 'SC-51']);
+    assert.deepEqual([a.number, b.number], ['SC-000050', 'SC-000051']);   // padded to 6 digits by default
     assert.equal(a.company_id, co2);
   });
 });
