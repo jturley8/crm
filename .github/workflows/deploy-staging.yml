@@ -50,7 +50,7 @@ jobs:
         if: env.FLY_API_TOKEN != ''
         run: |
           APP=$(grep -m1 '^app' fly.staging.toml | cut -d'"' -f2)
-          code=$(curl -s -o /dev/null -w '%{http_code}' "https://$APP.fly.dev/api/me"); [ "$code" = 401 ] || { echo "expected 401 when signed out, got $code"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://$APP.fly.dev/api/contacts"); [ "$code" = 401 ] || { echo "data should need sign-in: expected 401, got $code"; exit 1; }
           echo "STAGING_URL=https://$APP.fly.dev" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v7
         if: env.FLY_API_TOKEN != '' && env.STAGING_PASSWORD != ''
