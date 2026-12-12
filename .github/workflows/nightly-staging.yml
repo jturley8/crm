@@ -11,6 +11,7 @@ jobs:
     env:
       STAGING_URL: ${{ vars.STAGING_URL }}
       STAGING_PASSWORD: ${{ secrets.STAGING_PASSWORD }}
+      STAGING_USER: ${{ secrets.STAGING_USER }}       # your staging sign-in, if it isn't admin
     steps:
       - name: Skip when not configured
         if: env.STAGING_URL == ''

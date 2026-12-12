@@ -2,7 +2,7 @@
 Env: STAGING_URL, STAGING_PASSWORD, optional STAGING_USER (default admin). Never creates or edits anything."""
 import os, sys
 from playwright.sync_api import sync_playwright
-B=os.environ['STAGING_URL'].rstrip('/')+'/'; U=os.environ.get('STAGING_USER','admin'); P=os.environ['STAGING_PASSWORD']
+B=os.environ['STAGING_URL'].rstrip('/')+'/'; U=os.environ.get('STAGING_USER') or 'admin'; P=os.environ['STAGING_PASSWORD']
 ROUTES=['','contacts','leads','tasks','emails','projects','time','quotes','invoices','products','recurring','expenses','reports','companies','settings']
 bad=[]
 with sync_playwright() as p:
