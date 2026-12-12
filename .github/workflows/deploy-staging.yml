@@ -20,6 +20,7 @@ jobs:
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       STAGING_PASSWORD: ${{ secrets.STAGING_PASSWORD }}
+      STAGING_USER: ${{ secrets.STAGING_USER }}       # your staging sign-in, if it isn't admin
     steps:
       - name: Skip when Fly.io is not set up yet
         if: env.FLY_API_TOKEN == ''
