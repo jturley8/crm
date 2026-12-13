@@ -95,3 +95,13 @@ test('people without project access cannot reach tasks or templates', async () =
     assert.equal((await api[m](u, b)).status, 403, `${m} ${u}`);
   T.setCookie(admin);
 });
+
+test('fixed fee with tax: the fee is measured before tax, so it can still be invoiced in full across parts', async () => {
+  const uk = (await api.post('/contacts', { name: 'UK Client', country: 'GB', currency: 'GBP' })).data.id;
+  const p = (await api.post('/projects', { contact_id: uk, name: 'VAT fixed', billing: 'fixed', fixed_fee: 100000 })).data.id;
+  const a = await api.post(`/projects/${p}/bill-fixed`, { amount: 50000 }); assert.equal(a.status, 200, JSON.stringify(a.data));
+  const inv = (await api.get('/invoices/' + a.data.id)).data; assert.ok(inv.tax > 0, 'the test needs an invoice with tax');
+  let g = (await get(p)).progress; assert.equal(g.invoiced, 50000); assert.equal(g.fixed_remaining, 50000, 'tax is not part of the fee');
+  assert.equal((await api.post(`/projects/${p}/bill-fixed`, {})).status, 200);
+  g = (await get(p)).progress; assert.equal(g.invoiced, 100000); assert.equal(g.fixed_remaining, 0);
+});
