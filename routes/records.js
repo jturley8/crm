@@ -41,6 +41,7 @@ function createRow(t, body) {
     const r = db.prepare(`INSERT INTO ${t} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...Object.values(d));
     if (pts) ctx.savePoints('contact', r.lastInsertRowid, pts);
     if (t === 'projects' && body.template_id) ctx.applyTemplate(r.lastInsertRowid, +body.template_id);   // start with a template's tasks
+    if (t === 'time_entries') ctx.applyBlocks(ctx.contactOfProject(d.project_id));                         // counts down any prepaid hours
     return r.lastInsertRowid;
 }
 for (const [t, schema] of Object.entries(SCHEMAS)) {
@@ -48,7 +49,7 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
   api.put('/' + t + '/:id', wrap((req, res) => {
     const row = db.prepare(`SELECT * FROM ${t} WHERE id=?`).get(req.params.id);
     if (!row) throw bad('Not found', 404);
-    if (t === 'time_entries' && row.billed_invoice_id) throw bad('This time has been billed — void the invoice to edit it');
+    if (t === 'time_entries' && row.billed_invoice_id && !row.block_id) throw bad('This time has been billed — void the invoice to edit it');
     const d = clean(req.body, schema), pts = t === 'contacts' && req.body.points !== undefined ? ctx.cleanPoints(req.body.points, d.country ?? row.country) : null;
     if (t === 'contacts') { contactParts(d, row); linkOrganization(d, true); }
     if (t === 'expenses') mileageAmount(d, row);
@@ -60,7 +61,9 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
     if (t === 'recurring' && d.next_date && d.next_date !== row.next_date) d.start_date = d.next_date;
     if (t === 'recurring' && 'terms_days' in d && d.terms_days === null) d.terms_days = 30;
     const keys = Object.keys(d);
+    if (t === 'time_entries') ctx.releaseEntry(row);       // prepaid time comes off its block and goes back on after the edit
     if (keys.length) db.prepare(`UPDATE ${t} SET ${keys.map(k => k + '=?').join(',')} WHERE id=?`).run(...Object.values(d), row.id);
+    if (t === 'time_entries') { ctx.applyBlocks(ctx.contactOfProject(row.project_id)); if (d.project_id && d.project_id !== row.project_id) ctx.applyBlocks(ctx.contactOfProject(d.project_id)); }
     if (pts) ctx.savePoints('contact', row.id, pts);
     res.json({ ok: true });
   }));
@@ -68,7 +71,7 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
     const row = db.prepare(`SELECT * FROM ${t} WHERE id=?`).get(req.params.id);
     if (!row) throw bad('Not found', 404);
     if (t === 'contacts' && db.prepare('SELECT 1 FROM invoices WHERE contact_id=?').get(row.id)) throw bad('This client has invoices — mark them inactive instead of deleting');
-    if (t === 'time_entries' && row.billed_invoice_id) throw bad('This time has been billed — void the invoice first');
+    if (t === 'time_entries' && row.billed_invoice_id && !row.block_id) throw bad('This time has been billed — void the invoice first');
     if (t === 'projects' && db.prepare('SELECT 1 FROM invoices WHERE project_id=?').get(row.id)) throw bad('This project has invoices — mark it done instead of deleting');
     db.transaction(() => {
       if (t === 'contacts') { db.prepare('DELETE FROM activities WHERE contact_id=?').run(row.id); db.prepare('DELETE FROM recurring WHERE contact_id=?').run(row.id); for (const p of db.prepare('SELECT id FROM projects WHERE contact_id=?').all(row.id)) { db.prepare('DELETE FROM time_entries WHERE project_id=?').run(p.id); db.prepare('DELETE FROM recurring WHERE project_id=?').run(p.id); db.prepare('DELETE FROM projects WHERE id=?').run(p.id); } }

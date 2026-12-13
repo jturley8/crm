@@ -2,7 +2,7 @@
 // Part of server.js, split out unchanged; see server.js for the load order. Shared names come in through ctx.
 module.exports = ctx => {
 const {
-  AREAS, LEVEL, S, adminCount, api, authUser, bad, can, db, getInvoiceBy, groupJson, listInvoices, logEvent, mailAvailable, mailOk, money, resync, rnd,
+  AREAS, LEVEL, S, adminCount, api, authUser, bad, can, db, getInvoiceBy, groupJson, listInvoices, logEvent, mailAvailable, mailOk, money, resync,
   today, userRow, wrap
 } = ctx;
 // ---------- billable expenses → invoice lines ----------

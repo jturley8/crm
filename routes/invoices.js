@@ -3,7 +3,7 @@
 module.exports = ctx => {
 const {
   CURRENCIES, S, addDays, audit, authUser, bad, blank, cfg, clean, db, express, getCompany, getSettings, isoDate, lineItems, logEvent, mailOk, money,
-  permit, requireAuth, rnd, sendMail, today, token, wrap
+  permit, requireAuth, sendMail, today, token, wrap
 } = ctx;
 // ---------- invoices ----------
 const INV_SQL = `SELECT i.*, c.name AS contact_name, c.company AS contact_company, c.locale AS locale,
@@ -210,7 +210,7 @@ api.post('/invoices/:id/status', wrap((req, res) => {
   if (st === 'draft' && before.status === 'void') throw bad('A void invoice cannot be reopened');
   db.prepare(`UPDATE invoices SET status=?${st === 'draft' ? '' : ", send_on='', send_mail=''"} WHERE id=?`).run(st, req.params.id);   // leaving draft cancels any scheduled send
   if (before && before.status !== st) logEvent(req.params.id, st === 'sent' ? 'sent' : st === 'void' ? 'void' : 'draft');
-  if (st === 'void') { db.prepare('UPDATE time_entries SET billed_invoice_id=NULL WHERE billed_invoice_id=?').run(req.params.id); db.prepare('UPDATE expenses SET invoice_id=NULL WHERE invoice_id=?').run(req.params.id); }
+  if (st === 'void') { ctx.blocksInvoiceGone(+req.params.id); db.prepare('UPDATE time_entries SET billed_invoice_id=NULL WHERE billed_invoice_id=?').run(req.params.id); db.prepare('UPDATE expenses SET invoice_id=NULL WHERE invoice_id=?').run(req.params.id); }
   resync(+req.params.id);
   res.json({ ok: true });
 }));
@@ -218,6 +218,7 @@ api.delete('/invoices/:id', wrap((req, res) => {
   const inv = getInvoiceBy('id', req.params.id);
   if (!inv) throw bad('Not found', 404);
   if (inv.status !== 'draft') throw bad('Only drafts can be deleted — void it instead');
+  ctx.blocksInvoiceGone(inv.id); db.prepare('DELETE FROM hour_blocks WHERE invoice_id=?').run(inv.id);
   db.prepare('UPDATE time_entries SET billed_invoice_id=NULL WHERE billed_invoice_id=?').run(inv.id);
   db.prepare('DELETE FROM invoices WHERE id=?').run(inv.id);
   res.json({ ok: true });

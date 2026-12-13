@@ -158,6 +158,7 @@ function companyExport(id) {       // everything that belongs to one company, as
     invoice_events: q(`SELECT * FROM invoice_events WHERE invoice_id IN (${inv})`),
     expenses: q('SELECT * FROM expenses WHERE company_id=?'),
     recurring: q(`SELECT * FROM recurring WHERE contact_id IN (${mine})`),
+    hour_blocks: q(`SELECT * FROM hour_blocks WHERE contact_id IN (${mine})`),
   };
   const counts = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v.length]));
   return { app: 'CRM', kind: 'company-backup', version: 1, created_at: new Date().toISOString(), note: 'A readable copy of one company\'s data. Amounts are in minor units (cents or pence). To restore everything, use the full backup instead.', company: co, counts, data };
