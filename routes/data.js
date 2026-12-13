@@ -264,6 +264,6 @@ api.get('/export/:table.csv', wrap((req, res) => {
 }));
 
 Object.assign(ctx, {
-  dailyBackup, driveCallback, driveDaily, toCSV
+  csvCell, dailyBackup, driveCallback, driveDaily, toCSV
 });
 };

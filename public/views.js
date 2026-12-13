@@ -264,7 +264,7 @@
     applyDensity();
     const tbl = m.querySelector(':scope > table'), key = P.key ? P.key() : page;
     if (mode === 'list' || mode === 'grid' || P.own) densityPicker(bar);
-    const fail = err => console.error('view', page, mode, err);
+    const fail = err => { if (!(err && err.stale)) console.error('view', page, mode, err); };   // a newer screen replaced this one: nothing went wrong
     if (mode === 'week') weekView(m, bar, key).catch(fail);
     else if (mode === 'categories') categoryView(m, bar, key).catch(fail);
     else if (mode === 'calendar') calendarView(m, bar).catch(fail);
