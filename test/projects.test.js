@@ -95,3 +95,20 @@ test('people without project access cannot reach tasks or templates', async () =
     assert.equal((await api[m](u, b)).status, 403, `${m} ${u}`);
   T.setCookie(admin);
 });
+
+test('a project opened by someone without project access carries no tasks or progress figures', async () => {
+  const admin = T.getCookie();
+  const p = await project({ name: 'Private budget', budget: 500000, budget_hours: 40 });
+  await api.post(`/projects/${p}/tasks`, { title: 'Secret step' }); await api.post('/time_entries', { project_id: p, hours: 3 });
+  await api.post('/groups', { name: 'Quotes only', perms: { quotes: 'view' } });
+  const g = (await api.get('/groups')).data.groups.find(x => x.name === 'Quotes only');
+  await api.post('/users', { email: 'qo@example.com', name: 'Q', password: 'a-long-test-password', group_id: g.id });
+  const lg = await T.call('POST', '/api/login', { email: 'qo@example.com', password: 'a-long-test-password' }, { auth: false }); T.setCookie(lg.headers.get('set-cookie').split(';')[0]);
+  try {
+    const x = (await api.get('/projects/' + p)).data;
+    assert.deepEqual(x.time, []); assert.deepEqual(x.tasks, [], 'no tasks');
+    assert.equal(x.progress.hours, 0, 'no hours'); assert.equal(x.progress.value, 0, 'no value of time'); assert.equal(x.progress.tasks_total, 0);
+    const row = (await api.get('/projects')).data.find(k => k.id === p); assert.ok(row, 'the project can still be picked');
+    assert.equal(row.used_pct, undefined, 'no budget use in the list'); assert.equal(row.tasks_total, undefined);
+  } finally { T.setCookie(admin); }
+});
