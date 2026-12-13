@@ -208,7 +208,7 @@ api.post('/invoices/:id/status', wrap((req, res) => {
   if (!before) throw bad('Not found', 404);
   if (st === 'draft' && before.paid > 0) throw bad('An invoice with payments cannot go back to draft');
   if (st === 'draft' && before.status === 'void') throw bad('A void invoice cannot be reopened');
-  db.prepare('UPDATE invoices SET status=? WHERE id=?').run(st, req.params.id);
+  db.prepare(`UPDATE invoices SET status=?${st === 'draft' ? '' : ", send_on='', send_mail=''"} WHERE id=?`).run(st, req.params.id);   // leaving draft cancels any scheduled send
   if (before && before.status !== st) logEvent(req.params.id, st === 'sent' ? 'sent' : st === 'void' ? 'void' : 'draft');
   if (st === 'void') { db.prepare('UPDATE time_entries SET billed_invoice_id=NULL WHERE billed_invoice_id=?').run(req.params.id); db.prepare('UPDATE expenses SET invoice_id=NULL WHERE invoice_id=?').run(req.params.id); }
   resync(+req.params.id);

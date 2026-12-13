@@ -48,7 +48,7 @@ require('./routes/assistant')(ctx);
 require('./routes/tools')(ctx);
 
 const {
-  RULES, api, cfg, dailyBackup, driveDaily, explainMailError, fmtPhone, runLateFees, runRecurring, runReminders, runReportSchedules
+  RULES, api, cfg, dailyBackup, driveDaily, explainMailError, fmtPhone, runLateFees, runRecurring, runReminders, runReportSchedules, runScheduledSends
 } = ctx;
 app.use('/api', api);
 // the app page links every script and stylesheet with a fingerprint of its contents, so phones and browsers pick up
@@ -87,9 +87,10 @@ if (require.main === module) {            // background jobs only run in the rea
   setInterval(safely(runRecurring), 3 * 3600e3);
   setInterval(safely(runReminders), 3600e3); setInterval(safely(runReportSchedules), 15 * 60e3);
   safely(runLateFees)(); setInterval(safely(runLateFees), 3600e3);
+  safely(runScheduledSends)(); setInterval(safely(runScheduledSends), 15 * 60e3);
 }
 if (require.main === module) app.listen(PORT, () => console.log(`CRM v${VERSION.version} (build ${VERSION.build}) running at ${cfg.BASE_URL}  (Stripe ${cfg.stripe ? 'enabled' : 'not configured'}, email ${cfg.mailer ? 'enabled' : 'not configured'})`));
-app.runLateFees = runLateFees; app.explainMailError = explainMailError;
+app.runLateFees = runLateFees; app.runScheduledSends = runScheduledSends; app.explainMailError = explainMailError;
 app.driveDaily = driveDaily;           // exposed so tests can run the scheduler's once-a-day check
 app.runReportSchedules = runReportSchedules;   // exposed so tests can run the scheduler
 app.ruleFor = p => RULES.find(r => r[0].test(p));   // exposed so tests can check which permission rule a path gets

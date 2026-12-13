@@ -60,7 +60,7 @@ async function sendInvoiceEmail(inv, { to, subject, body, kind = 'invoice' }) {
   } catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
   logEvent(inv.id, 'emailed', `${kind} to ${to.join(', ')}`);
   logSentEmail({ contact_id: inv.contact_id, to, subject: subj, text: txt, attach: `${inv.number}.pdf` });
-  if (kind === 'invoice' && inv.status === 'draft') { db.prepare("UPDATE invoices SET status='sent' WHERE id=?").run(inv.id); logEvent(inv.id, 'sent'); }
+  if (kind === 'invoice' && inv.status === 'draft') { db.prepare("UPDATE invoices SET status='sent', send_on='', send_mail='' WHERE id=?").run(inv.id); logEvent(inv.id, 'sent'); }
 }
 const parseRecipients = v => {
   const to = String(v || '').split(/[,;]\s*/).map(s => s.trim()).filter(Boolean);
@@ -74,6 +74,49 @@ api.post('/invoices/:id/email', wrap(async (req, res) => {
   await sendInvoiceEmail(inv, { to: parseRecipients(req.body.to), subject: String(req.body.subject || '').slice(0, 300), body: String(req.body.body || '').slice(0, 10000), kind: req.body.kind === 'reminder' ? 'reminder' : 'invoice' });
   res.json({ ok: true });
 }));
+
+// ---------- scheduled sending: a draft goes out by email on a chosen date (from 8am business time), dated that day ----------
+api.post('/invoices/:id/schedule', wrap((req, res) => {
+  const inv = getInvoiceBy('id', req.params.id); if (!inv) throw bad('Not found', 404);
+  if (inv.status !== 'draft') throw bad('Only a draft can be scheduled. This invoice has already gone out.');
+  if (!mailOk(inv.company_id)) throw bad('Email is not set up for this company yet. Add it on the Companies page, or under Settings → Email');
+  const on = S.date()(req.body.date); if (!on) throw bad('Choose a date');
+  if (on <= today()) throw bad('Choose a date after today, or send it now');
+  if (on > ctx.addDays(today(), 366)) throw bad('Choose a date within the next year');
+  if (!(inv.total > 0)) throw bad('Add something to bill before scheduling it');
+  const mail = { to: parseRecipients(req.body.to), subject: String(req.body.subject || '').slice(0, 300), body: String(req.body.body || '').slice(0, 10000) };
+  db.prepare('UPDATE invoices SET send_on=?, send_mail=? WHERE id=?').run(on, JSON.stringify(mail), inv.id);
+  logEvent(inv.id, 'scheduled', `to ${mail.to.join(', ')} on ${on}`);
+  res.json({ ok: true, send_on: on });
+}));
+api.delete('/invoices/:id/schedule', wrap((req, res) => {
+  const inv = getInvoiceBy('id', req.params.id); if (!inv) throw bad('Not found', 404);
+  if (inv.send_on) { db.prepare("UPDATE invoices SET send_on='', send_mail='' WHERE id=?").run(inv.id); logEvent(inv.id, 'unscheduled'); }
+  res.json({ ok: true });
+}));
+let scheduledBusy = false;
+async function runScheduledSends(force = false) {
+  if (scheduledBusy || (!force && hourNow() < 8)) return 0;
+  scheduledBusy = true; let sent = 0;
+  try {
+    for (const inv of listInvoices("WHERE i.status='draft' AND i.send_on<>'' AND i.send_on<=?", today())) {
+      const fail = msg => {             // one warning a day, and the schedule stays so it goes once things are fixed
+        if (!db.prepare("SELECT 1 FROM invoice_events WHERE invoice_id=? AND type='warning' AND detail LIKE 'Scheduled send%' AND at > datetime('now','-1 day')").get(inv.id)) logEvent(inv.id, 'warning', 'Scheduled send failed: ' + msg);
+      };
+      if (!mailOk(inv.company_id)) { fail('email is not set up'); continue; }
+      let mail; try { mail = JSON.parse(inv.send_mail); } catch { mail = null; }
+      if (!mail || !Array.isArray(mail.to) || !mail.to.length) { fail('no recipient'); continue; }
+      const day = today();
+      if (inv.issue_date < day) {          // dated the day it goes out, with the same payment terms
+        const terms = Math.round((Date.parse(inv.due_date) - Date.parse(inv.issue_date)) / 864e5);
+        db.prepare('UPDATE invoices SET issue_date=?, due_date=? WHERE id=?').run(day, ctx.addDays(day, terms), inv.id);
+      }
+      try { await sendInvoiceEmail(getInvoiceBy('id', inv.id), { ...mail, kind: 'invoice' }); logEvent(inv.id, 'auto_sent', `scheduled for ${inv.send_on}`); sent++; }
+      catch (e) { fail(e.message); }
+    }
+  } finally { scheduledBusy = false; }
+  return sent;
+}
 
 // ---------- automatic overdue reminders ----------
 let remindersBusy = false;
@@ -157,6 +200,6 @@ api.get('/item-suggestions', wrap((req, res) => {
 }));
 
 Object.assign(ctx, {
-  mailParts, parseRecipients, runReminders, sendInvoiceEmail
+  mailParts, parseRecipients, runReminders, runScheduledSends, sendInvoiceEmail
 });
 };
