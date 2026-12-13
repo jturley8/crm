@@ -15,7 +15,7 @@ const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDa
 function progressOf(p) {
   const t = db.prepare('SELECT COALESCE(SUM(hours),0) h, COALESCE(SUM(ROUND(hours*rate)),0) v, COALESCE(SUM(CASE WHEN billed_invoice_id IS NULL THEN hours END),0) uh FROM time_entries WHERE project_id=?').get(p.id);
   const k = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(done),0) d, COALESCE(SUM(estimate_hours),0) e FROM project_tasks WHERE project_id=?').get(p.id);
-  const inv = ctx.listInvoices('WHERE i.project_id=?', p.id).filter(i => i.status !== 'void').reduce((n, i) => n + (i.subtotal || 0), 0);   // before tax: the fee is what was agreed, tax goes on top
+  const inv = ctx.listInvoices('WHERE i.project_id=?', p.id).filter(i => i.status !== 'void').reduce((n, i) => n + (i.net || 0), 0);   // after discounts, before tax: the fee is what was agreed, tax goes on top
   const fixed = p.billing === 'fixed';
   const money = fixed ? 0 : t.v, budget = fixed ? 0 : (p.budget || 0);      // for a fixed fee the hours are what you watch, not the value
   const pctOf = (used, of) => of > 0 ? Math.round(used / of * 100) : null;

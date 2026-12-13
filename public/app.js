@@ -767,7 +767,29 @@ async function invoicesView() {
 }
 document.addEventListener('input', e => { const t = e.target; if (t.matches && t.matches('textarea.n')) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 200) + 'px'; } });
 // optional notes under a line item: what was done, dates, references
-const lineNote = it => `<textarea class="n" rows="${Math.min(6, Math.max(1, String(it.details || '').split('\n').length))}" maxlength="2000" placeholder="Notes for this line (optional): what was done" aria-label="Notes for this line">${esc(it.details || '')}</textarea>`;
+/* discounts and per-line tax (same sums as the server's docTotals in db.js) */
+const discStr = (pct, amt) => +pct ? +pct + '%' : +amt ? major(amt) : '';
+const parseDisc = v => { v = String(v || '').trim(); if (!v) return { pct: 0, amt: 0 }; if (v.endsWith('%')) return { pct: Math.min(100, Math.max(0, parseFloat(v) || 0)), amt: 0 }; return { pct: 0, amt: Math.max(0, toMinor(v)) }; };
+const lineNetJS = it => { const a = lineAmt(it.qty, it.unit_price); if (a <= 0) return a; const d = +it.disc_pct ? rnd(a * it.disc_pct / 100) : Math.round(+it.disc_amt || 0); return a - Math.min(Math.max(d, 0), a); };
+const docTotalsJS = (items, dpct, damt, rate) => {
+  const sub = items.reduce((n, i) => n + lineNetJS(i), 0), taxable = items.filter(i => !i.notax).reduce((n, i) => n + lineNetJS(i), 0);
+  const discount = sub <= 0 ? 0 : Math.min(+dpct ? rnd(sub * dpct / 100) : Math.max(0, damt || 0), sub), base = sub > 0 ? taxable - rnd(taxable * discount / sub) : taxable, tax = rnd(base * (rate || 0) / 100);
+  return { sub, discount, tax, total: sub - discount + tax };
+};
+const readLineOpts = tr => { const d = parseDisc(tr.querySelector('.ld')?.value); return { disc_pct: d.pct, disc_amt: d.amt, notax: !!tr.querySelector('.tx') && !tr.querySelector('.tx').checked }; };
+const lineOpts = it => `<div class="lineopts"><input class="ld" value="${esc(discStr(it.disc_pct, it.disc_amt))}" placeholder="Discount" title="A discount on this line: an amount, or a percentage such as 10%" aria-label="Discount on this line (amount or %)"><label class="lt"><input type="checkbox" class="tx" ${+it.notax ? '' : 'checked'}> Taxed</label></div>`;
+const totalsHtml = (t, rate, label, cur, L, dpct) => `<div><span>Subtotal</span><span>${money(t.sub, cur, L)}</span></div>${t.discount ? `<div><span>Discount${+dpct ? ` (${+dpct}%)` : ''}</span><span>−${money(t.discount, cur, L)}</span></div>` : ''}${rate ? `<div><span>${esc(label)} (${rate}%)</span><span>${money(t.tax, cur, L)}</span></div>` : ''}<div class="big"><span>Total</span><span>${money(t.total, cur, L)}</span></div>`;
+const discField = (d, kind) => `<div class="field docdisc"><label for="f_disc">Discount on the whole ${kind}</label><input id="f_disc" value="${esc(discStr(d.discount_pct, d.discount_amt))}" placeholder="None — or e.g. 10% or 50"></div>`;
+// a credit for everything on an invoice: its lines after their discounts, with any whole-invoice discount shared across them (a credit note has no discount of its own)
+const creditAll = inv => {
+  const hasDisc = inv.discount || inv.items.some(i => +i.disc_pct || +i.disc_amt);
+  if (!hasDisc) return inv.items.map(i => ({ description: i.description, details: i.details, qty: i.qty, unit_price: i.unit_price, notax: !!+i.notax }));
+  const nets = inv.items.map(lineNetJS), sub = nets.reduce((a, b) => a + b, 0); let left = inv.discount || 0;
+  const out = inv.items.map((i, k) => { const share = k === inv.items.length - 1 ? left : sub ? Math.round((inv.discount || 0) * nets[k] / sub) : 0; left -= share; return { description: i.description, details: i.details, qty: 1, unit_price: nets[k] - share, notax: !!+i.notax }; }).filter(i => i.unit_price > 0);
+  for (let n = 0, max = inv.total - (inv.credited || 0); n < 5 && out.length && docTotalsJS(out, 0, 0, +inv.tax_rate).total > max; n++) out.at(-1).unit_price--;   // rounding never takes it past what is owed
+  return out;
+};
+const lineNote = it => `<textarea class="n\" rows="${Math.min(6, Math.max(1, String(it.details || '').split('\n').length))}" maxlength="2000" placeholder="Notes for this line (optional): what was done" aria-label="Notes for this line">${esc(it.details || '')}</textarea>${lineOpts(it)}`;
 const cOf0 = (list, id) => list.find(c => c.id == id);
 const termsFor = (c, co) => c.terms_days ?? (co || coOf(c.company_id)).default_terms_days ?? 30;
 /* A new invoice or quote starts by choosing who it is for (nothing is picked for you, so nobody gets billed by accident).
@@ -847,7 +869,7 @@ async function invoiceEditor(id) {
     <table class="items"><thead><tr><th>Description</th><th style="width:80px">Qty</th><th style="width:120px">Unit price</th><th class="r" style="width:120px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="rows">
       ${inv.items.map((it, i) => `<tr data-i="${i}" data-exp="${it.expense_id || ''}"><td><input class="d" value="${esc(it.description)}">${lineNote(it)}</td><td><input class="q" type="number" step="0.01" value="${it.qty}" aria-label="Quantity"></td><td><input class="p" value="${major(it.unit_price)}" aria-label="Unit price"></td><td class="r a"></td><td class="lineact"><button type="button" class="btn sm ghost" data-star title="Save this line to Products & services" aria-label="Save line to Products and services">★</button><button type="button" class="btn sm ghost" data-rm="${i}" title="Remove this line" aria-label="Remove line">✕</button></td></tr>`).join('')}</tbody></table>
     <p><button class="btn sm" id="addrow">+ Add line</button> ${!isNew && inv.status === 'draft' && can('expenses') ? '<button class="btn sm" id="addexp">+ Billable expenses</button>' : ''}</p>
-    <div class="two"><div class="field"><label>Notes (shown on invoice)</label><textarea id="f_notes">${esc(inv.notes)}</textarea></div><div class="totals" id="totals"></div></div>
+    <div class="two"><div class="field"><label>Notes (shown on invoice)</label><textarea id="f_notes">${esc(inv.notes)}</textarea></div><div>${discField(inv, 'invoice')}<div class="totals" id="totals"></div></div></div>
     <div class="field internal"><label>Private notes <span class="muted">(only you see these — never shown to the client)</span></label><textarea id="f_inotes" placeholder="e.g. client disputes line 3, waiting on PO">${esc(inv.internal_notes || '')}</textarea></div>
     ${locked ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}<span class="muted">${draft ? '' : 'Changes to a sent invoice update what the client sees.'}</span></div>`}
     ${!isNew ? `<h2>Payments</h2>${inv.payments.length ? `<table><tbody>${inv.payments.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc(p.method)}</td><td>${esc(p.method === 'stripe' ? 'card/bank via Stripe' : p.reference.startsWith('manual-') ? '' : p.reference)}</td><td class="r">${money(p.amount, inv.currency, L)}</td><td class="r"><span class="link" data-delpay="${p.id}">✕</span></td></tr>`).join('')}</tbody></table>` : '<div class="muted">No payments yet</div>'}
@@ -859,15 +881,15 @@ async function invoiceEditor(id) {
       <p class="muted">Client pay link: <a href="${inv.pay_url}" target="_blank">${esc(inv.pay_url)}</a>${S.stripe_enabled ? '' : ' — card payment is off, so the page shows bank transfer details and any payment link set on the company.'}</p>` : ''}`);
     wire(); recalc();
   };
-  const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value), ...(tr.dataset.exp ? { expense_id: +tr.dataset.exp } : {}) }));
+  const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value), ...readLineOpts(tr), ...(tr.dataset.exp ? { expense_id: +tr.dataset.exp } : {}) }));
   const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: +($('#f_company')?.value || inv.company_id) } : {}), ...($('#f_num') && $('#f_num').value.trim() ? { number: $('#f_num').value.trim() } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, due_date: $('#f_due').value,
-    tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, ...($('#f_dep') ? { deposit: toMinor($('#f_dep').value) } : {}), ...($('#f_nolate') ? { late_fee_off: $('#f_nolate').checked ? 1 : 0 } : {}), ...($('#f_fx') ? { fx_rate: +$('#f_fx').value || 1 } : {}), items: readItems() });
+    tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, discount_pct: parseDisc($('#f_disc').value).pct, discount_amt: parseDisc($('#f_disc').value).amt, ...($('#f_dep') ? { deposit: toMinor($('#f_dep').value) } : {}), ...($('#f_nolate') ? { late_fee_off: $('#f_nolate').checked ? 1 : 0 } : {}), ...($('#f_fx') ? { fx_rate: +$('#f_fx').value || 1 } : {}), items: readItems() });
   const sync = () => { Object.assign(inv, readForm()); };
   function recalc() {
-    const items = readItems(); let sub = 0;
-    document.querySelectorAll('#rows tr').forEach((tr, i) => { const a = lineAmt(items[i].qty, items[i].unit_price); sub += a; tr.querySelector('.a').textContent = money(a, $('#f_cur').value, cOf(inv.contact_id).locale); });
-    const rate = +$('#f_tax').value || 0, tax = rnd(sub * rate / 100), cur = $('#f_cur').value, L = cOf(inv.contact_id).locale;
-    $('#totals').innerHTML = `<div><span>Subtotal</span><span>${money(sub, cur, L)}</span></div>${rate ? `<div><span>${esc($('#f_taxl').value)} (${rate}%)</span><span>${money(tax, cur, L)}</span></div>` : ''}<div class="big"><span>Total</span><span>${money(sub + tax, cur, L)}</span></div>`;
+    const items = readItems(), cur = $('#f_cur').value, L = cOf(inv.contact_id).locale, rate = +$('#f_tax').value || 0, d = parseDisc($('#f_disc').value);
+    document.querySelectorAll('#rows tr').forEach((tr, i) => { tr.querySelector('.a').textContent = money(lineNetJS(items[i]), cur, L); });
+    document.querySelectorAll('#rows .lt').forEach(e => e.hidden = !rate);
+    $('#totals').innerHTML = totalsHtml(docTotalsJS(items, d.pct, d.amt, rate), rate, $('#f_taxl').value, cur, L, d.pct);
   }
   async function save(send, quiet) {
     const body = readForm();
@@ -935,7 +957,7 @@ async function invoiceEditor(id) {
         { name: 'description', label: 'Description (for one amount)' }, { name: 'amount', label: `Amount before tax (${inv.currency}, for one amount)`, type: 'money' },
         { name: 'reason', label: 'Reason (shown on the credit note)' }, { name: 'date', label: 'Date', type: 'date' }], { mode: 'full', date: today() }, { submit: 'Create credit note' });
       if (!v) return;
-      const items = v.mode === 'full' ? inv.items.map(i => ({ description: i.description, details: i.details, qty: i.qty, unit_price: i.unit_price })) : [{ description: v.description || 'Credit', qty: 1, unit_price: v.amount || 0 }];
+      const items = v.mode === 'full' ? creditAll(inv) : [{ description: v.description || 'Credit', qty: 1, unit_price: v.amount || 0 }];
       const r = await post(`/invoices/${id}/credit-notes`, { items, reason: v.reason, date: v.date }); toast('Credit note ' + r.number + ' created'); location.hash = '#/credit/' + r.id; }));
     $('#refund') && ($('#refund').onclick = guard(async () => {
       const v = await modal('Record a refund', [{ name: 'amount', label: `Amount refunded (${inv.currency})`, type: 'money' }, { name: 'date', label: 'Date refunded', type: 'date' }], { amount: -inv.balance, date: today() }, { submit: 'Record refund' });
@@ -1000,22 +1022,22 @@ async function quoteEditor(id) {
     <table class="items"><thead><tr><th>Description</th><th style="width:80px">Qty</th><th style="width:120px">Unit price</th><th class="r" style="width:120px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="rows">
       ${q.items.map((it, i) => `<tr><td><input class="d" value="${esc(it.description)}">${lineNote(it)}</td><td><input class="q" type="number" step="0.01" value="${it.qty}" aria-label="Quantity"></td><td><input class="p" value="${major(it.unit_price)}" aria-label="Unit price"></td><td class="r a"></td><td class="lineact"><button type="button" class="btn sm ghost" data-star title="Save this line to Products & services" aria-label="Save line to Products and services">★</button><button type="button" class="btn sm ghost" data-rm="${i}" title="Remove this line" aria-label="Remove line">✕</button></td></tr>`).join('')}</tbody></table>
     ${frozen ? '' : '<p><button class="btn sm" id="addrow">+ Add line</button></p>'}
-    <div class="two"><div class="field"><label>Notes / scope (shown on the quote)</label><textarea id="f_notes">${esc(q.notes)}</textarea></div><div class="totals" id="totals"></div></div>
+    <div class="two"><div class="field"><label>Notes / scope (shown on the quote)</label><textarea id="f_notes">${esc(q.notes)}</textarea></div><div>${discField(q, 'quote')}<div class="totals" id="totals"></div></div></div>
     <div class="field internal"><label>Private notes <span class="muted">(only you see these — never shown to the client)</span></label><textarea id="f_inotes" placeholder="e.g. they also asked about backups">${esc(q.internal_notes || '')}</textarea></div>
     ${isNew ? '' : filesCard('quote', +id, { mail: true })}
     ${frozen ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}</div>`}`);
-    if (frozen) document.querySelectorAll('#rows input,#rows textarea,#f_project,#f_cur,#f_issue,#f_until,#f_taxl,#f_tax,#f_notes').forEach(el => el.disabled = true);
+    if (frozen) document.querySelectorAll('#rows input,#rows textarea,#f_disc,#f_project,#f_cur,#f_issue,#f_until,#f_taxl,#f_tax,#f_notes').forEach(el => el.disabled = true);
     wire(); recalc();
   };
-  const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value) }));
+  const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value), ...readLineOpts(tr) }));
   const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: q.company_id } : {}), ...($('#f_num') && $('#f_num').value.trim() ? { number: $('#f_num').value.trim() } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, valid_until: $('#f_until').value,
-    tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, items: readItems(), ...(isNew && qs().get('deal') ? { deal_id: +qs().get('deal') } : {}) });
+    tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, discount_pct: parseDisc($('#f_disc').value).pct, discount_amt: parseDisc($('#f_disc').value).amt, items: readItems(), ...(isNew && qs().get('deal') ? { deal_id: +qs().get('deal') } : {}) });
   const sync = () => Object.assign(q, readForm());
   function recalc() {
-    const items = readItems(), L = cOf(q.contact_id).locale, cur = $('#f_cur').value; let sub = 0;
-    document.querySelectorAll('#rows tr').forEach((tr, i) => { const a = lineAmt(items[i].qty, items[i].unit_price); sub += a; tr.querySelector('.a').textContent = money(a, cur, L); });
-    const rate = +$('#f_tax').value || 0, tax = rnd(sub * rate / 100);
-    $('#totals').innerHTML = `<div><span>Subtotal</span><span>${money(sub, cur, L)}</span></div>${rate ? `<div><span>${esc($('#f_taxl').value)} (${rate}%)</span><span>${money(tax, cur, L)}</span></div>` : ''}<div class="big"><span>Total</span><span>${money(sub + tax, cur, L)}</span></div>`;
+    const items = readItems(), L = cOf(q.contact_id).locale, cur = $('#f_cur').value, rate = +$('#f_tax').value || 0, d = parseDisc($('#f_disc').value);
+    document.querySelectorAll('#rows tr').forEach((tr, i) => { tr.querySelector('.a').textContent = money(lineNetJS(items[i]), cur, L); });
+    document.querySelectorAll('#rows .lt').forEach(e => e.hidden = !rate);
+    $('#totals').innerHTML = totalsHtml(docTotalsJS(items, d.pct, d.amt, rate), rate, $('#f_taxl').value, cur, L, d.pct);
   }
   async function save(send, quiet) {
     const body = readForm();

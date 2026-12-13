@@ -61,7 +61,7 @@ const applyLateFee = db.transaction((inv, co) => {
   if (want < 1) return 0;
   const t = +inv.tax_rate || 0, base = Math.max(1, Math.round(want / (1 + t / 100)));
   let best = base, bestErr = Infinity;                                    // pick the line amount whose effect on the total (after tax) is closest to the fee
-  for (let L = Math.max(1, base - 3); L <= base + 3; L++) { const delta = L + rnd((inv.subtotal + L) * t / 100) - inv.tax, err = Math.abs(delta - want); if (err < bestErr) { best = L; bestErr = err; } }
+  for (let L = Math.max(1, base - 3); L <= base + 3; L++) { const delta = ctx.docTotals({ ...inv, subtotal: inv.subtotal + L, taxable: inv.taxable + L }).total - inv.total, err = Math.abs(delta - want); if (err < bestErr) { best = L; bestErr = err; } }
   const n = db.prepare('SELECT COUNT(*) n FROM invoice_items WHERE invoice_id=?').get(inv.id).n;
   db.prepare('INSERT INTO invoice_items (invoice_id,description,qty,unit_price,sort) VALUES (?,?,?,?,?)').run(inv.id, `${co.late_fee_label || 'Late fee'} (${+co.late_fee_percent}%)`, 1, best, n);
   logEvent(inv.id, 'late_fee', `${money(best, inv.currency, inv.locale)} added (${+co.late_fee_percent}% of the balance, ${co.late_fee_days} days after the due date)`);

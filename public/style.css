@@ -1063,7 +1063,7 @@ table.items td.a{vertical-align:top;padding-top:16px}
   table.items,table.items tbody{display:block}
   table.items tr{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:6px 8px;padding:10px;border-bottom:1px solid var(--border);align-items:center}
   table.items td{display:block;padding:0;border:0}
-  table.items td:first-child{grid-column:1/-1}
+  table.items td:first-child{grid-column:1/-1;max-width:none;white-space:normal;overflow:visible}
   table.items td.a{grid-column:auto;padding-top:0;text-align:right;font-weight:600}
   table.items td.lineact{grid-column:1/-1;text-align:left}
   table.items td input,table.items td textarea{width:100%;max-width:none;box-sizing:border-box}
@@ -1072,3 +1072,10 @@ table.items td.a{vertical-align:top;padding-top:16px}
 /* month-end billing */
 .methrough input{width:auto;min-width:180px}
 @media (max-width:700px){.metable .mehide{display:none}}
+/* line discount and tax */
+.lineopts{display:flex;gap:10px;align-items:center;margin-top:6px}
+.lineopts .ld{width:110px;flex:none;font-size:13px;padding:5px 8px}
+.lineopts .lt{display:flex;gap:5px;align-items:center;font-size:13px;color:var(--muted);margin:0;white-space:nowrap}
+.lineopts .lt[hidden]{display:none}
+.lineopts .lt input{width:auto;margin:0}
+.docdisc{max-width:260px;margin-left:auto}

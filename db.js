@@ -9,6 +9,21 @@ const db = new Database(path.join(dataDir, 'crm.db'));
 const rnd = x => { x = Math.round(x * 1e6) / 1e6; return Math.sign(x) * Math.round(Math.abs(x)); };
 const lineAmt = (qty, price) => rnd(qty * price);
 db.function('line_amt', { deterministic: true }, (q, p) => lineAmt(q, p));
+// a line after its own discount (percent wins over a fixed amount; never below zero, never on credit lines)
+const lineNet = (qty, price, pct, amt) => {
+  const a = lineAmt(qty, price); if (a <= 0) return a;
+  const d = +pct ? rnd(a * pct / 100) : Math.round(+amt || 0);
+  return a - Math.min(Math.max(d, 0), a);
+};
+db.function('line_net', { deterministic: true }, (q, p, dp, da) => lineNet(q, p, dp, da));
+// a document's totals from its line sum and the part of it that is taxed: whole-document discount, tax on what is left of the taxed lines
+const docTotals = ({ subtotal, taxable = subtotal, discount_pct = 0, discount_amt = 0, tax_rate = 0 }) => {
+  subtotal = Math.round(subtotal || 0); taxable = Math.round(taxable || 0);
+  const discount = subtotal <= 0 ? 0 : Math.min(+discount_pct ? rnd(subtotal * discount_pct / 100) : Math.max(0, Math.round(+discount_amt || 0)), subtotal);
+  const base = subtotal > 0 ? taxable - rnd(taxable * discount / subtotal) : taxable;
+  const tax = rnd(base * (+tax_rate || 0) / 100), net = subtotal - discount;
+  return { subtotal, discount, net, taxed: base, tax, total: net + tax };
+};
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
@@ -478,6 +493,9 @@ CREATE TABLE IF NOT EXISTS do_not_contact (email TEXT PRIMARY KEY COLLATE NOCASE
 addCol('activities', 'prospect_id', 'INTEGER');
 addCol('invoices', 'internal_notes', "TEXT DEFAULT ''");
 addCol('quotes', 'internal_notes', "TEXT DEFAULT ''");
+for (const t of ['invoice_items', 'quote_items']) { addCol(t, 'disc_pct', 'REAL DEFAULT 0'); addCol(t, 'disc_amt', 'INTEGER DEFAULT 0'); }
+for (const t of ['invoice_items', 'quote_items', 'credit_items']) addCol(t, 'notax', 'INTEGER DEFAULT 0');
+for (const t of ['invoices', 'quotes']) { addCol(t, 'discount_pct', 'REAL DEFAULT 0'); addCol(t, 'discount_amt', 'INTEGER DEFAULT 0'); }
 const getCompany = id => db.prepare('SELECT * FROM companies WHERE id=?').get(id) || db.prepare('SELECT * FROM companies ORDER BY id LIMIT 1').get();
 const getSettings = () => Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));
 const setSetting = (k, v) => db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
@@ -485,4 +503,4 @@ const setSetting = (k, v) => db.prepare('INSERT INTO settings (key,value) VALUES
 // delete a record → delete its attached files (after every table exists)
 for (const [ot, tb] of Object.entries({ contact: 'contacts', organization: 'organizations', deal: 'deals', project: 'projects', expense: 'expenses', invoice: 'invoices', quote: 'quotes' }))
   db.exec(`CREATE TRIGGER IF NOT EXISTS files_gc_${ot} AFTER DELETE ON ${tb} BEGIN DELETE FROM files WHERE owner_type='${ot}' AND owner_id=OLD.id; END;`);
-module.exports = { parseAddress, upgradeParts, upgradeNames, groupOrganizations, db, getSettings, setSetting, getCompany, DEFAULT_SETTINGS, rnd, lineAmt };
+module.exports = { parseAddress, upgradeParts, upgradeNames, groupOrganizations, db, getSettings, setSetting, getCompany, DEFAULT_SETTINGS, rnd, lineAmt, lineNet, docTotals };
