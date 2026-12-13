@@ -2,7 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const path = require('path');
-const { parseAddress, upgradeParts, upgradeNames, groupOrganizations, db, getSettings, setSetting, getCompany, rnd, lineAmt } = require('./db');
+const { parseAddress, upgradeParts, upgradeNames, groupOrganizations, db, getSettings, setSetting, getCompany, rnd, lineAmt, lineNet, docTotals } = require('./db');
 
 const PORT = process.env.PORT || 3000;
 const fs = require('fs');
@@ -15,7 +15,7 @@ const { PassThrough } = require('stream');
 // The server is split into modules under lib/ and routes/. They load in this order, which is also the order routes and
 // middleware are registered (first match wins), so do not reorder them. Each one reads the names it needs from ctx and adds its own.
 const ROOT = __dirname;
-const ctx = { ROOT, express, crypto, bcrypt, path, parseAddress, upgradeParts, upgradeNames, groupOrganizations, db, getSettings, setSetting, getCompany, rnd, lineAmt, PORT, fs, VERSION, dataDir, nodemailer, PassThrough };
+const ctx = { ROOT, express, crypto, bcrypt, path, parseAddress, upgradeParts, upgradeNames, groupOrganizations, db, getSettings, setSetting, getCompany, rnd, lineAmt, lineNet, docTotals, PORT, fs, VERSION, dataDir, nodemailer, PassThrough };
 require('./lib/integrations')(ctx);
 
 const app = express();

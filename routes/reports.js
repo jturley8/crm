@@ -109,7 +109,7 @@ api.get('/reports', wrap((req, res) => {
   const pnl = {};
   for (const p of payRows) (pnl[p.currency] ??= { income: 0, expenses: 0 }).income += p.amount;
   for (const e of db.prepare(`SELECT currency, SUM(amount) a FROM expenses WHERE substr(date,1,4)=? AND (? IS NULL OR company_id=?) GROUP BY currency`).all(year, co, co)) (pnl[e.currency] ??= { income: 0, expenses: 0 }).expenses += e.a;
-  const itemRows = db.prepare(`SELECT ii.description d, i.currency c, SUM(ii.qty) q, SUM(ROUND(ii.qty*ii.unit_price)) a, COUNT(DISTINCT i.id) n
+  const itemRows = db.prepare(`SELECT ii.description d, i.currency c, SUM(ii.qty) q, SUM(line_net(ii.qty,ii.unit_price,ii.disc_pct,ii.disc_amt)) a, COUNT(DISTINCT i.id) n
     FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.status IN ('sent','paid') AND substr(i.issue_date,1,4)=? AND (? IS NULL OR i.company_id=?)
     GROUP BY lower(ii.description), i.currency ORDER BY a DESC LIMIT 40`).all(year, co, co);
   const kinds = Object.fromEntries(db.prepare('SELECT description, kind FROM catalog_items').all().map(r => [r.description.toLowerCase(), r.kind]));

@@ -22,8 +22,8 @@ function setupFonts(doc, ...texts) {
 // ---------- credit notes: reduce what a client owes on a sent invoice (a refund is recorded separately as a negative payment) ----------
 function creditTotals(id) {
   const cn = db.prepare('SELECT tax_rate FROM credit_notes WHERE id=?').get(id) || { tax_rate: 0 };
-  const subtotal = Math.round(db.prepare('SELECT COALESCE(SUM(line_amt(qty,unit_price)),0) s FROM credit_items WHERE credit_id=?').get(id).s);
-  const tax = rnd(subtotal * cn.tax_rate / 100); return { subtotal, tax, total: subtotal + tax };
+  const r = db.prepare('SELECT COALESCE(SUM(line_amt(qty,unit_price)),0) s, COALESCE(SUM(CASE WHEN notax=0 THEN line_amt(qty,unit_price) END),0) t FROM credit_items WHERE credit_id=?').get(id);
+  return ctx.docTotals({ subtotal: r.s, taxable: r.t, tax_rate: cn.tax_rate });
 }
 function nextCreditNumber(companyId) {
   const co = getCompany(companyId); let n = co.next_credit_number || 1, num;
@@ -44,14 +44,14 @@ api.post('/invoices/:id/credit-notes', wrap((req, res) => {
   if (!items.length) throw bad('Add at least one line to credit');
   if (items.some(i => !(i.qty > 0) || i.unit_price < 0)) throw bad('Quantities must be above zero and prices cannot be negative');
   const date = blank(req.body.date) ? today() : S.date()(req.body.date);
-  const tax_rate = inv.tax_rate, sub = items.reduce((a, i) => a + lineAmt(i.qty, i.unit_price), 0), total = sub + rnd(sub * tax_rate / 100);
+  const tax_rate = inv.tax_rate, total = ctx.docTotals({ subtotal: items.reduce((a, i) => a + lineAmt(i.qty, i.unit_price), 0), taxable: items.reduce((a, i) => a + (i.notax ? 0 : lineAmt(i.qty, i.unit_price)), 0), tax_rate }).total;
   if (total <= 0) throw bad('The credit must be more than zero');
   if (total > inv.total - inv.credited) throw bad(`That is more than can still be credited (${money(inv.total - inv.credited, inv.currency, inv.locale)})`);
   const id = db.transaction(() => {
     const r = db.prepare('INSERT INTO credit_notes (company_id,number,invoice_id,contact_id,date,currency,tax_rate,tax_label,reason,notes,token) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
       .run(inv.company_id, nextCreditNumber(inv.company_id), inv.id, inv.contact_id, date, inv.currency, tax_rate, inv.tax_label, S.str(500)(req.body.reason), S.str(5000)(req.body.notes), token(16));
-    const ins = db.prepare('INSERT INTO credit_items (credit_id,description,details,qty,unit_price,sort) VALUES (?,?,?,?,?,?)');
-    items.forEach((it, i) => ins.run(r.lastInsertRowid, it.description || 'Credit', it.details || '', it.qty, Math.round(it.unit_price), i));
+    const ins = db.prepare('INSERT INTO credit_items (credit_id,description,details,qty,unit_price,sort,notax) VALUES (?,?,?,?,?,?,?)');
+    items.forEach((it, i) => ins.run(r.lastInsertRowid, it.description || 'Credit', it.details || '', it.qty, Math.round(it.unit_price), i, it.notax ? 1 : 0));
     return r.lastInsertRowid;
   })();
   const cn = creditOut(id); logEvent(inv.id, 'credit', `${cn.number} for ${money(cn.total, inv.currency, inv.locale)}`); resync(inv.id);
@@ -148,14 +148,14 @@ function sendInvoicePdf(res, inv) {
   };
   hdr();
   for (const it of items) {
-    const DW = LO.show_qty || LO.show_rate ? 262 : 390, dt = LO.show_item_details ? String(it.details || '').trim() : '', h0 = doc.heightOfString(it.description, { width: DW });
+    const DW = LO.show_qty || LO.show_rate ? 262 : 390, dt = [ctx.lineNote(it, inv, cur, L), LO.show_item_details ? String(it.details || '').trim() : ''].filter(Boolean).join('\n'), h0 = doc.heightOfString(it.description, { width: DW });
     doc.fontSize(8.5); const hd = dt ? doc.heightOfString(dt, { width: DW }) + 2 : 0; doc.fontSize(10);
     const h = h0 + hd;
     if (y + h > 730 + OFF) { doc.addPage(); topBar(); y = 50; hdr(); }
     doc.font(F.r).fontSize(10).fillColor(INK).text(it.description, 60, y, { width: DW });
     if (dt) { doc.font(F.r).fontSize(8.5).fillColor(SOFT).text(dt, 60, y + h0 + 2, { width: DW }); }
     doc.font(F.r).fontSize(10).fillColor(INK); if (LO.show_qty) doc.text(String(+it.qty), 330, y, { width: 40, align: 'right' }); if (LO.show_rate) doc.text(money(it.unit_price, cur, L), 380, y, { width: 75, align: 'right' });
-    doc.text(money(lineAmt(it.qty, it.unit_price), cur, L), 465, y, { width: R - 475, align: 'right' });
+    doc.text(money(ctx.lineNet(it.qty, it.unit_price, it.disc_pct, it.disc_amt), cur, L), 465, y, { width: R - 475, align: 'right' });
     y += Math.max(h, 12) + GAP;
     doc.moveTo(50, y - 4).lineTo(R, y - 4).lineWidth(0.5).strokeColor(HAIR).stroke();
   }
@@ -163,6 +163,7 @@ function sendInvoicePdf(res, inv) {
   y += 6;
   const line = (lab, val) => { doc.font(F.r).fontSize(10).fillColor(SOFT).text(lab, 330, y, { width: 110 }); doc.fillColor(INK).text(val, 440, y, { width: R - 450, align: 'right' }); y += 17; };
   line(LO.labels.subtotal, money(inv.subtotal, cur, L));
+  if (inv.discount) line(ctx.discountLabel(inv), '-' + money(inv.discount, cur, L));
   if (inv.tax_rate) line(`${inv.tax_label} (${+inv.tax_rate}%)`, money(inv.tax, cur, L));
   const grand = (lab, val) => { y += 4; doc.roundedRect(320, y - 6, R - 320, 30, 5).fill(TINT); doc.font(F.b).fontSize(11).fillColor(INK).text(lab, 332, y + 2, { width: 100 }); doc.fillColor(acc).fontSize(13).text(val, 430, y + 1, { width: R - 442, align: 'right' }); y += 38; };
   if (isQuote || isCredit) grand(isCredit ? 'Total credited' : LO.labels.total, money(inv.total, cur, L));

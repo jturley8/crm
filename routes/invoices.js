@@ -7,16 +7,15 @@ const {
 } = ctx;
 // ---------- invoices ----------
 const INV_SQL = `SELECT i.*, c.name AS contact_name, c.company AS contact_company, c.locale AS locale,
-  COALESCE((SELECT SUM(line_amt(qty,unit_price)) FROM invoice_items WHERE invoice_id=i.id),0) AS subtotal,
+  COALESCE((SELECT SUM(line_net(qty,unit_price,disc_pct,disc_amt)) FROM invoice_items WHERE invoice_id=i.id),0) AS subtotal,
+  COALESCE((SELECT SUM(line_net(qty,unit_price,disc_pct,disc_amt)) FROM invoice_items WHERE invoice_id=i.id AND notax=0),0) AS taxable,
   COALESCE((SELECT SUM(amount) FROM payments WHERE invoice_id=i.id),0) AS paid,
-  COALESCE((SELECT SUM(cs + CAST(ROUND(cs * tr / 100.0) AS INTEGER)) FROM (SELECT cn.tax_rate tr, COALESCE((SELECT SUM(line_amt(qty,unit_price)) FROM credit_items WHERE credit_id=cn.id),0) cs FROM credit_notes cn WHERE cn.invoice_id=i.id)),0) AS credited,
+  COALESCE((SELECT SUM(cs + CAST(ROUND(ct * tr / 100.0) AS INTEGER)) FROM (SELECT cn.tax_rate tr, COALESCE((SELECT SUM(line_amt(qty,unit_price)) FROM credit_items WHERE credit_id=cn.id),0) cs, COALESCE((SELECT SUM(line_amt(qty,unit_price)) FROM credit_items WHERE credit_id=cn.id AND notax=0),0) ct FROM credit_notes cn WHERE cn.invoice_id=i.id)),0) AS credited,
   (SELECT name FROM companies WHERE id=i.company_id) AS issuer
   FROM invoices i JOIN contacts c ON c.id=i.contact_id`;
 function decorate(r) {
   if (!r) return r;
-  r.subtotal = Math.round(r.subtotal);
-  r.tax = rnd(r.subtotal * r.tax_rate / 100);
-  r.total = r.subtotal + r.tax;
+  Object.assign(r, ctx.docTotals(r));
   r.credited = Math.round(r.credited || 0);
   r.balance = r.status === 'void' ? 0 : r.total - r.credited - r.paid;
   r.display_status = r.status === 'sent' && r.balance > 0 && r.due_date < today() ? 'overdue' : r.status;
@@ -42,6 +41,7 @@ const fxFor = cur => { const fx = JSON.parse(getSettings().fx || '{}'); return +
 const INV_FIELDS = {
   project_id: S.fk('projects', true), currency: S.enm(...CURRENCIES), issue_date: S.date(), due_date: S.date(), tax_rate: S.num(0, 100), tax_label: S.str(40),
   fx_rate: S.num(0.000001, 1e6), notes: S.str(5000), internal_notes: S.str(5000), number: S.str(40, true), reminders_paused: S.bool, deposit: S.int(0, 1e12), late_fee_off: S.bool,
+  discount_pct: S.num(0, 100), discount_amt: S.int(0, 1e12),
 };
 const createInvoice = db.transaction((d) => {
   const contact = db.prepare('SELECT * FROM contacts WHERE id=?').get(+d.contact_id);
@@ -65,6 +65,7 @@ const createInvoice = db.transaction((d) => {
   setItems(id, d.items);
   if (f.internal_notes) db.prepare('UPDATE invoices SET internal_notes=? WHERE id=?').run(f.internal_notes, id);
   if (f.deposit || f.late_fee_off) db.prepare('UPDATE invoices SET deposit=?, late_fee_off=? WHERE id=?').run(f.deposit || 0, f.late_fee_off || 0, id);
+  if (f.discount_pct || f.discount_amt) db.prepare('UPDATE invoices SET discount_pct=?, discount_amt=? WHERE id=?').run(f.discount_pct || 0, f.discount_amt || 0, id);
   checkDeposit(id);
   logEvent(id, 'created', d.recurring_id ? 'recurring' : '');
   return id;
@@ -79,8 +80,8 @@ function syncExpenses(invoiceId, items) {
 }
 function setItems(invoiceId, items) {
   db.prepare('DELETE FROM invoice_items WHERE invoice_id=?').run(invoiceId);
-  const ins = db.prepare('INSERT INTO invoice_items (invoice_id,description,qty,unit_price,sort,expense_id,details) VALUES (?,?,?,?,?,?,?)');
-  items.forEach((it, i) => ins.run(invoiceId, it.description || '', +it.qty || 0, Math.round(+it.unit_price || 0), i, it.expense_id || null, it.details || ''));
+  const ins = db.prepare('INSERT INTO invoice_items (invoice_id,description,qty,unit_price,sort,expense_id,details,disc_pct,disc_amt,notax) VALUES (?,?,?,?,?,?,?,?,?,?)');
+  items.forEach((it, i) => ins.run(invoiceId, it.description || '', +it.qty || 0, Math.round(+it.unit_price || 0), i, it.expense_id || null, it.details || '', +it.disc_pct || 0, Math.round(+it.disc_amt || 0), it.notax ? 1 : 0));
   syncExpenses(invoiceId, items);
   // link time entries (only when supplied; editing an invoice leaves existing links alone)
   const claim = db.prepare(`UPDATE time_entries SET billed_invoice_id=? WHERE id=? AND (billed_invoice_id IS NULL OR billed_invoice_id=?)
