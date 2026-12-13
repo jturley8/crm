@@ -3,8 +3,8 @@
 module.exports = ctx => {
 const {
   CURRENCIES, PDFDocument, PassThrough, S, addDays, api, app, authed, bad, billTo, cfg, clean, createInvoice, db, dealQuoteEvent, esc, explainMailError,
-  express, fdate, firstOf, getCompany, getInvoiceBy, getSettings, hexOk, lineAmt, lineItems, linkDealQuote, listInvoices, logEvent, logSentEmail, mailOk,
-  mailParts, money, pageCss, parseRecipients, rnd, scope, sendInvoicePdf, sendMail, setupFonts, taxFor, today, token, wrap
+  express, fdate, firstOf, getCompany, getInvoiceBy, getSettings, hexOk, lineItems, linkDealQuote, listInvoices, logEvent, logSentEmail, mailOk,
+  mailParts, money, pageCss, parseRecipients, scope, sendInvoicePdf, sendMail, setupFonts, taxFor, today, token, wrap
 } = ctx;
 // ---------- quotes / estimates ----------
 const QUOTE_SQL = `SELECT q.*, c.name AS contact_name, c.company AS contact_company, c.locale AS locale,

@@ -1079,3 +1079,6 @@ table.items td.a{vertical-align:top;padding-top:16px}
 .lineopts .lt[hidden]{display:none}
 .lineopts .lt input{width:auto;margin:0}
 .docdisc{max-width:260px;margin-left:auto}
+
+/* prepaid hours */
+.blkmeta{margin:-2px 0 10px;font-size:13px}

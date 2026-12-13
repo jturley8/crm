@@ -2,7 +2,7 @@
 // Part of server.js, split out unchanged; see server.js for the load order. Shared names come in through ctx.
 module.exports = ctx => {
 const {
-  app, applyIntegrations, authed, cfg, db, esc, express, fdate, getCompany, lineAmt, logEvent, mailConf, mailers, mcKey, money, oauthStates,
+  app, applyIntegrations, authed, cfg, db, esc, express, fdate, getCompany, logEvent, mailConf, mailers, mcKey, money, oauthStates,
   oauthTokenUrl, seal, setSetting, wrap
 } = ctx;
 // ---------- public invoice / payment page ----------

@@ -122,3 +122,32 @@ async function pmFollowups(el) {
   el.innerHTML = `<h2>Project tasks <span class="muted">${r.rows.length}</span></h2><div class="card">${r.rows.map(t => `<div class="task"><input type="checkbox" data-ptdone="${t.project_id}:${t.id}" ${edit ? '' : 'disabled'} aria-label="Done: ${esc(t.title)}"><span><b>${esc(t.title)}</b><br><a href="${t.href}">${esc(t.project_name)} · ${esc(t.contact_company || t.contact_name)}</a> · <span class="${t.bucket === 'overdue' ? 'neg' : ''}">${lab[t.bucket]} · ${esc(fdate(t.due_date, L))}</span></span></div>`).join('')}</div>`;
   el.onchange = guard(async e => { const v = e.target.dataset.ptdone; if (!v) return; const [pid, tid] = v.split(':'); await put(`/projects/${pid}/tasks/${tid}`, { done: e.target.checked ? 1 : 0 }); toast('Task done'); refreshBadge(); pmFollowups(el); });
 }
+
+/* ---------- prepaid hour blocks (contact and project pages) ---------- */
+function blocksCard(blocks, L, edit) {
+  const live = (blocks || []).filter(b => b.status === 'active');
+  if (!live.length) return '';
+  const row = b => `<div class="pmrow"><span class="pml">${esc(b.project_name || 'All hourly work')}</span>${pmBar(b.pct * 100, b.used_up ? 'over' : b.low ? 'warn' : '')}<span class="pmv">${pmHours(b.used)} of ${pmHours(b.hours)} h used · <b>${pmHours(b.remaining)} h left</b></span></div>
+    <p class="muted blkmeta">From ${esc(fdate(b.start_date, L))}${b.invoice_id ? ` · <a href="#/invoice/${b.invoice_id}">${esc(b.invoice_number)}</a> ${esc(b.invoice_status)}` : ''}${edit && b.low ? ` · <span class="link" role="button" tabindex="0" data-topup="${b.id}">Top up</span>` : ''}${edit && b.invoice_status === 'draft' ? ` · <span class="link" role="button" tabindex="0" data-delblock="${b.id}">Remove</span>` : ''}</p>`;
+  const low = live.filter(b => b.low);
+  return `<div class="card pmprog"><h3>Prepaid hours</h3>${low.length ? `<p class="pmwarn ${low.some(b => b.used_up) ? 'over' : ''}" role="status">${low.some(b => b.used_up) ? 'A block is used up: new time is billed normally until you top it up.' : 'Running low: 80% or more used.'}</p>` : ''}${live.map(row).join('')}</div>`;
+}
+async function newBlock(c, projects, from) {
+  const hourly = projects.filter(p => p.billing !== 'fixed');
+  const v = await modal(from ? 'Top up prepaid hours' : 'Sell a block of prepaid hours', [
+    { type: 'note', html: 'Creates a draft invoice for the block. Hourly time you log for this client from the start date counts down the block instead of being billed again.' },
+    { name: 'project_id', label: 'Covers', type: 'select', options: [['', 'All hourly work for this client'], ...hourly.map(p => [p.id, p.name])] },
+    { name: 'hours', label: 'Hours in the block', type: 'number', step: '0.5' }, { name: 'rate', label: `Price per hour (${c.currency})`, type: 'money' },
+    { name: 'start_date', label: 'Counts time from', type: 'date' }, { name: 'note', label: 'Label (optional, shown on the invoice)' }],
+    { project_id: from?.project_id || '', hours: from?.hours || 10, rate: from?.rate ?? c.rate ?? 0, start_date: today() }, { submit: 'Create block and draft invoice' });
+  if (!v) return null;
+  const b = await post('/hour-blocks', { ...v, contact_id: c.id });
+  toast(`Block of ${pmHours(b.hours)} hours added${b.used ? `, ${pmHours(b.used)} already used` : ''}. Its invoice is a draft.`);
+  return b;
+}
+function wireBlocks(c, projects, after) {
+  const addB = document.getElementById('addBlock');
+  if (addB) addB.onclick = guard(async () => { const b = await newBlock(c, projects); if (b) location.hash = '#/invoice/' + b.invoice_id; });
+  document.querySelectorAll('[data-topup]').forEach(el => el.onclick = guard(async () => { const old = (await get('/hour-blocks?contact_id=' + c.id)).find(b => b.id === +el.dataset.topup); const b = await newBlock(c, projects, old); if (b) location.hash = '#/invoice/' + b.invoice_id; }));
+  document.querySelectorAll('[data-delblock]').forEach(el => el.onclick = guard(async () => { if (await confirmBox('Remove this block and its draft invoice? Time it covered goes back to unbilled.')) { await del('/hour-blocks/' + el.dataset.delblock); toast('Block removed'); after(); } }));
+}

@@ -38,6 +38,7 @@ require('./routes/reports')(ctx);
 require('./routes/companies')(ctx);
 require('./routes/admin')(ctx);
 require('./routes/billing')(ctx);
+require('./routes/blocks')(ctx);
 require('./routes/data')(ctx);
 require('./routes/documents')(ctx);
 require('./routes/accounting')(ctx);

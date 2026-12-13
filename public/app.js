@@ -428,6 +428,7 @@ function attentionStrip(d) {
     fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due', '#/tasks', 'Open tasks'],
     ub > 0 && ['info', ub + ' unbilled hours', can('invoices', 'edit') ? '#/month-end' : '#/projects?unbilled=1', 'Bill them'],
     (d.project_tasks_due || 0) > 0 && ['warn', plural(d.project_tasks_due, 'project task') + ' due', '#/tasks', 'Open tasks'],
+    (d.low_blocks || []).length > 0 && [d.low_blocks.some(b => b.used_up) ? 'bad' : 'warn', d.low_blocks.length === 1 ? `${d.low_blocks[0].client}: prepaid hours ${d.low_blocks[0].used_up ? 'used up' : 'running low'}` : plural(d.low_blocks.length, 'block') + ' of prepaid hours running low', '#/contact/' + d.low_blocks[0].contact_id, 'Top up'],
     (d.over_budget || []).length > 0 && [d.over_budget.some(b => b.budget_state === 'over') ? 'bad' : 'warn', plural(d.over_budget.length, 'project') + ' near or over budget', '#/projects?budget=1', 'Review'],
     dr && ['mute', plural(dr, 'draft invoice', 'draft invoices'), '#/invoices?status=draft', 'Review and send']
   ].filter(Boolean);
@@ -545,21 +546,23 @@ async function shareCard(kind, id, name) {       // kind: 'contacts' | 'organiza
   await post(`/${kind}/${id}/vcard/email`, { to: v.to, message: v.message }); toast('Contact card sent');
 }
 async function contactView(id) {
-  const c = await get('/contacts/' + id), L = c.locale;
+  const c = await get('/contacts/' + id), L = c.locale, blocks = can('projects') || can('time') || can('invoices') ? await get('/hour-blocks?contact_id=' + id).catch(() => []) : [];
   crumbMore = c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : '';
   view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1><button class="btn" id="edit">Edit</button><a class="btn" href="/api/contacts/${c.id}/statement.pdf" target="_blank">Statement PDF</a><button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}<button class="btn" id="quickC">Quick invoice</button><button class="btn" id="newDeal">+ Lead</button><a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a></div>
   <div class="two"><div class="card"><div class="kv"><div>Person</div><div>${esc(c.name)}${c.job_title ? ' · ' + esc(c.job_title) : ''}</div><div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div><div>Email</div><div>${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}</div><div>Phone</div><div>${c.phone ? `<a href="tel:${telHref(c.phone)}">${esc(c.phone)}</a>` : ''}</div>${pointRows(c.points)}${detailRows(c)}
   <div>Billing</div><div>${esc(c.currency)} · dates ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}${c.rate ? ' · ' + money(c.rate, c.currency, L) + '/h' : ''} · terms ${termsFor(c)} days</div><div>Tax ID</div><div>${esc(c.tax_id)}</div><div>Address</div><div style="white-space:pre-line">${esc(c.address)}</div><div>Notes</div><div style="white-space:pre-line">${esc(c.notes)}</div></div></div>
   ${notesCard({ contact_id: c.id }, c.activities, { showAbout: true, locale: L, money: c.money })}${filesCard('contact', c.id)}</div>
   ${dealsBlock(c.deals, { contact_id: c.id })}
-  <div class="bar"><h2 class="grow">Projects</h2><button class="btn sm" id="addProj">+ Project</button></div>
+  <div class="bar"><h2 class="grow">Projects</h2>${can('invoices', 'edit') && c.projects.some(p => p.billing !== 'fixed') ? '<button class="btn sm" id="addBlock">+ Prepaid hours</button>' : ''}<button class="btn sm" id="addProj">+ Project</button></div>
   ${c.projects.length ? `<table><thead><tr><th>Project</th><th>Status</th><th>Rate</th><th>Due</th></tr></thead><tbody>${c.projects.map(p => `<tr data-href="#/project/${p.id}"><td><b>${esc(p.name)}</b></td><td>${badge(p.status)}</td><td>${p.rate ? money(p.rate, c.currency, L) + '/h' : ''}</td><td>${esc(fdate(p.due_date, L))}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No projects</div>'}
+  ${blocksCard(blocks, L, can('invoices', 'edit'))}
   <h2>Invoices</h2>${invTable(c.invoices)}
   ${c.recurring.length ? `<h2>Recurring billing</h2><table><tbody>${c.recurring.map(r => `<tr><td>${esc(r.description)}</td><td>${money(r.amount, c.currency, L)} ${esc(r.interval)}</td><td>next ${esc(fdate(r.next_date, L))}</td><td>${r.active ? badge('active') : badge('inactive')}</td></tr>`).join('')}</tbody></table>` : ''}
   <p><button class="btn danger sm" id="delc">Delete person</button></p>`);
   $('#quickC').onclick = guard(() => quickInvoice(c.id));
   $('#edit').onclick = guard(async () => { if (await editContact(c)) contactView(id); });
   $('#addProj').onclick = guard(async () => { await newProject(c); contactView(id); });
+  wireBlocks(c, c.projects, () => contactView(id));
   $('#share').onclick = guard(() => shareCard('contacts', id, c.name));
   $('#portal') && ($('#portal').onclick = guard(async () => {
     let p = await get(`/contacts/${id}/portal`);
@@ -631,17 +634,18 @@ async function logTime(project) {
 }
 async function projectView(id) {
   const p = await get('/projects/' + id), L = p.locale, g = p.progress, fixed = p.billing === 'fixed', un = fixed ? [] : p.time.filter(t => !t.billed_invoice_id), notes = can('contacts') ? await get('/activities?project_id=' + id) : null;
-  const taskName = Object.fromEntries(p.tasks.map(t => [t.id, t.title]));
+  const taskName = Object.fromEntries(p.tasks.map(t => [t.id, t.title])), blocks = fixed ? [] : (await get('/hour-blocks?project_id=' + id).catch(() => [])).filter(b => b.status === 'active' && (!b.project_id || b.project_id === p.id));
   crumbMore = `<a href="#/contact/${p.contact_id}">${esc(name(p))}</a>`;
   const main = fixed ? `<button class="btn primary" id="billFixed" ${g.fixed_remaining > 0 ? '' : 'disabled'}>${g.fixed_remaining > 0 ? 'Invoice the fixed fee' : 'Fee invoiced'}</button>`
     : `<button class="btn primary" id="bill" ${un.length ? '' : 'disabled'}>Bill ${+un.reduce((a, t) => a + t.hours, 0).toFixed(2)}h unbilled</button>`;
   view(`<div class="bar"><h1 class="grow">${esc(p.name)} ${badge(p.status)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="log">+ Log time</button>${main}</div>
   <p><a href="#/contact/${p.contact_id}">${esc(name(p))}</a> · ${fixed ? 'fixed fee ' + (p.fixed_fee ? money(p.fixed_fee, p.currency, L) : 'not set') : p.rate ? money(p.rate, p.currency, L) + '/hour' : 'no hourly rate'}${p.start_date ? ' · started ' + esc(fdate(p.start_date, L)) : ''}${p.due_date ? ' · due ' + esc(fdate(p.due_date, L)) : ''}</p>
   ${pmProgressCard(p)}
+  ${fixed ? '' : blocksCard(blocks, p.locale, false)}
   ${pmTasksCard(p)}
   ${p.notes ? `<div class="card" style="white-space:pre-line">${esc(p.notes)}</div>` : ''}
   ${notes ? notesCard({ project_id: id }, notes, { locale: L }) : ''}${filesCard('project', +id)}
-  <h2>Time</h2>${p.time.length ? `<table><thead><tr><th>Date</th><th>Description</th><th class="r">Hours</th>${fixed ? '' : '<th class="r">Rate</th><th>Billed</th>'}<th></th></tr></thead><tbody>${p.time.map(t => `<tr><td>${esc(fdate(t.date, L))}</td><td>${t.task_id && taskName[t.task_id] ? `<span class="muted">${esc(taskName[t.task_id])}${t.description ? ' · ' : ''}</span>` : ''}${esc(t.description)}</td><td class="r">${t.hours}</td>${fixed ? '' : `<td class="r">${money(t.rate, p.currency, L)}</td><td>${t.billed_invoice_id ? `<a href="#/invoice/${t.billed_invoice_id}">invoiced</a>` : '—'}</td>`}<td class="r">${t.billed_invoice_id ? '' : `<span class="link" data-del="${t.id}" role="button" tabindex="0" aria-label="Delete time entry">✕</span>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No time logged</div>'}
+  <h2>Time</h2>${p.time.length ? `<table><thead><tr><th>Date</th><th>Description</th><th class="r">Hours</th>${fixed ? '' : '<th class="r">Rate</th><th>Billed</th>'}<th></th></tr></thead><tbody>${p.time.map(t => `<tr><td>${esc(fdate(t.date, L))}</td><td>${t.task_id && taskName[t.task_id] ? `<span class="muted">${esc(taskName[t.task_id])}${t.description ? ' · ' : ''}</span>` : ''}${esc(t.description)}</td><td class="r">${t.hours}</td>${fixed ? '' : `<td class="r">${money(t.rate, p.currency, L)}</td><td>${t.block_id ? `<a href="#/invoice/${t.billed_invoice_id}" title="Covered by a block of prepaid hours">prepaid</a>` : t.billed_invoice_id ? `<a href="#/invoice/${t.billed_invoice_id}">invoiced</a>` : '—'}</td>`}<td class="r">${t.billed_invoice_id && !t.block_id ? '' : `<span class="link" data-del="${t.id}" role="button" tabindex="0" aria-label="Delete time entry">✕</span>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No time logged</div>'}
   <h2>Invoices</h2>${invTable(p.invoices)}
   <p><button class="btn danger sm" id="delp">Delete project</button></p>`);
   { const s = [g.tasks_total && `${g.tasks_done}/${g.tasks_total} tasks done`, g.used_pct != null && `${g.used_pct}% of budget`, g.hours && `${pmHours(g.hours)} h logged`]; subline(s); }
