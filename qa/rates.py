@@ -23,7 +23,7 @@ with sync_playwright() as p:
     print(d.input_value(), row.locator('input.p').input_value(), repr(row.locator('textarea.n').input_value()))
     assert d.input_value()=='Rate Visit' and float(row.locator('input.p').input_value())==225 and row.locator('textarea.n').input_value()=='After hours'
     # switch to GBP: only one GBP rate, so the plain name fills it
-    pg.select_option('#f_cur','GBP'); pg.wait_for_timeout(200)
+    pg.click('details.invmore summary'); pg.select_option('#f_cur','GBP'); pg.wait_for_timeout(200)
     opts=pg.evaluate("[...document.querySelectorAll('#itemList option')].map(o=>o.value+' | '+o.label).filter(t=>t.startsWith('Rate Visit'))"); print(opts); assert len(opts)==1 and '120' in opts[0]
     pg.click('#addrow'); pg.wait_for_timeout(200); d2=pg.locator('input.d').last; d2.fill('Rate Visit'); d2.dispatch_event('change'); pg.wait_for_timeout(300)
     r2=pg.locator('tbody tr').filter(has=pg.locator('input.d')).last; print(r2.locator('input.p').input_value()); assert float(r2.locator('input.p').input_value())==120
