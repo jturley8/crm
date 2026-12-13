@@ -1082,3 +1082,13 @@ table.items td.a{vertical-align:top;padding-top:16px}
 
 /* prepaid hours */
 .blkmeta{margin:-2px 0 10px;font-size:13px}
+
+/* statements */
+.stdates{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin:14px 0}
+.stdates label{display:block;margin:0}
+.seg[aria-label=Period]{flex-wrap:wrap;max-width:100%}
+.stdates input{width:auto;min-width:170px}
+.stsum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:6px 0 10px}
+.stsum>div{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--border);border-radius:10px}
+.stsum b{font-size:17px}
+@media (max-width:700px){.stsum{grid-template-columns:1fr 1fr}}
