@@ -51,7 +51,7 @@ async function api(method, url, body, keepAlive) {
   const r = await fetch('/api' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401) { showLogin(); throw new Error('Signed out'); }
   const j = await r.json().catch(() => ({}));
-  if (method === 'GET' && !keepAlive && seq !== routeSeq) throw new Error('');   // the user has navigated elsewhere: drop this stale response silently
+  if (method === 'GET' && !keepAlive && seq !== routeSeq) throw Object.assign(new Error(''), { stale: true });   // the user has navigated elsewhere: drop this stale response silently
   if (!r.ok) { toast(j.error || r.statusText, true); throw new Error(j.error); }
   return j;
 }
@@ -274,6 +274,8 @@ const can = (area, level = 'view') => !!ME && area.split('|').some(a => ({ none:
 const NAV_AREA = { '#/': 'invoices|reports|projects|expenses', '#/contacts': 'contacts', '#/leads': 'contacts', '#/prospects': 'contacts', '#/tasks': 'contacts', '#/emails': 'contacts', '#/projects': 'projects', '#/time': 'time', '#/quotes': 'quotes', '#/invoices': 'invoices', '#/expenses': 'expenses', '#/products': 'invoices|quotes', '#/credits': 'invoices', '#/recurring': 'recurring', '#/reports': 'reports', '#/users': 'users' };
 const PATH_AREA = { leads: 'contacts', prospects: 'contacts', prospect: 'contacts', deal: 'contacts', tasks: 'contacts', emails: 'contacts', organization: 'contacts', contact: 'contacts', contacts: 'contacts', project: 'projects', projects: 'projects', time: 'time', quote: 'quotes', quotes: 'quotes', invoice: 'invoices', invoices: 'invoices', expenses: 'expenses', products: 'invoices|quotes', credit: 'invoices', credits: 'invoices', duplicates: 'contacts', recurring: 'recurring', reports: 'reports', company: 'companies', companies: 'companies', settings: 'settings', users: 'users', '': 'invoices|reports|projects|expenses' };
 const loadItems = async cid => { try { ITEMS = await get('/item-suggestions?contact_id=' + (cid || 0), true); } catch { ITEMS = []; } };
+// a screen still loading when you move on gets its late answer dropped (see api); that is expected, not an error
+window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.stale) e.preventDefault(); });
 let crumbMore = '';                      // extra trail pieces a screen may add, e.g. the organization above a person
 const CRUMB_ROOT = { deal: ['Leads', '#/leads'], contact: ['Contacts', '#/contacts?tab=people'], organization: ['Contacts', '#/contacts?tab=orgs'], project: ['Projects', '#/projects'], invoice: ['Invoices', '#/invoices'], quote: ['Quotes', '#/quotes'], company: ['Companies', '#/companies'], prospect: ['Prospects', '#/prospects'], credit: ['Credit notes', '#/credits'] };
 const crumbs = () => {                   // "Contacts › Acme › Pat": always a way back from a detail or editor screen
