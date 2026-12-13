@@ -56,6 +56,7 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
     for (const k of REQUIRED[t]) if (k in d && !d[k] && d[k] !== 0) throw bad(`${k.replace(/_/g, ' ')} is required`);
     if (t === 'time_entries' && 'rate' in d && !d.rate) d.rate = rateFor(row.project_id);
     if (t === 'time_entries' && d.task_id) taskInProject(d.task_id, d.project_id || row.project_id);
+    if (t === 'time_entries' && !('task_id' in d) && row.task_id && d.project_id && d.project_id !== row.project_id) d.task_id = null;   // moved to another project: the old project's task no longer applies
     if (t === 'recurring' && d.next_date && d.next_date !== row.next_date) d.start_date = d.next_date;
     if (t === 'recurring' && 'terms_days' in d && d.terms_days === null) d.terms_days = 30;
     const keys = Object.keys(d);
@@ -342,19 +343,20 @@ api.get('/contacts/:id', wrap((req, res) => {
   if (!can(u, 'contacts')) { c.notes = ''; }
   res.json(c);
 }));
-api.get('/projects', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale,
+api.get('/projects', wrap((req, res) => { const co = scope(req), pm = can(authUser(req), 'projects'); res.json(db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale,
   COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id),0) AS hours,
   CASE WHEN p.billing='fixed' THEN 0 ELSE COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id AND billed_invoice_id IS NULL),0) END AS unbilled_hours
   FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY p.id DESC`).all(co, co)
-  .map(p => { const g = ctx.progressOf(p); return { ...p, tasks_total: g.tasks_total, tasks_done: g.tasks_done, used_pct: g.used_pct, budget_state: g.budget_state }; })); }));
+  .map(p => { if (!pm) return p; const g = ctx.progressOf(p); return { ...p, tasks_total: g.tasks_total, tasks_done: g.tasks_done, used_pct: g.used_pct, budget_state: g.budget_state }; })); }));
 api.get('/projects/:id', wrap((req, res) => {
   const p = db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.id=?`).get(req.params.id);
   if (!p) throw bad('Not found', 404);
   const u = authUser(req);
   p.time = can(u, 'time') ? db.prepare('SELECT * FROM time_entries WHERE project_id=? ORDER BY date DESC, id DESC').all(p.id) : [];
   p.invoices = can(u, 'invoices') ? listInvoices('WHERE i.project_id=?', p.id) : [];
-  p.tasks = db.prepare('SELECT t.*, COALESCE((SELECT SUM(hours) FROM time_entries WHERE task_id=t.id),0) AS hours FROM project_tasks t WHERE t.project_id=? ORDER BY t.done, t.position, t.id').all(p.id);
-  p.progress = ctx.progressOf(p);
+  const pm = can(u, 'projects');          // tasks and progress (hours, value, invoiced) are for people with project access, like time and invoices above
+  p.tasks = pm ? db.prepare('SELECT t.*, COALESCE((SELECT SUM(hours) FROM time_entries WHERE task_id=t.id),0) AS hours FROM project_tasks t WHERE t.project_id=? ORDER BY t.done, t.position, t.id').all(p.id) : [];
+  p.progress = pm ? ctx.progressOf(p) : ctx.NO_PROGRESS;
   res.json(p);
 }));
 api.get('/time', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT t.*, p.name AS project_name, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, p.billing AS billing
