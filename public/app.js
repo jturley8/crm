@@ -738,7 +738,7 @@ async function invoicesView() {
   const filtered = FK.some(k => Q.get(k)), tot = {};
   for (const i of rows) if (i.status !== 'void') { const t = tot[i.currency] ??= { total: 0, paid: 0, balance: 0, loc: i.locale }; t.total += i.total; t.paid += i.paid; t.balance += i.balance; }
   const sums = Object.entries(tot).map(([c, t]) => `<div class="stat"><span>${c}</span><b>${money(t.total, c, t.loc)}</b> <span class="muted">billed · ${money(t.paid, c, t.loc)} paid · ${money(t.balance, c, t.loc)} owing</span></div>`).join('');
-  view(`<div class="bar"><h1 class="grow">Invoices</h1><div class="seg" id="stSeg" role="group" aria-label="Show invoices">${[['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button data-st="${k}" class="${k === st ? 'on' : ''}" aria-pressed="${k === st}">${l}</button>`).join('')}</div><a class="btn" href="#/credits">Credit notes</a>${can('time') && can('invoices', 'edit') ? '<a class="btn" href="#/month-end">Month-end billing</a>' : ''}<a class="btn" href="/api/export/invoices.csv${fp.toString() ? '?' + fp : ''}" title="${filtered || st ? 'Exports only what is shown' : 'Exports every invoice'}">Export CSV</a><button class="btn" id="quickInv">Quick invoice</button><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>
+  view(`<div class="bar"><h1 class="grow">Invoices</h1><div class="seg" id="stSeg" role="group" aria-label="Show invoices">${[['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button data-st="${k}" class="${k === st ? 'on' : ''}" aria-pressed="${k === st}">${l}</button>`).join('')}</div>${can('time') && can('invoices', 'edit') ? '<a class="btn" href="#/month-end">Month-end billing</a>' : ''}<button class="btn" id="quickInv">Quick invoice</button><details class="menu"><summary class="btn">More</summary><div class="pop"><a href="#/credits">Credit notes</a><a href="/api/export/invoices.csv${fp.toString() ? '?' + fp : ''}">${filtered || st ? 'Export what is shown (CSV)' : 'Export every invoice (CSV)'}</a><button type="button" id="acctExp">Export for your accountant…</button></div></details><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>
   <form class="invfilt" id="invFilt" role="search" aria-label="Search and filter invoices"><input type="search" name="q" placeholder="Search number, client, notes or line items…" value="${esc(Q.get('q') || '')}" aria-label="Search invoices">
     ${COS.length > 1 ? `<select name="company_id" aria-label="Issued by"><option value="">All companies</option>${COS.map(c => `<option value="${c.id}" ${Q.get('company_id') == c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
     <select name="currency" aria-label="Currency"><option value="">Any currency</option>${CURRENCIES.map(c => `<option ${Q.get('currency') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
@@ -751,6 +751,7 @@ async function invoicesView() {
   $('#invFilt').onsubmit = e => { e.preventDefault(); const p = new URLSearchParams(); if (st) p.set('status', st); new FormData(e.target).forEach((v, k) => { if (String(v).trim()) p.set(k, String(v).trim()); }); location.hash = '#/invoices' + ([...p].length ? '?' + p : ''); };
   if ($('#invClr')) $('#invClr').onclick = () => { location.hash = '#/invoices' + (st ? '?status=' + st : ''); };
   $('#quickInv').onclick = guard(() => quickInvoice());
+  $('#acctExp').onclick = guard(accountantExport);
   const picks = () => [...document.querySelectorAll('.pick:checked')].map(x => +x.value);
   const upd = () => { const n = picks().length; $('#bulk').classList.toggle('hidden', !n); $('#bulkN').textContent = n + ' selected'; };
   $('#main').addEventListener('change', e => { if (e.target.id === 'pickAll') document.querySelectorAll('.pick').forEach(x => x.checked = e.target.checked); if (e.target.id === 'pickAll' || e.target.classList.contains('pick')) upd(); });
@@ -1562,6 +1563,27 @@ async function creditsView() {
   view(`<div class="bar"><h1 class="grow">Credit notes</h1><a class="btn" href="#/invoices">Back to invoices</a></div>
   ${rows.length ? `<table><thead><tr><th>Number</th><th>Client</th><th>Invoice</th><th>Date</th><th class="r">Total</th></tr></thead><tbody>${rows.map(c => `<tr data-href="#/credit/${c.id}"><td><b>${esc(c.number)}</b></td><td>${esc(c.contact_company || c.contact_name)}</td><td>${esc(c.invoice_number)}</td><td>${esc(fdate(c.date, c.locale))}</td><td class="r">${money(c.total, c.currency, c.locale)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No credit notes yet. Open a sent invoice and choose More → Issue credit note.</div>'}`);
   subline([plural(rows.length, 'credit note')]);
+}
+
+/* ---------- export for the accountant (Xero / QuickBooks / payments) ---------- */
+async function accountantExport() {
+  const p = await get('/accounting/prefs'), t = new Date(today() + 'T12:00:00Z'), first = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 1, 1)), last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), 0));
+  const v = await modal('Export for your accountant', [
+    { type: 'note', html: 'Sent and paid invoices issued between the dates, one row per line, ready to import. Discounts are already taken off each line, so the totals match. Drafts and void invoices are left out.' },
+    { name: 'format', label: 'File for', type: 'select', options: [['xero', 'Xero (sales invoice import, credit notes included)'], ['quickbooks', 'QuickBooks Online (invoice import)'], ['payments', 'Payments received (for reconciling)']] },
+    { name: 'from', label: 'From', type: 'date' }, { name: 'to', label: 'To', type: 'date' },
+    { name: 'datefmt', label: 'Dates as', type: 'select', options: [['dmy', 'DD/MM/YYYY'], ['mdy', 'MM/DD/YYYY'], ['iso', 'YYYY-MM-DD']] },
+    { name: 'account', label: 'Sales account code (Xero)' },
+    { name: 'tax_yes', label: 'Tax rate name for taxed lines (as named in your accounts, e.g. "20% (VAT on Income)")' },
+    { name: 'tax_no', label: 'Tax rate name for untaxed lines (e.g. "No VAT" or "Tax Exempt")' }],
+    { format: 'xero', from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10), datefmt: p.datefmt || (S.base_currency === 'USD' ? 'mdy' : 'dmy'), account: p.account, tax_yes: p.tax_yes, tax_no: p.tax_no }, { submit: 'Download CSV' });
+  if (!v) return;
+  const q = new URLSearchParams(Object.entries(v).filter(([, x]) => x != null).map(([k, x]) => [k, String(x)]));
+  const pv = await get('/accounting/export?preview=1&' + q);
+  if (!pv.documents) return toast('Nothing to export between those dates', true);
+  if (v.format === 'quickbooks' && (pv.documents > 100 || pv.rows > 1000)) toast('QuickBooks takes up to 100 invoices (1,000 rows) per import. Export a shorter date range for each file.', true);
+  location.href = '/api/accounting/export?' + q;
+  toast(v.format === 'payments' ? `${plural(pv.documents, 'payment')} exported` : `${plural(pv.documents, 'document')} exported${v.format === 'xero' ? '. In Xero choose "Tax exclusive" when importing.' : ''}`);
 }
 
 /* ---------- month-end billing ---------- */

@@ -40,6 +40,7 @@ require('./routes/admin')(ctx);
 require('./routes/billing')(ctx);
 require('./routes/data')(ctx);
 require('./routes/documents')(ctx);
+require('./routes/accounting')(ctx);
 require('./routes/email')(ctx);
 require('./routes/prospects')(ctx);
 require('./routes/quotes')(ctx);
