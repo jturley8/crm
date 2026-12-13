@@ -143,5 +143,9 @@ function applyTemplate(projectId, templateId) {
     .run(p.id, x.title, x.estimate_hours || 0, x.due_in_days != null ? addDays(start, x.due_in_days) : '', i + 1));
 }
 
-Object.assign(ctx, { applyTemplate, dueTasks, overBudget, progressOf });
+// what someone without project access gets in place of the progress figures: same shape, nothing in it
+const NO_PROGRESS = Object.freeze({ hours: 0, unbilled_hours: 0, value: 0, budget: 0, budget_hours: 0, hours_pct: null, money_pct: null, used_pct: null, budget_state: 'none',
+  tasks_total: 0, tasks_done: 0, tasks_pct: null, estimate_hours: 0, invoiced: 0, fixed_fee: 0, fixed_remaining: 0, effective_rate: null });
+
+Object.assign(ctx, { applyTemplate, dueTasks, overBudget, progressOf, NO_PROGRESS });
 };
