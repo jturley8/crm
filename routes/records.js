@@ -56,6 +56,7 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
     for (const k of REQUIRED[t]) if (k in d && !d[k] && d[k] !== 0) throw bad(`${k.replace(/_/g, ' ')} is required`);
     if (t === 'time_entries' && 'rate' in d && !d.rate) d.rate = rateFor(row.project_id);
     if (t === 'time_entries' && d.task_id) taskInProject(d.task_id, d.project_id || row.project_id);
+    if (t === 'time_entries' && !('task_id' in d) && row.task_id && d.project_id && d.project_id !== row.project_id) d.task_id = null;   // moved to another project: the old project's task no longer applies
     if (t === 'recurring' && d.next_date && d.next_date !== row.next_date) d.start_date = d.next_date;
     if (t === 'recurring' && 'terms_days' in d && d.terms_days === null) d.terms_days = 30;
     const keys = Object.keys(d);

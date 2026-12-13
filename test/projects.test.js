@@ -95,3 +95,12 @@ test('people without project access cannot reach tasks or templates', async () =
     assert.equal((await api[m](u, b)).status, 403, `${m} ${u}`);
   T.setCookie(admin);
 });
+
+test('time moved to another project drops the old project\'s task', async () => {
+  const a = await project({ name: 'Move from' }), b = await project({ name: 'Move to' });
+  const k = (await api.post(`/projects/${a}/tasks`, { title: 'Task on A' })).data.id;
+  const te = (await api.post('/time_entries', { project_id: a, hours: 2, task_id: k })).data.id;
+  assert.equal((await api.put('/time_entries/' + te, { project_id: b })).status, 200);
+  assert.equal((await get(a)).tasks.find(t => t.id === k).hours, 0, 'the hours no longer count on project A\'s task');
+  assert.equal((await get(b)).time.find(t => t.id === te).task_id, null);
+});
