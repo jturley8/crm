@@ -2,9 +2,9 @@
 // Part of server.js, split out unchanged; see server.js for the load order. Shared names come in through ctx.
 module.exports = ctx => {
 const {
-  CURRENCIES, PDFDocument, PassThrough, S, addDays, api, app, authed, bad, billTo, cfg, clean, createInvoice, db, dealQuoteEvent, esc, explainMailError,
-  express, fdate, firstOf, getCompany, getInvoiceBy, getSettings, hexOk, lineItems, linkDealQuote, listInvoices, logEvent, logSentEmail, mailOk,
-  mailParts, money, pageCss, parseRecipients, scope, sendInvoicePdf, sendMail, setupFonts, taxFor, today, token, wrap
+  CURRENCIES, PassThrough, S, addDays, api, app, authed, bad, billTo, cfg, clean, createInvoice, db, dealQuoteEvent, esc, explainMailError,
+  express, fdate, firstOf, getCompany, getInvoiceBy, getSettings, hexOk, lineItems, linkDealQuote, logEvent, logSentEmail, mailOk,
+  mailParts, money, pageCss, parseRecipients, scope, sendInvoicePdf, sendMail, taxFor, today, token, wrap
 } = ctx;
 // ---------- quotes / estimates ----------
 const QUOTE_SQL = `SELECT q.*, c.name AS contact_name, c.company AS contact_company, c.locale AS locale,
@@ -237,45 +237,11 @@ api.post('/invoices/:id/duplicate', wrap((req, res) => {
   res.json({ id: createInvoice({ contact_id: inv.contact_id, company_id: inv.company_id, project_id: inv.project_id, currency: inv.currency, tax_rate: inv.tax_rate, tax_label: inv.tax_label, discount_pct: inv.discount_pct, discount_amt: inv.discount_amt, notes: inv.notes, items }) });
 }));
 
-// ---------- client statement (PDF) ----------
-function sendStatement(c, res) {
-  const co = getCompany(c.company_id), L = c.locale, open = listInvoices('WHERE i.contact_id=?', c.id).filter(i => i.status === 'sent' && i.balance > 0).sort((a, b) => a.due_date.localeCompare(b.due_date));
-  const acc = hexOk(co.accent) ? co.accent : '#3b6cf6';
-  const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: `Statement – ${c.company || c.name}`, Author: co.name } });
-  res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `inline; filename="statement-${c.id}.pdf"`); doc.pipe(res);
-  const F = setupFonts(doc, co.name, co.address, c.name, c.company, c.address, open.map(i => i.number).join(' '), co['bank_' + 'USD'], co['bank_GBP'], co['bank_EUR']);
-  let y = 50;
-  if (co.logo) { try { doc.image(co.logo, 50, 45, { fit: [170, 55] }); y = 108; } catch (e) { } }
-  if (y === 50) { doc.font(F.b).fontSize(18).fillColor('#000').text(co.name, 50, 50); y = 76; }
-  doc.font(F.r).fontSize(9).fillColor('#555').text([co.address, co.email].filter(Boolean).join('\n'), 50, y, { width: 250 });
-  doc.fillColor(acc).font(F.b).fontSize(22).text('STATEMENT', 300, 50, { width: 245, align: 'right' });
-  doc.fillColor('#555').font(F.r).fontSize(9).text(`As of ${fdate(today(), L)}`, 300, 78, { width: 245, align: 'right' });
-  y = Math.max(doc.y, 120) + 24;
-  doc.fillColor('#000').font(F.b).fontSize(12).text(c.company || c.name, 50, y); doc.font(F.r).fontSize(10); if (c.company) doc.text(c.name); if (c.address) doc.text(c.address);
-  y = doc.y + 24;
-  const head = () => { doc.font(F.b).fontSize(8).fillColor('#555'); doc.text('INVOICE', 50, y); doc.text('ISSUED', 150, y); doc.text('DUE', 235, y); doc.text('STATUS', 320, y); doc.text('TOTAL', 380, y, { width: 75, align: 'right' }); doc.text('BALANCE', 465, y, { width: 80, align: 'right' }); doc.moveTo(50, y + 13).lineTo(545, y + 13).lineWidth(1.5).strokeColor(acc).stroke().lineWidth(1); y += 20; doc.font(F.r).fontSize(10).fillColor('#000'); };
-  head();
-  const totals = {};
-  if (!open.length) doc.text('No outstanding invoices — thank you.', 50, y);
-  for (const i of open) {
-    if (y > 740) { doc.addPage(); y = 50; head(); }
-    doc.fillColor(i.display_status === 'overdue' ? '#a01919' : '#000');
-    doc.text(i.number, 50, y); doc.text(fdate(i.issue_date, L), 150, y); doc.text(fdate(i.due_date, L), 235, y); doc.text(i.display_status === 'overdue' ? 'OVERDUE' : 'Open', 320, y);
-    doc.text(money(i.total, i.currency, L), 380, y, { width: 75, align: 'right' }); doc.text(money(i.balance, i.currency, L), 465, y, { width: 80, align: 'right' });
-    totals[i.currency] = (totals[i.currency] || 0) + i.balance; y += 18;
-  }
-  doc.fillColor('#000'); y += 10;
-  for (const [cur, v] of Object.entries(totals)) { doc.font(F.b).fontSize(12).text(`Total due (${cur})`, 300, y, { width: 150 }).text(money(v, cur, L), 450, y, { width: 95, align: 'right' }); y += 20; }
-  const banks = [...new Set(Object.keys(totals))].map(cur => ctx.bankLines(co['bank_' + cur]) && `Pay by bank transfer (${cur})\n${ctx.bankLines(co['bank_' + cur])}`).filter(Boolean);
-  if (banks.length) { y += 14; doc.font(F.r).fontSize(10); doc.text(banks.join('\n\n'), 50, y, { width: 300 }); }
-  doc.end();
-}
-api.get('/contacts/:id/statement.pdf', wrap((req, res) => { const c = billTo(req.params.id); if (!c) throw bad('Not found', 404); sendStatement(c, res); }));
 
 // ---------- expenses ----------
 api.get('/expenses', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT e.*, (SELECT name FROM companies WHERE id=e.company_id) AS issuer, (SELECT number FROM invoices WHERE id=e.invoice_id) AS invoice_number, (SELECT COALESCE(NULLIF(company,''),name) FROM contacts WHERE id=e.contact_id) AS client FROM expenses e WHERE (? IS NULL OR e.company_id=?) ORDER BY e.date DESC, e.id DESC LIMIT 1000`).all(co, co)); }));
 
 Object.assign(ctx, {
-  QUOTE_SQL, decorateQuote, sendStatement
+  QUOTE_SQL, decorateQuote
 });
 };

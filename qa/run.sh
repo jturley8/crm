@@ -51,5 +51,6 @@ step month-end monthend.py
 step discounts discounts.py
 step accountant-export acct_export.py
 step prepaid-hours blocks.py
+step statement statement.py
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
 exit $FAIL

@@ -240,14 +240,14 @@ document.addEventListener('click', e => {
 const routes = [
   [/^\/?$/, dashboard], [/^\/contacts$/, contactsView], [/^\/contact\/(\d+)$/, contactView], [/^\/organization\/(\d+)$/, organizationView],
   [/^\/projects$/, projectsView], [/^\/project\/(\d+)$/, projectView], [/^\/time$/, timeView],
-  [/^\/invoices$/, invoicesView], [/^\/expenses$/, expensesView], [/^\/products$/, productsView], [/^\/credit\/(\d+)$/, creditView], [/^\/credits$/, creditsView], [/^\/month-end$/, monthEndView], [/^\/duplicates$/, duplicatesView], [/^\/emails$/, emailsView], [/^\/invoice\/(new|\d+)$/, invoiceEditor], [/^\/recurring$/, recurringView],
+  [/^\/invoices$/, invoicesView], [/^\/expenses$/, expensesView], [/^\/products$/, productsView], [/^\/credit\/(\d+)$/, creditView], [/^\/credits$/, creditsView], [/^\/month-end$/, monthEndView], [/^\/statement\/(\d+)$/, statementView], [/^\/duplicates$/, duplicatesView], [/^\/emails$/, emailsView], [/^\/invoice\/(new|\d+)$/, invoiceEditor], [/^\/recurring$/, recurringView],
   [/^\/quotes$/, quotesView], [/^\/quote\/(new|\d+)$/, quoteEditor], [/^\/reports$/, reportsView], [/^\/users$/, usersView], [/^\/account$/, accountView], [/^\/companies$/, companiesView], [/^\/company\/(new|\d+)(?:\/(\w+))?$/, companyView], [/^\/settings(?:\/(\w+))?$/, settingsView],
 ];   // leads.js adds the leads, lead and follow-up screens
 function route() {
   routeSeq++; crumbMore = '';
   if (ME && typeof refreshBadge === 'function') refreshBadge();
   const path = location.hash.slice(1).split('?')[0] || '/';
-  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/prospect': '/prospects', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/month-end': '/invoices', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/account': '/settings' };
+  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/prospect': '/prospects', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/month-end': '/invoices', '/statement': '/contacts', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/account': '/settings' };
   const area = PATH_AREA[path.split('/')[1] || ''];
   if (area && !can(area) && !(area === 'companies' || area === 'settings')) {      // not allowed here: go to the first screen this person can use
     const first = Object.entries(NAV_AREA).find(([, a]) => can(a));
@@ -272,7 +272,7 @@ const wireTabNav = show => { const nav = $('#main').querySelector('.setnav'); na
 const showCoTab = (id, k) => { coTab = k; history.replaceState(null, '', '#/company/' + id + '/' + k); $('#main').querySelectorAll('.setnav [data-tab]').forEach(b => { const on = b.dataset.tab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }); $('#main').querySelectorAll('.sset').forEach(x => x.hidden = x.id !== 'c-' + k); };
 const can = (area, level = 'view') => !!ME && area.split('|').some(a => ({ none: 0, view: 1, edit: 2 })[ME.perms[a] || 'none'] >= ({ view: 1, edit: 2 })[level]);
 const NAV_AREA = { '#/': 'invoices|reports|projects|expenses', '#/contacts': 'contacts', '#/leads': 'contacts', '#/prospects': 'contacts', '#/tasks': 'contacts', '#/emails': 'contacts', '#/projects': 'projects', '#/time': 'time', '#/quotes': 'quotes', '#/invoices': 'invoices', '#/expenses': 'expenses', '#/products': 'invoices|quotes', '#/credits': 'invoices', '#/recurring': 'recurring', '#/reports': 'reports', '#/users': 'users' };
-const PATH_AREA = { leads: 'contacts', prospects: 'contacts', prospect: 'contacts', deal: 'contacts', tasks: 'contacts', emails: 'contacts', organization: 'contacts', contact: 'contacts', contacts: 'contacts', project: 'projects', projects: 'projects', time: 'time', quote: 'quotes', quotes: 'quotes', invoice: 'invoices', invoices: 'invoices', expenses: 'expenses', products: 'invoices|quotes', credit: 'invoices', credits: 'invoices', 'month-end': 'time', duplicates: 'contacts', recurring: 'recurring', reports: 'reports', company: 'companies', companies: 'companies', settings: 'settings', users: 'users', '': 'invoices|reports|projects|expenses' };
+const PATH_AREA = { leads: 'contacts', prospects: 'contacts', prospect: 'contacts', deal: 'contacts', tasks: 'contacts', emails: 'contacts', organization: 'contacts', contact: 'contacts', contacts: 'contacts', project: 'projects', projects: 'projects', time: 'time', quote: 'quotes', quotes: 'quotes', invoice: 'invoices', invoices: 'invoices', expenses: 'expenses', products: 'invoices|quotes', credit: 'invoices', credits: 'invoices', 'month-end': 'time', statement: 'invoices', duplicates: 'contacts', recurring: 'recurring', reports: 'reports', company: 'companies', companies: 'companies', settings: 'settings', users: 'users', '': 'invoices|reports|projects|expenses' };
 const loadItems = async cid => { try { ITEMS = await get('/item-suggestions?contact_id=' + (cid || 0), true); } catch { ITEMS = []; } };
 // a screen still loading when you move on gets its late answer dropped (see api); that is expected, not an error
 window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.stale) e.preventDefault(); });
@@ -548,7 +548,7 @@ async function shareCard(kind, id, name) {       // kind: 'contacts' | 'organiza
 async function contactView(id) {
   const c = await get('/contacts/' + id), L = c.locale, blocks = can('projects') || can('time') || can('invoices') ? await get('/hour-blocks?contact_id=' + id).catch(() => []) : [];
   crumbMore = c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : '';
-  view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1><button class="btn" id="edit">Edit</button><a class="btn" href="/api/contacts/${c.id}/statement.pdf" target="_blank">Statement PDF</a><button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}<button class="btn" id="quickC">Quick invoice</button><button class="btn" id="newDeal">+ Lead</button><a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a></div>
+  view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1><button class="btn" id="edit">Edit</button>${can('invoices') ? `<a class="btn" href="#/statement/${c.id}">Statement</a>` : ''}<button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}<button class="btn" id="quickC">Quick invoice</button><button class="btn" id="newDeal">+ Lead</button><a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a></div>
   <div class="two"><div class="card"><div class="kv"><div>Person</div><div>${esc(c.name)}${c.job_title ? ' · ' + esc(c.job_title) : ''}</div><div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div><div>Email</div><div>${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}</div><div>Phone</div><div>${c.phone ? `<a href="tel:${telHref(c.phone)}">${esc(c.phone)}</a>` : ''}</div>${pointRows(c.points)}${detailRows(c)}
   <div>Billing</div><div>${esc(c.currency)} · dates ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}${c.rate ? ' · ' + money(c.rate, c.currency, L) + '/h' : ''} · terms ${termsFor(c)} days</div><div>Tax ID</div><div>${esc(c.tax_id)}</div><div>Address</div><div style="white-space:pre-line">${esc(c.address)}</div><div>Notes</div><div style="white-space:pre-line">${esc(c.notes)}</div></div></div>
   ${notesCard({ contact_id: c.id }, c.activities, { showAbout: true, locale: L, money: c.money })}${filesCard('contact', c.id)}</div>
@@ -1588,6 +1588,36 @@ async function accountantExport() {
   if (v.format === 'quickbooks' && (pv.documents > 100 || pv.rows > 1000)) toast('QuickBooks takes up to 100 invoices (1,000 rows) per import. Export a shorter date range for each file.', true);
   location.href = '/api/accounting/export?' + q;
   toast(v.format === 'payments' ? `${plural(pv.documents, 'payment')} exported` : `${plural(pv.documents, 'document')} exported${v.format === 'xero' ? '. In Xero choose "Tax exclusive" when importing.' : ''}`);
+}
+
+/* ---------- client statement ---------- */
+async function statementView(id) {
+  const t = today(), monthRange = d => { const y = +d.slice(0, 4), m = +d.slice(5, 7); return [`${d.slice(0, 7)}-01`, new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)]; };
+  const lastM = monthRange(addDays(t.slice(0, 8) + '01', -1)), thisM = monthRange(t);
+  const q = qs(), from = q.get('from') || lastM[0], to = q.get('to') || lastM[1], period = `from=${from}&to=${to}`;
+  const s = await get(`/contacts/${id}/statement?${period}`), pdf = `/api/contacts/${id}/statement.pdf?${period}`;
+  const presets = [['Last month', lastM], ['This month', [thisM[0], t]], ['Last 3 months', [new Date(Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 4, 1)).toISOString().slice(0, 10), lastM[1]]], ['This year', [t.slice(0, 4) + '-01-01', t]]];
+  const sum = s.sections.length ? s.sections.map(x => `<div class="stsum"><div><span class="muted">Brought forward</span><b>${money(x.opening, x.currency)}</b></div><div><span class="muted">Invoiced</span><b>${money(x.invoiced, x.currency)}</b></div><div><span class="muted">Paid and credited</span><b>${money(x.received, x.currency)}</b></div><div><span class="muted">Carried forward</span><b>${money(x.closing, x.currency)}</b></div></div>`).join('')
+    : '<p class="muted">No invoices, payments or credits in this period.</p>';
+  view(`<div class="bar"><h1 class="grow">Statement: ${esc(s.name)}</h1><a class="btn" href="#/contact/${s.contact_id}">Back to ${esc(s.name)}</a></div>
+  <div class="card"><div class="seg" role="group" aria-label="Period">${presets.map(([l, [a, b]]) => `<button data-a="${a}" data-b="${b}" class="${a === from && b === to ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="frow stdates"><label>From<br><input type="date" id="stFrom" value="${esc(from)}"></label><label>To<br><input type="date" id="stTo" value="${esc(to)}"></label></div>
+    ${sum}<p class="muted">${s.open ? plural(s.open, 'invoice') + ' still to pay, listed under the activity.' : 'Nothing outstanding today.'}</p>
+    <div class="bar"><a class="btn" href="${pdf}" target="_blank">Download PDF</a>${can('invoices', 'edit') ? '<button class="btn primary" id="stMail">Email statement</button>' : ''}</div></div>
+  ${can('invoices', 'edit') ? `<div class="card"><h3>Send every month</h3><p class="muted">On the 1st, email last month's statement to this client. Skipped when there was no activity and nothing is owed.</p>
+    <label class="chk"><input type="checkbox" id="stMonthly" ${s.monthly ? 'checked' : ''}> Email a statement on the 1st of each month</label>
+    <div class="field"><label for="stTo2">Send to (comma-separate for several)</label><input id="stTo2" value="${esc(s.email)}" placeholder="accounts@client.com"></div>
+    <button class="btn" id="stSave">Save</button></div>` : ''}`);
+  const go = (a, b) => { location.hash = `#/statement/${id}?from=${a}&to=${b}`; };
+  document.querySelectorAll('.seg[aria-label=Period] button').forEach(b => b.onclick = () => go(b.dataset.a, b.dataset.b));
+  $('#stFrom').onchange = $('#stTo').onchange = () => { if ($('#stFrom').value && $('#stTo').value) go($('#stFrom').value, $('#stTo').value); };
+  $('#stMail') && ($('#stMail').onclick = guard(async () => {
+    if (!s.mail_ok) return toast('Email is not set up yet. Add it under Settings → Email.', true);
+    const v = await modal('Email statement', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (the statement PDF is attached)', type: 'textarea' }], { to: s.email, subject: s.subject, body: s.body }, { submit: 'Send' });
+    if (!v) return;
+    await post(`/contacts/${id}/statement/email`, { ...v, period: { from, to } }); toast('Statement sent');
+  }));
+  $('#stSave') && ($('#stSave').onclick = guard(async () => { await put(`/contacts/${id}/statement`, { monthly: $('#stMonthly').checked, to: $('#stTo2').value }); toast($('#stMonthly').checked ? 'Monthly statements on' : 'Saved'); }));
 }
 
 /* ---------- month-end billing ---------- */
