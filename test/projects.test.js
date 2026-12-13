@@ -119,4 +119,11 @@ test('a project opened by someone without project access carries no tasks or pro
     const row = (await api.get('/projects')).data.find(k => k.id === p); assert.ok(row, 'the project can still be picked');
     assert.equal(row.used_pct, undefined, 'no budget use in the list'); assert.equal(row.tasks_total, undefined);
   } finally { T.setCookie(admin); }
+test('time moved to another project drops the old project\'s task', async () => {
+  const a = await project({ name: 'Move from' }), b = await project({ name: 'Move to' });
+  const k = (await api.post(`/projects/${a}/tasks`, { title: 'Task on A' })).data.id;
+  const te = (await api.post('/time_entries', { project_id: a, hours: 2, task_id: k })).data.id;
+  assert.equal((await api.put('/time_entries/' + te, { project_id: b })).status, 200);
+  assert.equal((await get(a)).tasks.find(t => t.id === k).hours, 0, 'the hours no longer count on project A\'s task');
+  assert.equal((await get(b)).time.find(t => t.id === te).task_id, null);
 });
