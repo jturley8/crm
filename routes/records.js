@@ -375,6 +375,49 @@ api.post('/projects/:id/bill-time', wrap((req, res) => {
   res.json({ id: createInvoice({ contact_id: p.contact_id, project_id: p.id, items, notes: '' }) });
 }));
 
+// month-end billing: every client's unbilled hourly time (and billable expenses) up to a date, turned into drafts in one go
+const monthEnd = (req, through) => {
+  const co = scope(req), u = authUser(req), withExp = can(u, 'expenses', 'view');
+  const time = db.prepare(`SELECT t.*, p.name AS project_name, p.contact_id FROM time_entries t JOIN projects p ON p.id=t.project_id JOIN contacts c ON c.id=p.contact_id
+    WHERE t.billed_invoice_id IS NULL AND p.billing<>'fixed' AND t.date<=? AND t.hours>0 AND (? IS NULL OR c.company_id=?) ORDER BY t.date, t.id`).all(through, co, co);
+  const exps = withExp ? db.prepare(`SELECT e.* FROM expenses e JOIN contacts c ON c.id=e.contact_id
+    WHERE e.billable=1 AND e.invoice_id IS NULL AND e.date<=? AND e.currency=c.currency AND (? IS NULL OR c.company_id=?) ORDER BY e.date, e.id`).all(through, co, co) : [];
+  const by = new Map(), get = id => {
+    if (!by.has(id)) { const c = db.prepare('SELECT id,name,company,currency FROM contacts WHERE id=?').get(id); by.set(id, { contact_id: id, name: c.name, company: c.company, currency: c.currency, hours: 0, time_total: 0, expense_total: 0, projects: new Map(), entries: [], expenses: [] }); }
+    return by.get(id);
+  };
+  for (const t of time) {
+    const g = get(t.contact_id), rate = t.rate || rateFor(t.project_id), amt = Math.round(t.hours * rate);
+    g.entries.push({ ...t, rate }); g.hours += t.hours; g.time_total += amt;
+    const p = g.projects.get(t.project_id) || { id: t.project_id, name: t.project_name, hours: 0, total: 0 }; p.hours += t.hours; p.total += amt; g.projects.set(t.project_id, p);
+  }
+  for (const e of exps) { const g = get(e.contact_id); g.expenses.push(e); g.expense_total += e.amount; }
+  return [...by.values()].map(g => ({ ...g, hours: +g.hours.toFixed(2), projects: [...g.projects.values()].map(p => ({ ...p, hours: +p.hours.toFixed(2) })), total: g.time_total + g.expense_total }))
+    .sort((a, b) => (a.company || a.name).localeCompare(b.company || b.name));
+};
+const throughOf = v => { const d = blank(v) ? today() : String(v); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw bad('Choose a valid date'); return d; };
+api.get('/billing/month-end', wrap((req, res) => {
+  const through = throughOf(req.query.through);
+  res.json({ through, clients: monthEnd(req, through).map(g => ({ ...g, entries: g.entries.length, expenses: g.expenses.length })) });
+}));
+api.post('/billing/month-end', wrap((req, res) => {
+  const through = throughOf(req.body.through), want = new Set((Array.isArray(req.body.contact_ids) ? req.body.contact_ids : []).map(Number));
+  if (!want.size) throw bad('Choose at least one client');
+  const made = [];
+  db.transaction(() => {
+    for (const g of monthEnd(req, through).filter(g => want.has(g.contact_id))) {
+      const multi = g.projects.length > 1;
+      const items = g.entries.map(e => ({ description: `${multi ? e.project_name + ': ' : ''}${e.date} — ${e.description || e.project_name}`, qty: e.hours, unit_price: e.rate, time_entry_ids: [e.id] }))
+        .concat(g.expenses.map(e => ({ description: [e.vendor || e.category, e.notes].filter(Boolean).join(' — ') + ` (${e.date})`, qty: 1, unit_price: e.amount, expense_id: e.id })));
+      if (!items.length) continue;
+      made.push(createInvoice({ contact_id: g.contact_id, project_id: multi || !g.projects.length ? null : g.projects[0].id, items, notes: '' }));
+    }
+  })();
+  if (!made.length) throw bad('Nothing left to bill for those clients');
+  audit('invoice.month_end', { user: req.user, detail: `${made.length} draft invoice${made.length === 1 ? '' : 's'} through ${through}`, ip: req.ip });
+  res.json({ ids: made });
+}));
+
 Object.assign(ctx, {
   applyCountryDefaults, contactParts, countryCode, countryList, createRow, firstOf, fmtPhone, linkOrganization, namePartsOf, splitName, vcardOf,
   vcardOfOrg
