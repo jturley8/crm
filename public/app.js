@@ -240,14 +240,14 @@ document.addEventListener('click', e => {
 const routes = [
   [/^\/?$/, dashboard], [/^\/contacts$/, contactsView], [/^\/contact\/(\d+)$/, contactView], [/^\/organization\/(\d+)$/, organizationView],
   [/^\/projects$/, projectsView], [/^\/project\/(\d+)$/, projectView], [/^\/time$/, timeView],
-  [/^\/invoices$/, invoicesView], [/^\/expenses$/, expensesView], [/^\/products$/, productsView], [/^\/credit\/(\d+)$/, creditView], [/^\/credits$/, creditsView], [/^\/duplicates$/, duplicatesView], [/^\/emails$/, emailsView], [/^\/invoice\/(new|\d+)$/, invoiceEditor], [/^\/recurring$/, recurringView],
+  [/^\/invoices$/, invoicesView], [/^\/expenses$/, expensesView], [/^\/products$/, productsView], [/^\/credit\/(\d+)$/, creditView], [/^\/credits$/, creditsView], [/^\/month-end$/, monthEndView], [/^\/duplicates$/, duplicatesView], [/^\/emails$/, emailsView], [/^\/invoice\/(new|\d+)$/, invoiceEditor], [/^\/recurring$/, recurringView],
   [/^\/quotes$/, quotesView], [/^\/quote\/(new|\d+)$/, quoteEditor], [/^\/reports$/, reportsView], [/^\/users$/, usersView], [/^\/account$/, accountView], [/^\/companies$/, companiesView], [/^\/company\/(new|\d+)(?:\/(\w+))?$/, companyView], [/^\/settings(?:\/(\w+))?$/, settingsView],
 ];   // leads.js adds the leads, lead and follow-up screens
 function route() {
   routeSeq++; crumbMore = '';
   if (ME && typeof refreshBadge === 'function') refreshBadge();
   const path = location.hash.slice(1).split('?')[0] || '/';
-  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/prospect': '/prospects', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/account': '/settings' };
+  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/prospect': '/prospects', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/month-end': '/invoices', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/account': '/settings' };
   const area = PATH_AREA[path.split('/')[1] || ''];
   if (area && !can(area) && !(area === 'companies' || area === 'settings')) {      // not allowed here: go to the first screen this person can use
     const first = Object.entries(NAV_AREA).find(([, a]) => can(a));
@@ -272,7 +272,7 @@ const wireTabNav = show => { const nav = $('#main').querySelector('.setnav'); na
 const showCoTab = (id, k) => { coTab = k; history.replaceState(null, '', '#/company/' + id + '/' + k); $('#main').querySelectorAll('.setnav [data-tab]').forEach(b => { const on = b.dataset.tab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }); $('#main').querySelectorAll('.sset').forEach(x => x.hidden = x.id !== 'c-' + k); };
 const can = (area, level = 'view') => !!ME && area.split('|').some(a => ({ none: 0, view: 1, edit: 2 })[ME.perms[a] || 'none'] >= ({ view: 1, edit: 2 })[level]);
 const NAV_AREA = { '#/': 'invoices|reports|projects|expenses', '#/contacts': 'contacts', '#/leads': 'contacts', '#/prospects': 'contacts', '#/tasks': 'contacts', '#/emails': 'contacts', '#/projects': 'projects', '#/time': 'time', '#/quotes': 'quotes', '#/invoices': 'invoices', '#/expenses': 'expenses', '#/products': 'invoices|quotes', '#/credits': 'invoices', '#/recurring': 'recurring', '#/reports': 'reports', '#/users': 'users' };
-const PATH_AREA = { leads: 'contacts', prospects: 'contacts', prospect: 'contacts', deal: 'contacts', tasks: 'contacts', emails: 'contacts', organization: 'contacts', contact: 'contacts', contacts: 'contacts', project: 'projects', projects: 'projects', time: 'time', quote: 'quotes', quotes: 'quotes', invoice: 'invoices', invoices: 'invoices', expenses: 'expenses', products: 'invoices|quotes', credit: 'invoices', credits: 'invoices', duplicates: 'contacts', recurring: 'recurring', reports: 'reports', company: 'companies', companies: 'companies', settings: 'settings', users: 'users', '': 'invoices|reports|projects|expenses' };
+const PATH_AREA = { leads: 'contacts', prospects: 'contacts', prospect: 'contacts', deal: 'contacts', tasks: 'contacts', emails: 'contacts', organization: 'contacts', contact: 'contacts', contacts: 'contacts', project: 'projects', projects: 'projects', time: 'time', quote: 'quotes', quotes: 'quotes', invoice: 'invoices', invoices: 'invoices', expenses: 'expenses', products: 'invoices|quotes', credit: 'invoices', credits: 'invoices', 'month-end': 'time', duplicates: 'contacts', recurring: 'recurring', reports: 'reports', company: 'companies', companies: 'companies', settings: 'settings', users: 'users', '': 'invoices|reports|projects|expenses' };
 const loadItems = async cid => { try { ITEMS = await get('/item-suggestions?contact_id=' + (cid || 0), true); } catch { ITEMS = []; } };
 // a screen still loading when you move on gets its late answer dropped (see api); that is expected, not an error
 window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.stale) e.preventDefault(); });
@@ -426,7 +426,7 @@ function attentionStrip(d) {
   const items = [
     od && ['bad', plural(od, 'overdue invoice', 'overdue invoices'), '#/invoices?status=overdue', 'Chase payment'],
     fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due', '#/tasks', 'Open tasks'],
-    ub > 0 && ['info', ub + ' unbilled hours', '#/projects?unbilled=1', 'Bill them'],
+    ub > 0 && ['info', ub + ' unbilled hours', can('invoices', 'edit') ? '#/month-end' : '#/projects?unbilled=1', 'Bill them'],
     (d.project_tasks_due || 0) > 0 && ['warn', plural(d.project_tasks_due, 'project task') + ' due', '#/tasks', 'Open tasks'],
     (d.over_budget || []).length > 0 && [d.over_budget.some(b => b.budget_state === 'over') ? 'bad' : 'warn', plural(d.over_budget.length, 'project') + ' near or over budget', '#/projects?budget=1', 'Review'],
     dr && ['mute', plural(dr, 'draft invoice', 'draft invoices'), '#/invoices?status=draft', 'Review and send']
@@ -738,7 +738,7 @@ async function invoicesView() {
   const filtered = FK.some(k => Q.get(k)), tot = {};
   for (const i of rows) if (i.status !== 'void') { const t = tot[i.currency] ??= { total: 0, paid: 0, balance: 0, loc: i.locale }; t.total += i.total; t.paid += i.paid; t.balance += i.balance; }
   const sums = Object.entries(tot).map(([c, t]) => `<div class="stat"><span>${c}</span><b>${money(t.total, c, t.loc)}</b> <span class="muted">billed · ${money(t.paid, c, t.loc)} paid · ${money(t.balance, c, t.loc)} owing</span></div>`).join('');
-  view(`<div class="bar"><h1 class="grow">Invoices</h1><div class="seg" id="stSeg" role="group" aria-label="Show invoices">${[['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button data-st="${k}" class="${k === st ? 'on' : ''}" aria-pressed="${k === st}">${l}</button>`).join('')}</div><a class="btn" href="#/credits">Credit notes</a><a class="btn" href="/api/export/invoices.csv${fp.toString() ? '?' + fp : ''}" title="${filtered || st ? 'Exports only what is shown' : 'Exports every invoice'}">Export CSV</a><button class="btn" id="quickInv">Quick invoice</button><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>
+  view(`<div class="bar"><h1 class="grow">Invoices</h1><div class="seg" id="stSeg" role="group" aria-label="Show invoices">${[['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button data-st="${k}" class="${k === st ? 'on' : ''}" aria-pressed="${k === st}">${l}</button>`).join('')}</div><a class="btn" href="#/credits">Credit notes</a>${can('time') && can('invoices', 'edit') ? '<a class="btn" href="#/month-end">Month-end billing</a>' : ''}<a class="btn" href="/api/export/invoices.csv${fp.toString() ? '?' + fp : ''}" title="${filtered || st ? 'Exports only what is shown' : 'Exports every invoice'}">Export CSV</a><button class="btn" id="quickInv">Quick invoice</button><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>
   <form class="invfilt" id="invFilt" role="search" aria-label="Search and filter invoices"><input type="search" name="q" placeholder="Search number, client, notes or line items…" value="${esc(Q.get('q') || '')}" aria-label="Search invoices">
     ${COS.length > 1 ? `<select name="company_id" aria-label="Issued by"><option value="">All companies</option>${COS.map(c => `<option value="${c.id}" ${Q.get('company_id') == c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
     <select name="currency" aria-label="Currency"><option value="">Any currency</option>${CURRENCIES.map(c => `<option ${Q.get('currency') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
@@ -1533,6 +1533,36 @@ async function creditsView() {
   view(`<div class="bar"><h1 class="grow">Credit notes</h1><a class="btn" href="#/invoices">Back to invoices</a></div>
   ${rows.length ? `<table><thead><tr><th>Number</th><th>Client</th><th>Invoice</th><th>Date</th><th class="r">Total</th></tr></thead><tbody>${rows.map(c => `<tr data-href="#/credit/${c.id}"><td><b>${esc(c.number)}</b></td><td>${esc(c.contact_company || c.contact_name)}</td><td>${esc(c.invoice_number)}</td><td>${esc(fdate(c.date, c.locale))}</td><td class="r">${money(c.total, c.currency, c.locale)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No credit notes yet. Open a sent invoice and choose More → Issue credit note.</div>'}`);
   subline([plural(rows.length, 'credit note')]);
+}
+
+/* ---------- month-end billing ---------- */
+const monthEndDefault = () => { const t = today(), d = new Date(t + 'T12:00:00'); if (d.getDate() >= 25) return t; d.setDate(0); return d.toISOString().slice(0, 10); };
+async function monthEndView() {
+  const through = qs().get('through') || monthEndDefault(), r = await get('/billing/month-end?through=' + through), rows = r.clients;
+  const tot = {}; for (const g of rows) { const t = tot[g.currency] ??= 0; tot[g.currency] = t + g.total; }
+  const amt = (v, c) => v ? money(v, c) : '<span class="muted">—</span>';
+  view(`<div class="bar"><h1 class="grow">Month-end billing</h1><a class="btn" href="#/invoices">Back to invoices</a></div>
+  <div class="card"><label class="methrough">Bill work up to<br><input type="date" id="meThrough" value="${esc(r.through)}"></label>
+  <p class="muted" style="margin:.6em 0 0">Unbilled hourly time and billable expenses up to this date, one draft invoice per client. Fixed-fee projects are left out. Nothing is sent: you review each draft first.</p></div>
+  ${rows.length ? `<table class="metable"><thead><tr><th class="pickc"><input type="checkbox" id="meAll" checked aria-label="Select every client"></th><th>Client</th><th class="mehide">Projects</th><th class="r">Hours</th><th class="r mehide">Time</th><th class="r mehide">Expenses</th><th class="r">Total</th></tr></thead><tbody>
+    ${rows.map(g => `<tr><td class="pickc"><input type="checkbox" class="mePick" value="${g.contact_id}" checked aria-label="Bill ${esc(g.company || g.name)}"></td><td><a href="#/contact/${g.contact_id}"><b>${esc(g.company || g.name)}</b></a>${g.company ? `<br><span class="muted">${esc(g.name)}</span>` : ''}</td>
+      <td class="mehide">${g.projects.map(p => `<a href="#/project/${p.id}">${esc(p.name)}</a> <span class="muted">${p.hours} h</span>`).join('<br>') || '<span class="muted">—</span>'}</td>
+      <td class="r">${g.hours || '<span class="muted">—</span>'}</td><td class="r mehide">${amt(g.time_total, g.currency)}</td><td class="r mehide">${g.expenses ? amt(g.expense_total, g.currency) + `<br><span class="muted">${plural(g.expenses, 'expense')}</span>` : amt(0)}</td><td class="r"><b>${money(g.total, g.currency)}</b></td></tr>`).join('')}
+  </tbody></table>
+  <div class="bar" style="margin-top:1em"><span class="grow muted">${Object.entries(tot).map(([c, v]) => money(v, c)).join(' · ')} to bill</span><button class="btn primary" id="meGo"></button></div>`
+  : `<div class="empty">Nothing to bill up to ${esc(fdate(r.through))}. Every hour and billable expense up to then is already on an invoice.</div>`}`);
+  subline([plural(rows.length, 'client'), Object.entries(tot).map(([c, v]) => money(v, c)).join(' · ')].filter(Boolean));
+  document.getElementById('meThrough').onchange = e => { location.hash = '#/month-end?through=' + e.target.value; };
+  if (!rows.length) return;
+  const picks = [...document.querySelectorAll('.mePick')], go = document.getElementById('meGo'), all = document.getElementById('meAll');
+  const sync = () => { const n = picks.filter(p => p.checked).length; go.textContent = n ? `Create ${plural(n, 'draft invoice')}` : 'Choose clients to bill'; go.disabled = !n; all.checked = n === picks.length; all.indeterminate = n > 0 && n < picks.length; };
+  picks.forEach(p => p.onchange = sync); all.onchange = () => { picks.forEach(p => p.checked = all.checked); sync(); }; sync();
+  go.onclick = guard(async () => {
+    const ids = picks.filter(p => p.checked).map(p => +p.value);
+    const out = await post('/billing/month-end', { through: r.through, contact_ids: ids });
+    toast(`${plural(out.ids.length, 'draft invoice')} created`);
+    location.hash = out.ids.length === 1 ? '#/invoice/' + out.ids[0] : '#/invoices?status=draft';
+  });
 }
 
 /* ---------- duplicates ---------- */

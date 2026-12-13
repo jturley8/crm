@@ -1068,3 +1068,7 @@ table.items td.a{vertical-align:top;padding-top:16px}
   table.items td.lineact{grid-column:1/-1;text-align:left}
   table.items td input,table.items td textarea{width:100%;max-width:none;box-sizing:border-box}
 }
+
+/* month-end billing */
+.methrough input{width:auto;min-width:180px}
+@media (max-width:700px){.metable .mehide{display:none}}

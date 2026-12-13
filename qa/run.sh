@@ -47,5 +47,6 @@ step reports-print reports_print.py
 step company-logo company_logo.py
 step assistant assistant.py
 step projects-pm projects_pm.py
+step month-end monthend.py
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
 exit $FAIL
