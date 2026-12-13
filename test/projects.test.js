@@ -104,6 +104,8 @@ test('fixed fee with tax: the fee is measured before tax, so it can still be inv
   let g = (await get(p)).progress; assert.equal(g.invoiced, 50000); assert.equal(g.fixed_remaining, 50000, 'tax is not part of the fee');
   assert.equal((await api.post(`/projects/${p}/bill-fixed`, {})).status, 200);
   g = (await get(p)).progress; assert.equal(g.invoiced, 100000); assert.equal(g.fixed_remaining, 0);
+});
+
 test('a project opened by someone without project access carries no tasks or progress figures', async () => {
   const admin = T.getCookie();
   const p = await project({ name: 'Private budget', budget: 500000, budget_hours: 40 });
@@ -119,6 +121,8 @@ test('a project opened by someone without project access carries no tasks or pro
     const row = (await api.get('/projects')).data.find(k => k.id === p); assert.ok(row, 'the project can still be picked');
     assert.equal(row.used_pct, undefined, 'no budget use in the list'); assert.equal(row.tasks_total, undefined);
   } finally { T.setCookie(admin); }
+});
+
 test('time moved to another project drops the old project\'s task', async () => {
   const a = await project({ name: 'Move from' }), b = await project({ name: 'Move to' });
   const k = (await api.post(`/projects/${a}/tasks`, { title: 'Task on A' })).data.id;
