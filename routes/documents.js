@@ -168,11 +168,12 @@ function sendInvoicePdf(res, inv) {
   if (isQuote || isCredit) grand(isCredit ? 'Total credited' : LO.labels.total, money(inv.total, cur, L));
   else {
     line(LO.labels.total, money(inv.total, cur, L));
-    for (const p of pays) line(`Paid ${fdate(p.date, L)}`, '−' + money(p.amount, cur, L));
+    for (const p of pays) line(`Paid ${fdate(p.date, L)}`, '-' + money(p.amount, cur, L));
+    if (inv.credited > 0) line('Credited', '-' + money(inv.credited, cur, L));
     grand(LO.labels.balance_due, money(inv.balance, cur, L));
   }
   // how to pay: one clear button, then the bank details
-  const bank = (co['bank_' + cur] || '').trim();
+  const bank = ctx.bankLines(co['bank_' + cur]);
   const btn = (text, url) => { if (y > 730 + OFF) { doc.addPage(); topBar(); y = 50; } doc.roundedRect(50, y, 170, 30, 6).fill(acc); doc.font(F.b).fontSize(10.5).fillColor('#fff').text(text, 50, y + 9, { width: 170, align: 'center', link: url }); doc.link(50, y, 170, 30, url); y += 44; };
   if (LO.show_pay_buttons && isQuote && ['sent', 'accepted'].includes(inv.status)) btn('View and respond online', `${cfg.BASE_URL}/quote/${inv.token}`);
   if (LO.show_pay_buttons && !isQuote && !isCredit && inv.balance > 0 && cfg.stripe && inv.status === 'sent') btn('Pay online by card', `${cfg.BASE_URL}/pay/${inv.token}`);

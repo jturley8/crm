@@ -36,7 +36,7 @@ const depositDue = inv => inv.deposit > 0 && inv.paid === 0 && inv.status === 's
 const billTo = id => { const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(id); if (c && !String(c.address || '').trim() && c.organization_id) { const o = db.prepare('SELECT address FROM organizations WHERE id=?').get(c.organization_id); if (o && o.address) c.address = o.address; } return c; };
 function renderInvoicePage(inv, { paidFlag, cancelled, admin } = {}) {
   const co = getCompany(inv.company_id), L = inv.locale, cur = inv.currency;
-  const LO = ctx.layoutOf(co), bank = LO.show_bank ? co['bank_' + cur] || '' : '';
+  const LO = ctx.layoutOf(co), bank = LO.show_bank ? ctx.bankLines(co['bank_' + cur]) : '';
   const acc = LO.style === 'minimal' ? '#1c2330' : ctx.hexOk(co.accent) ? co.accent : '#3b6cf6';
   const items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(inv.id);
   const c = billTo(inv.contact_id);
@@ -58,7 +58,7 @@ ${items.map(i => `<tr><td>${esc(i.description)}${i.details && LO.show_item_detai
 <div class="tot"><div><span>${esc(LO.labels.subtotal)}</span><span>${money(inv.subtotal, cur, L)}</span></div>
 ${inv.tax_rate ? `<div><span>${esc(inv.tax_label)} (${+inv.tax_rate}%)</span><span>${money(inv.tax, cur, L)}</span></div>` : ''}
 <div><span>${esc(LO.labels.total)}</span><span>${money(inv.total, cur, L)}</span></div>
-${pays.map(p => `<div class="muted"><span>Paid ${esc(fdate(p.date, L))}</span><span>−${money(p.amount, cur, L)}</span></div>`).join('')}
+${pays.map(p => `<div class="muted"><span>Paid ${esc(fdate(p.date, L))}</span><span>−${money(p.amount, cur, L)}</span></div>`).join('')}${inv.credited > 0 ? `<div class="muted"><span>Credited</span><span>−${money(inv.credited, cur, L)}</span></div>` : ''}
 <div class="big"><span>${esc(LO.labels.balance_due)}</span><span>${money(inv.balance, cur, L)}</span></div>${depositDue(inv) ? `<div class="muted"><span>Deposit requested</span><span>${money(depositDue(inv), cur, L)}</span></div>` : ''}</div>
 ${inv.notes && LO.show_notes ? `<div class="box">${esc(inv.notes)}</div>` : ''}
 ${(LO.show_terms || +co.require_terms) && co.terms_text && inv.balance > 0 ? `<div class="terms"><b>Terms</b>\n${esc(co.terms_text)}</div>` : ''}

@@ -263,7 +263,7 @@ function sendStatement(c, res) {
   }
   doc.fillColor('#000'); y += 10;
   for (const [cur, v] of Object.entries(totals)) { doc.font(F.b).fontSize(12).text(`Total due (${cur})`, 300, y, { width: 150 }).text(money(v, cur, L), 450, y, { width: 95, align: 'right' }); y += 20; }
-  const banks = [...new Set(Object.keys(totals))].map(cur => (co['bank_' + cur] || '').trim() && `Pay by bank transfer (${cur})\n${co['bank_' + cur].trim()}`).filter(Boolean);
+  const banks = [...new Set(Object.keys(totals))].map(cur => ctx.bankLines(co['bank_' + cur]) && `Pay by bank transfer (${cur})\n${ctx.bankLines(co['bank_' + cur])}`).filter(Boolean);
   if (banks.length) { y += 14; doc.font(F.r).fontSize(10); doc.text(banks.join('\n\n'), 50, y, { width: 300 }); }
   doc.end();
 }

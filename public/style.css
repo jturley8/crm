@@ -1050,3 +1050,21 @@ td.bad{color:var(--danger)}
   .pmact{opacity:1}.pmhead{flex-wrap:wrap}
 }
 .numprev{margin:6px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
+/* Invoice editor: compact header, lines first */
+.invgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
+.invmore{margin-top:4px;border-top:1px solid var(--border);padding-top:10px}.invmore>summary{cursor:pointer;font-weight:600;padding:4px 0 8px}.invmore[open]>summary{margin-bottom:6px}
+.lineact{white-space:nowrap;text-align:right}.lineact .btn{padding:2px 7px;min-height:0}
+table.items td.a{vertical-align:top;padding-top:16px}
+#main:has(.savebar){padding-bottom:80px}
+@media (max-width:900px){.invgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){
+  .invgrid{grid-template-columns:1fr}
+  table.items thead{display:none}
+  table.items,table.items tbody{display:block}
+  table.items tr{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:6px 8px;padding:10px;border-bottom:1px solid var(--border);align-items:center}
+  table.items td{display:block;padding:0;border:0}
+  table.items td:first-child{grid-column:1/-1}
+  table.items td.a{grid-column:auto;padding-top:0;text-align:right;font-weight:600}
+  table.items td.lineact{grid-column:1/-1;text-align:left}
+  table.items td input,table.items td textarea{width:100%;max-width:none;box-sizing:border-box}
+}
