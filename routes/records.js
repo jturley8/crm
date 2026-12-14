@@ -346,6 +346,7 @@ api.get('/contacts/:id', wrap((req, res) => {
   c.deals = can(u, 'contacts') ? db.prepare(`${ctx.DEAL_SQL} WHERE d.contact_id=? ORDER BY d.id DESC`).all(c.id).map(ctx.dealOut) : [];
   c.invoices = can(u, 'invoices') ? listInvoices('WHERE i.contact_id=?', c.id) : [];
   c.recurring = can(u, 'recurring') ? db.prepare('SELECT * FROM recurring WHERE contact_id=?').all(c.id) : [];
+  c.meetings = can(u, 'contacts') && ctx.calUpcoming ? ctx.calUpcoming(c.id) : [];
   c.money = moneyTimeline(c.id, u);
   if (!can(u, 'contacts')) { c.notes = ''; }
   res.json(c);

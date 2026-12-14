@@ -595,6 +595,7 @@ async function contactView(id) {
   crumbMore = c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : '';
   view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1><button class="btn" id="edit">Edit</button>${can('invoices') ? `<a class="btn" href="#/statement/${c.id}">Statement</a>` : ''}<button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}<button class="btn" id="quickC">Quick invoice</button><button class="btn" id="newDeal">+ Lead</button><a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a></div>
   ${recSub([c.job_title && esc(c.job_title), c.organization_id && `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>`], [c.phone && ['tel', c.phone], c.email && ['mail', c.email]])}
+  ${meetingsStrip(c.meetings)}
   <div class="two"><div class="card"><div class="kv"><div>Person</div><div>${esc(c.name)}${c.job_title ? ' · ' + esc(c.job_title) : ''}</div><div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div>${methodRows([{ kind: 'phone', value: c.phone, label: c.phone_label }, { kind: 'email', value: c.email, label: c.email_label }, { kind: 'address', value: c.address, label: 'Billing' }], c.points, undefined, c.country)}${detailRows(c)}
   <div>Billing</div><div>${esc(c.currency)} · dates ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}${c.rate ? ' · ' + money(c.rate, c.currency, L) + '/h' : ''} · terms ${termsFor(c)} days</div><div>Tax ID</div><div>${esc(c.tax_id)}</div><div>Notes</div><div style="white-space:pre-line">${esc(c.notes)}</div></div></div>
   ${notesCard({ contact_id: c.id }, c.activities, { showAbout: true, locale: L, money: c.money })}${filesCard('contact', c.id)}</div>
@@ -1378,7 +1379,7 @@ async function settingsView(tab) {
 
   </section>` : ''}
   ${true ? `<section class="sset" id="s-email" role="tabpanel" aria-labelledby="t-email" ${setTab==='email'?'':'hidden'}><h2>Email &amp; payments</h2><p class="muted sd">Connect email and payments, and choose how email to clients behaves.</p>
-  ${ME.is_admin ? '<div id="intBox"><div class="card muted">Loading connections…</div></div>' : `<div class="card"><h3>Email &amp; payments</h3><p>${S.smtp_enabled ? '✅ Email is connected.' : '⚠️ Email is not connected.'} ${S.stripe_enabled ? '✅ Card payments are on.' : '⚠️ Card payments are off.'}</p><p class="muted">An administrator manages these connections.</p></div>`}
+  ${ME.is_admin ? '<div id="intBox"><div class="card muted">Loading connections…</div></div><div id="mailSyncBox"></div><div id="calSyncBox"></div>' : `<div class="card"><h3>Email &amp; payments</h3><p>${S.smtp_enabled ? '✅ Email is connected.' : '⚠️ Email is not connected.'} ${S.stripe_enabled ? '✅ Card payments are on.' : '⚠️ Card payments are off.'}</p><p class="muted">An administrator manages these connections.</p></div>`}
   ${can('contacts|settings') ? emailCard() : ''}
   </section>` : ''}
   ${ME.is_admin ? `<section class="sset" id="s-website" role="tabpanel" aria-labelledby="t-website" ${setTab==='website'?'':'hidden'}><h2>Website enquiry form</h2><p class="muted sd">A public form that turns website visitors into leads.</p>
@@ -1414,6 +1415,8 @@ async function settingsView(tab) {
   if ($('#poweredBy')) $('#poweredBy').onchange = guard(async e => { await put('/settings', { powered_by: e.target.checked ? 1 : 0 }); S = await get('/settings'); toast(e.target.checked ? 'Credit shown' : 'Credit hidden'); });
   if ($('#simpleMode')) $('#simpleMode').onchange = guard(async e => { await put('/settings', { simple_mode: e.target.checked ? 1 : 0 }); S = await get('/settings'); applyNav(); toast(e.target.checked ? 'Simple mode on' : 'Simple mode off'); settingsView(); });
   if ($('#intBox')) integrationsUi();
+  if ($('#mailSyncBox')) mailSyncUi();
+  if ($('#calSyncBox')) calSyncUi();
   const loadBackups = guard(async () => {
     const b = await get('/backups'); $('#bdir').textContent = b.dir;
     $('#blist').innerHTML = b.backups.length ? `<table><tbody>${b.backups.slice(0, 8).map(x => `<tr><td>${esc(new Date(x.created).toLocaleString())}</td><td>${(x.size / 1024).toFixed(0)} KB</td><td class="r"><a href="/api/backups/${esc(x.name)}">download</a>${ME.is_admin ? ` · <span class="link" data-restore="${esc(x.name)}">restore</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '<span class="muted">No backups yet</span>';
@@ -1540,6 +1543,45 @@ const smtpPresetPick = (key, host, port, tip) => {      // fills the server for 
 const MAIL_STEPS = {
     google: ['In <b>Google Cloud Console</b>, create a project. Under <b>APIs & Services → OAuth consent screen</b> choose <b>Internal</b> (Workspace only). Otherwise the sign-in expires after 7 days.', 'Open <b>Credentials → Create credentials → OAuth client ID → Web application</b> and add the redirect address below.', 'Paste the client ID and secret, then press <b>Sign in with Google</b>.'],
     microsoft: ['In the <b>Entra admin center → App registrations → New registration</b>, add the redirect address below as a <b>Web</b> redirect.', 'Open <b>API permissions → Add → Office 365 Exchange Online → Delegated → SMTP.Send</b>. Then <b>Certificates & secrets → New client secret</b>.', 'Paste the application (client) ID, secret <i>Value</i> and directory (tenant) ID, then press <b>Sign in with Microsoft</b>. The mailbox must have <b>Authenticated SMTP</b> turned on.'] };
+// "Coming up": the next meetings with this person from the synced calendars
+const meetWhen = m => { const z = /Z$/.test(m.start), d = z ? new Date(m.start) : new Date(m.start + ':00'), loc = appLocale();
+  return d.toLocaleDateString(loc, { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(loc, { hour: 'numeric', minute: '2-digit' }); };
+const meetingsStrip = list => (list || []).length ? `<div class="meetstrip"><span class="muted">Coming up</span>${list.map(m => `<span class="meet"><b>${esc(meetWhen(m))}</b> ${esc(m.title)}${m.location ? ` <span class="muted">· ${esc(m.location.split('\n')[0].slice(0, 60))}</span>` : ''}</span>`).join('')}</div>` : '';
+
+/* Settings → Email: meetings from your calendars on each person's page */
+async function calSyncUi() {
+  const box = $('#calSyncBox'); if (!box) return;
+  const r = await get('/cal-sync', true).catch(() => null); if (!r || !box.isConnected) return;
+  const res = id => { const f = r.last && r.last.feeds.find(x => x.id === id); if (!f) return ''; return f.ok ? `<span class="mailstat ok">checked ${esc(new Date(r.last.at).toLocaleString())}${f.logged ? `, ${plural(f.logged, 'meeting')} logged` : ''}${f.upcoming ? `, ${f.upcoming} coming up` : ''}</span>` : `<span class="mailstat bad">${esc(f.error)}</span>`; };
+  box.innerHTML = `<div class="card"><h3>Log meetings from your calendar</h3>
+    <p class="muted">Meetings with someone in your contacts are added to their page once they've happened, and the next few show at the top of the page. The calendar is read every hour and never changed.</p>
+    ${r.feeds.length ? `<table class="calfeeds"><tbody>${r.feeds.map(f => `<tr><td><b>${esc(f.name)}</b><br>${res(f.id)}</td><td class="r"><button class="btn sm" data-calrm="${esc(f.id)}">Remove</button></td></tr>`).join('')}</tbody></table>` : ''}
+    <div class="actions-row"><button class="btn" id="calAdd">+ Add a calendar</button>${r.feeds.length ? '<button class="btn" id="calRun">Check now</button>' : ''}</div></div>`;
+  $('#calAdd').onclick = guard(async () => {
+    const v = await modal('Add a calendar', [{ type: 'note', html: '<p><b>Google Calendar:</b> open Settings, choose the calendar under "Settings for my calendars", then copy <b>Secret address in iCal format</b>.</p><p><b>Outlook / Microsoft 365:</b> Settings → Calendar → Shared calendars → Publish a calendar, choose "Can view all details", then copy the <b>ICS</b> link.</p><p class="muted">Keep this address private: anyone who has it can see the calendar.</p>' },
+      { name: 'url', label: 'Calendar address (.ics)' }, { name: 'name', label: 'Name (optional)' }], {}, { submit: 'Add calendar' });
+    if (!v || !v.url) return;
+    await post('/cal-sync', v); toast('Calendar added'); calSyncUi();
+  });
+  $('#calRun') && ($('#calRun').onclick = guard(async () => { $('#calRun').disabled = true; $('#calRun').textContent = 'Checking…'; await post('/cal-sync/run'); calSyncUi(); }));
+  box.querySelectorAll('[data-calrm]').forEach(b => b.onclick = guard(async () => { if (await confirmBox('Stop reading this calendar? Meetings already logged stay on people\'s pages.')) { await del('/cal-sync/' + b.dataset.calrm); calSyncUi(); } }));
+}
+
+/* Settings → Email: log emails to and from clients on their pages automatically (Google / Microsoft 365 sign-in connections) */
+async function mailSyncUi() {
+  const box = $('#mailSyncBox'); if (!box) return;
+  const r = await get('/mail-sync', true).catch(() => null); if (!r || !box.isConnected) return;
+  const last = r.last, when = last ? new Date(last.at).toLocaleString() : '';
+  const res = !last ? '' : last.note ? `<p class="muted">${esc(last.note)}</p>` : last.accounts.map(a => a.ok ? `<div class="mailstat ok">${esc(a.email)}: checked ${esc(when)}${a.logged ? `, ${plural(a.logged, 'email')} logged` : ''}</div>` : `<div class="mailstat bad">${esc(a.email)}: ${esc(a.error)}</div>`).join('');
+  box.innerHTML = `<div class="card"><h3>Log client emails automatically</h3>
+    <p class="muted">Every 15 minutes the CRM reads the inbox and sent mail of the mailbox it sends from, and adds each email to or from someone in your contacts to their page (subject and the first few lines). Other emails are ignored, nothing in the mailbox is changed, and the first check looks back 30 days.</p>
+    ${r.accounts.length ? `<p>Reads: ${r.accounts.map(a => `<b>${esc(a.email)}</b>`).join(', ')}</p>` : '<p class="muted"><b>Needs a Google or Microsoft 365 sign-in connection</b> (above, or a company\'s own email). A mail server with a password can\'t be read.</p>'}
+    <label class="chk"><input type="checkbox" id="msOn" ${r.on ? 'checked' : ''} ${r.accounts.length ? '' : 'disabled'}> Log emails with contacts on their pages</label>
+    ${res}<div class="actions-row">${r.on && r.accounts.length ? '<button class="btn" id="msRun">Check now</button>' : ''}</div>
+    <p class="muted">Microsoft 365 connections made before this was added need to be reconnected once, to allow reading.</p></div>`;
+  $('#msOn').onchange = guard(async e => { await put('/mail-sync', { on: e.target.checked }); toast(e.target.checked ? 'Client emails will be logged' : 'Email logging is off'); mailSyncUi(); });
+  $('#msRun') && ($('#msRun').onclick = guard(async () => { $('#msRun').disabled = true; $('#msRun').textContent = 'Checking…'; await post('/mail-sync/run'); mailSyncUi(); }));
+}
 async function integrationsUi() {
   const box = $('#intBox'); if (!box) return;
   const v = await get('/integrations', true), from = k => v.src[k] === 'env' ? ' <small class="muted">(set by the server environment)</small>' : '';

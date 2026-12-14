@@ -97,7 +97,7 @@ api.get('/emails', wrap((req, res) => {
   let rows = db.prepare(`SELECT a.id, a.date, a.text, a.by, a.contact_id, a.deal_id, c.name AS contact_name, c.company AS contact_company, c.company_id AS cco,
       d.lead_name, d.lead_company, d.contact_id AS deal_contact
     FROM activities a LEFT JOIN contacts c ON c.id=a.contact_id LEFT JOIN deals d ON d.id=a.deal_id
-    WHERE a.type='email' AND (?=0 OR a.contact_id=? OR d.contact_id=?) AND (?=0 OR a.deal_id=?) ORDER BY a.date DESC, a.id DESC LIMIT 2000`).all(cid, cid, cid, did, did);
+    WHERE a.type='email' AND COALESCE(a.ext_id,'')='' AND (?=0 OR a.contact_id=? OR d.contact_id=?) AND (?=0 OR a.deal_id=?) ORDER BY a.date DESC, a.id DESC LIMIT 2000`).all(cid, cid, cid, did, did);   // synced mailbox emails stay on the person's page only
   if (co) rows = rows.filter(r => !r.cco || r.cco === co);
   const out = rows.map(r => {
     const m = String(r.text).match(/^To: (.*)\nSubject: (.*?)(?:\nAttached: (.*?))?\n\n([\s\S]*)$/);
