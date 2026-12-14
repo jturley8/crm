@@ -1109,3 +1109,12 @@ table.items td.a{vertical-align:top;padding-top:16px}
 .lbledit label{font-size:12.5px;color:var(--muted);font-weight:400}
 .mval .mlbl{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--surface2);border:1px solid var(--border);font-size:11.5px;color:var(--muted);vertical-align:1px}
 @media (max-width:560px){.mrow{grid-template-columns:1fr auto auto}.mrow .mv{grid-column:1/-1;grid-row:2}.mrow.addr{grid-template-columns:1fr auto}.mrow.addr .maddr{grid-column:1/-1}}
+
+/* A–Z jump bar on the People list */
+.azbar{position:fixed;right:6px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;z-index:5;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:4px 2px}
+.azbar[hidden]{display:none}
+.azbar button{border:0;background:none;padding:0 6px;font-size:11px;line-height:1.45;font-weight:600;color:var(--accent);cursor:pointer;min-height:0}
+.azbar button:disabled{color:var(--muted);opacity:.45;cursor:default}
+.azbar button:not(:disabled):hover{text-decoration:underline}
+.azhit,.azhit td{background:var(--accent-soft, rgba(59,108,246,.12)) !important;transition:background .3s}
+@media (max-height:560px){.azbar{display:none}}

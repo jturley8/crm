@@ -502,21 +502,42 @@ async function editOrg(o = {}) {
   return o.id;
 }
 const tagSelect = rows => allTags(rows).length ? `<select id="tagf" aria-label="Tag"><option value="">All tags</option>${allTags(rows).map(t => `<option>${esc(t)}</option>`).join('')}</select>` : '';
+/* people sort by last name (then first), shown First Last, like Apple and Google Contacts */
+const nameParts = c => { const f = (c.first_name || '').trim(), l = (c.last_name || '').trim(); if (f || l) return [f, l]; const w = String(c.name || '').trim().split(/\s+/); return w.length > 1 ? [w.slice(0, -1).join(' '), w.at(-1)] : [w[0] || '', '']; };
+const lastFirst = c => { const [f, l] = nameParts(c); return (l ? l + ' ' : '') + f; };
+const byLastName = (a, b) => lastFirst(a).localeCompare(lastFirst(b), undefined, { sensitivity: 'base', numeric: true });
+const personLetter = c => { const ch = lastFirst(c).normalize('NFD').replace(/[̀-ͯ]/g, '').charAt(0).toUpperCase(); return /[A-Z]/.test(ch) ? ch : '#'; };
+// A–Z down the side of a long list: jumps to the first person under that letter (letters with nobody are greyed out)
+function azBar(letters) {
+  const have = new Set(letters), nav = document.createElement('nav');
+  nav.className = 'azbar'; nav.setAttribute('aria-label', 'Jump to letter');
+  nav.innerHTML = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'].map(l => `<button type="button" data-az="${l}" ${have.has(l) ? '' : 'disabled'} aria-label="${l === '#' ? 'Other' : l}">${l}</button>`).join('');
+  nav.onclick = e => {
+    const b = e.target.closest('[data-az]'); if (!b) return;
+    const el = document.querySelector(`#main [data-letter="${b.dataset.az}"]`); if (!el) return;
+    el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    el.classList.add('azhit'); setTimeout(() => el.classList.remove('azhit'), 1200);
+  };
+  $('#main').append(nav);
+  const sync = () => { const th = document.querySelector('#main thead th[aria-sort=ascending], #main thead th[aria-sort=descending]'); nav.hidden = !!th && !(th.textContent.trim() === 'Name' && th.getAttribute('aria-sort') === 'ascending'); };   // only makes sense in name order
+  document.addEventListener('crm:sorted', sync); setTimeout(sync, 0);
+}
 async function contactsView() {
   const [rows, orgs] = await Promise.all([get('/contacts'), get('/organizations')]);
-  const q = qs().get('q') || '', st = qs().get('status') || '', tg = qs().get('tag') || '', tab = qs().get('tab') || getPref('contactsTab', orgs.length ? 'orgs' : 'people'), has = (...t) => t.join(' ').toLowerCase().includes(q.toLowerCase());
-  setPref('contactsTab', tab);
+  const q = qs().get('q') || '', st = qs().get('status') || '', tg = qs().get('tag') || '', tab = qs().get('tab') || getPref('contactsTab2', 'people'), has = (...t) => t.join(' ').toLowerCase().includes(q.toLowerCase());
+  setPref('contactsTab2', tab);
   const f = rows.filter(c => (!st || c.status === st) && hasTag(c, tg) && has(c.name, c.company, c.email, c.job_title, c.tags, cfText(c))), fo = orgs.filter(o => has(o.name, o.people_names, o.phone, o.website));
-  const seg = `<div class="seg" role="group" aria-label="Show">${[['orgs', 'Organizations'], ['people', 'People']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div>`;
+  const seg = `<div class="seg" role="group" aria-label="Show">${[['people', 'People'], ['orgs', 'Organizations']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div>`;
   const body = tab === 'orgs'
     ? (fo.length ? `<table><thead><tr><th>Organization</th><th>People</th><th>Phone</th><th>Country</th><th class="r">Open projects</th></tr></thead><tbody>${fo.map(o => `<tr data-href="#/organization/${o.id}"><td><div class="nmc">${avatar(o.name, 'sq')}<span><b>${esc(o.name)}</b></span></div></td><td>${o.people ? `${o.people} · <span class="muted">${esc(o.people_names)}${o.people > 3 ? '…' : ''}</span>` : '<span class="muted">nobody yet</span>'}</td><td>${telA(o.phone)}</td><td>${esc(cname(o.country))}</td><td class="r">${o.open_projects}</td></tr>`).join('')}</tbody></table>`
       : `<div class="empty">${q ? 'No matches' : 'No organizations yet. Add the companies you work for, then the people at each.'}</div>`)
-    : (f.length ? `<table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Country</th>${COS.length > 1 ? '<th>Billed by</th>' : ''}<th>Status</th><th class="r">Open projects</th></tr></thead><tbody>${f.map(c => `<tr data-href="#/contact/${c.id}"><td><div class="nmc">${avatar(c.name)}<span><b>${esc(c.name)}</b>${c.company || c.job_title ? `<br><span class="muted">${esc([c.job_title, c.company].filter(Boolean).join(' · '))}</span>` : ''}${tagList(c).length ? `<br>${tagChips(c)}` : ''}</span></div></td><td>${esc(c.email)}</td><td>${telA(c.phone)}</td><td>${esc(cname(c.country))} · ${esc(c.currency)}</td>${COS.length > 1 ? `<td>${esc(coOf(c.company_id).name)}</td>` : ''}<td>${badge(c.status)}</td><td class="r">${c.open_projects}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${q || st ? 'No matches' : 'No people yet'}</div>`);
+    : (f.length ? `<table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Country</th>${COS.length > 1 ? '<th>Billed by</th>' : ''}<th>Status</th><th class="r">Open projects</th></tr></thead><tbody>${f.sort(byLastName).map(c => `<tr data-href="#/contact/${c.id}" data-letter="${personLetter(c)}"><td data-sort="${esc(lastFirst(c))}"><div class="nmc">${avatar(c.name)}<span><b>${esc(c.name)}</b>${c.company || c.job_title ? `<br><span class="muted">${esc([c.job_title, c.company].filter(Boolean).join(' · '))}</span>` : ''}${tagList(c).length ? `<br>${tagChips(c)}` : ''}</span></div></td><td>${esc(c.email)}</td><td>${telA(c.phone)}</td><td>${esc(cname(c.country))} · ${esc(c.currency)}</td>${COS.length > 1 ? `<td>${esc(coOf(c.company_id).name)}</td>` : ''}<td>${badge(c.status)}</td><td class="r">${c.open_projects}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${q || st ? 'No matches' : 'No people yet'}</div>`);
   view(`<div class="bar"><h1 class="grow">Contacts</h1>${seg}<input id="q" placeholder="Search…" value="${esc(q)}">${tab === 'people' ? `<select id="st"><option value="">All</option>${[...new Set([...(LISTS.contact_statuses || ['lead', 'client', 'inactive']), ...rows.map(c => c.status).filter(Boolean)])].map(s => `<option ${s === st ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>${tagSelect(rows).replace(`<option>${esc(tg)}</option>`, `<option selected>${esc(tg)}</option>`)}<a class="btn" href="#/duplicates">Find duplicates</a><a class="btn" href="/api/export/contacts.csv">Export CSV</a><a class="btn" href="/api/contacts/vcards.vcf${st ? '?status=' + encodeURIComponent(st) : ''}" title="Contact cards for your phone or address book">Export vCard</a>` : ''}<span class="mkbtns"><button class="btn ${tab === 'orgs' ? '' : 'primary'}" id="new">+ New person</button><button class="btn ${tab === 'orgs' ? 'primary' : ''}" id="newOrg">+ New organization</button></span></div>${body}`);
   subline([plural(orgs.length, 'organization'), plural(rows.length, 'person', 'people'), rows.filter(c => c.status === 'lead').length && plural(rows.filter(c => c.status === 'lead').length, 'lead')]);
   const go = (t = tab) => location.hash = `#/contacts?tab=${t}&q=${encodeURIComponent($('#q').value)}&status=${$('#st')?.value || ''}&tag=${encodeURIComponent($('#tagf')?.value || '')}`;
   $('#q').onchange = () => go(); $('#st') && ($('#st').onchange = () => go()); $('#tagf') && ($('#tagf').onchange = () => go());
-  document.querySelectorAll('#main .seg button').forEach(b => b.onclick = () => { setPref('contactsTab', b.dataset.tab); go(b.dataset.tab); });
+  document.querySelectorAll('#main .seg button').forEach(b => b.onclick = () => { setPref('contactsTab2', b.dataset.tab); go(b.dataset.tab); });
+  if (tab === 'people' && f.length > 12) azBar(f.map(personLetter));
   $('#new').onclick = guard(async () => { const id = await editContact(); if (id) location.hash = '#/contact/' + id; });
   $('#newOrg') && ($('#newOrg').onclick = guard(async () => { const id = await editOrg(); if (id) location.hash = '#/organization/' + id; }));
 }
