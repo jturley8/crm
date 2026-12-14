@@ -55,7 +55,13 @@
   if (foot && window.ResizeObserver) new ResizeObserver(() => root.style.setProperty('--footh', foot.offsetHeight + 'px')).observe(foot);
   // tables fill their space, and only become a sideways-scrolling box when they are too wide to fit
   const main = document.getElementById('main'); let fitQ = 0;
-  const fit = () => { fitQ = 0; main.querySelectorAll('table').forEach(t => { if (t.closest('.csvwrap,.rbtable')) return; t.classList.remove('tw'); const w = t.parentElement.clientWidth; if (w && t.offsetWidth > w + 1) t.classList.add('tw'); }); };
+  // on a phone, a table that still doesn't fit turns each row into a small card, each value labelled with its column's name
+  const label = t => { const heads = [...t.querySelectorAll('thead th')].map(h => h.textContent.trim());
+    t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((c, i) => { if (heads[i] && !c.dataset.label) c.dataset.label = heads[i]; })); };
+  const fit = () => { fitQ = 0; const phone = innerWidth <= 600;
+    main.querySelectorAll('table').forEach(t => { if (t.closest('.csvwrap,.rbtable')) return; t.classList.remove('tw', 'stack'); const w = t.parentElement.clientWidth;
+      if (!w || t.offsetWidth <= w + 1) return;
+      if (phone && !t.closest('form,.sheetgrid,.lines,.alloc') && !t.querySelector('[colspan],input,select,textarea')) { label(t); t.classList.add('stack'); } else t.classList.add('tw'); }); };
   const fitSoon = () => { if (!fitQ) fitQ = requestAnimationFrame(fit); };
   if (main) { new MutationObserver(fitSoon).observe(main, { childList: true, subtree: true }); window.addEventListener('resize', fitSoon); }
 })();
