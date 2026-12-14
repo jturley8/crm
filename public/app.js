@@ -583,6 +583,13 @@ function recSub(facts, links) {
   return `<div class="recsub">${f.length ? `<span class="rsfacts">${f.join('<span aria-hidden="true"> · </span>')}</span>` : ''}${l.map(([k, v]) => `<span class="rslink"><a class="rs-${k}" href="${k === 'tel' ? 'tel:' + esc(telHref(v)) : k === 'web' ? esc(/^https?:/i.test(v) ? v : 'https://' + v) : 'mailto:' + esc(v)}" ${k === 'web' ? 'target="_blank" rel="noopener"' : ''}>${esc(v)}</a><button type="button" class="rscopy" data-copy="${esc(v)}" aria-label="Copy ${esc(v)}" title="Copy">⧉</button></span>`).join('')}</div>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('.rscopy'); if (!b) return; navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied'), () => toast('Could not copy', true)); });
+// "Mozilla/5.0 (Macintosh; …) Chrome/131…" → "Chrome on Mac"
+const uaName = ua => {
+  const u = String(ua || ''); if (!u) return 'Unknown device';
+  const b = /Edg\//.test(u) ? 'Edge' : /OPR\/|Opera/.test(u) ? 'Opera' : /Firefox\//.test(u) ? 'Firefox' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : /curl|node|python/i.test(u) ? 'A script' : 'A browser';
+  const os = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac OS X|Macintosh/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : /CrOS/.test(u) ? 'Chromebook' : /Linux/.test(u) ? 'Linux' : '';
+  return os ? `${b} on ${os}` : b;
+};
 async function contactView(id) {
   const c = await get('/contacts/' + id), L = c.locale, blocks = can('projects') || can('time') || can('invoices') ? await get('/hour-blocks?contact_id=' + id).catch(() => []) : [];
   crumbMore = c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : '';
@@ -1315,7 +1322,7 @@ async function settingsView(tab) {
     <div class="field"><label>Accent colour</label><div class="swatches" id="swatches">${ACCENTS.map(([c, n]) => `<button class="sw ${c === acc ? 'on' : ''}" data-accent="${c}" title="${n}" style="background:${c}"></button>`).join('')}<input type="color" id="customAccent" value="${acc}" title="Custom colour"></div></div>
     <p class="muted">Saved in this browser only. This changes the app, not your invoices.</p></div>
   <div class="card" id="aboutCard"><h3>About this CRM</h3><div class="kv" id="aboutKv"><div>Version</div><div>Loading…</div></div><p><button type="button" class="btn sm" id="aboutCopy">Copy details</button></p></div>
-  <div class="card"><h3>About this CRM</h3><p>Built by <a href="https://boxtobox.tech" target="_blank" rel="noopener">BoxToBox.tech</a>. ${VERSION ? `Version ${esc(VERSION.version)}, build ${esc(String(VERSION.build))}.` : ""}</p><div class="field cb"><label><input type="checkbox" id="poweredBy" ${S.powered_by === '0' ? '' : 'checked'}> Show “Powered by BoxToBox.tech” on client pages and emails</label></div><p class="muted">A small credit at the bottom of the invoice, quote, client portal and enquiry pages, and in invoice emails.</p></div>
+  <div class="card"><h3>Credit on client pages</h3><p>Built by <a href="https://boxtobox.tech" target="_blank" rel="noopener">BoxToBox.tech</a>.</p><div class="field cb"><label><input type="checkbox" id="poweredBy" ${S.powered_by === '0' ? '' : 'checked'}> Show “Powered by BoxToBox.tech” on client pages and emails</label></div><p class="muted">A small credit at the bottom of the invoice, quote, client portal and enquiry pages, and in invoice emails.</p></div>
   <div class="card" id="aiCard"></div>
   <div class="card"><h3>Simple mode</h3><div class="field cb"><label><input type="checkbox" id="simpleMode" ${S.simple_mode === '1' ? 'checked' : ''}> Show only the essentials</label></div><p class="muted">Hides Quotes, Expenses, Recurring and Reports from the menu so you see just the essentials. Nothing is deleted, and you can switch it off any time.</p></div>
   ${ME.is_admin ? calendarCard() : ''}
@@ -1432,7 +1439,7 @@ async function accountView() {      // password, two-factor and signed-in device
     ${a.totp_enabled ? `<p>✅ On. You need a code from your authenticator app each time you sign in. <span class="muted">${a.recovery_left} recovery code${a.recovery_left === 1 ? '' : 's'} left.</span></p><button class="btn" id="tfaOff">Turn off</button>`
       : `<p class="muted">Add a second step at sign-in using an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy…).</p><button class="btn primary" id="tfaOn">Set up two-factor</button>`}
     <h4>Signed-in devices</h4>
-    <table><tbody>${a.sessions.map(x => `<tr><td>${esc((x.ua || 'Unknown device').slice(0, 60))}${x.current ? ' <span class="badge">this device</span>' : ''}</td><td class="muted">${esc(x.ip || '')}</td><td class="muted">${esc(ago(x.created))}</td></tr>`).join('')}</tbody></table>
+    <table><tbody>${a.sessions.map(x => `<tr><td>${esc(uaName(x.ua))}${x.current ? ' <span class="badge">this device</span>' : ''}</td><td class="muted">${esc(x.ip || '')}</td><td class="muted">${esc(ago(x.created))}</td></tr>`).join('')}</tbody></table>
     ${a.sessions.length > 1 ? '<p><button class="btn sm" id="revoke">Sign out other devices</button></p>' : ''}`;
     const pf = $('#prof');
     pf.phone.onchange = async () => {      // tidy and check the number as soon as it's typed, like contacts
@@ -1828,7 +1835,7 @@ async function companiesView() {
   await refreshCompanies();
   view(`<div class="bar"><h1 class="grow">Companies</h1><a class="btn primary" href="#/company/new">+ Add company</a></div>
   <p class="muted">The businesses you invoice from. Each has its own logo, address, tax ID, bank details, tax defaults and invoice numbering. Every client is assigned to one company, and each invoice is issued from it.</p>
-  <div class="grid">${COS.map(c => `<a class="tile" href="#/company/${c.id}" style="text-decoration:none;color:inherit">${c.has_logo ? `<img src="/logo/${c.id}?v=${c.logo_v}" alt="" style="max-height:48px;max-width:100%;display:block;margin-bottom:8px">` : ''}<div class="v">${esc(c.name)}</div><div class="k">next invoice ${esc(c.invoice_prefix)}${c.next_invoice_number}</div></a>`).join('')}</div>`);
+  <div class="grid">${COS.map(c => `<a class="tile" href="#/company/${c.id}" style="text-decoration:none;color:inherit">${c.has_logo ? `<img src="/logo/${c.id}?v=${c.logo_v}" alt="" style="max-height:48px;max-width:100%;display:block;margin-bottom:8px">` : ''}<div class="v">${esc(c.name)}</div><div class="cofacts"><span>${plural(c.clients || 0, 'client')}</span><span>Next invoice ${esc(docNo(c.invoice_prefix, c.next_invoice_number, c.number_digits))}</span><span class="mailst ${c.mail}">${c.mail === 'own' ? 'Own email connected' : c.mail === 'shared' ? 'Uses the shared email' : 'Email not set up'}</span></div></a>`).join('')}</div>`);
 }
 async function fileToPng(file) {    // re-encode any image (incl. SVG/WebP) to a right-sized PNG, with plain-English errors
   const kind = ((file.type || '') + ' ' + (file.name || '')).toLowerCase();

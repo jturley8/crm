@@ -13,7 +13,9 @@ const COMPANY_SCHEMA = { invoice_layout: v => { if (blank(v)) return ''; let o; 
   reminder_days: v => { const a = String(v).split(',').map(x => x.trim()).filter(Boolean); if (!a.length || a.length > 6 || a.some(x => !/^\d{1,3}$/.test(x))) throw bad('Reminder days must be numbers separated by commas, e.g. 3,10,20'); return [...new Set(a.map(Number))].sort((x, y) => x - y).join(','); } };
 const hexOk = v => /^#[0-9a-fA-F]{6}$/.test(String(v));
 const publicCompany = c => { const { logo, cal_token, ...rest } = c; return { ...rest, has_logo: !!logo }; };
-api.get('/companies', wrap((req, res) => res.json(db.prepare('SELECT * FROM companies ORDER BY id').all().map(publicCompany))));
+api.get('/companies', wrap((req, res) => res.json(db.prepare('SELECT * FROM companies ORDER BY id').all().map(c => ({ ...publicCompany(c),
+  mail: ctx.ownMail(c.id) ? 'own' : ctx.mailOk(c.id) ? 'shared' : 'none',            // for the Companies cards
+  clients: db.prepare('SELECT COUNT(*) n FROM contacts WHERE company_id=?').get(c.id).n })))));
 api.post('/companies', wrap((req, res) => {
   if (!String(req.body.name || '').trim()) throw bad('Company name required');
   const d = clean(req.body, COMPANY_SCHEMA), k = Object.keys(d);
