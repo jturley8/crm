@@ -28,7 +28,7 @@ app.use((req, res, next) => {            // security headers on everything
   const embed = /^\/enquiry\/?$/.test(req.path);       // the enquiry form is meant to be shown inside your own website
   const own = /^\/(pay|quote)\/[^/]+$|^\/api\/(invoices|quotes)\/\d+\/pdf$/.test(req.path);   // shown inside the app's own Preview window (never inside anyone else's site)
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-    'Content-Security-Policy': `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors ${embed ? '*' : own ? "'self'" : "'none'"}; base-uri 'self'; form-action 'self'` });
+    'Content-Security-Policy': `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'self' blob:; frame-ancestors ${embed ? '*' : own ? "'self'" : "'none'"}; base-uri 'self'; form-action 'self'` });
   if (!embed) res.set('X-Frame-Options', own ? 'SAMEORIGIN' : 'DENY');
   if (/^\/(pay|quote|portal)\//.test(req.path)) res.set('X-Robots-Tag', 'noindex, nofollow');   // client links stay out of search engines
   next();
