@@ -393,7 +393,7 @@ async function companyMail(id) {
       <div class="field"><label>Send from <span class="muted">(optional; defaults to the account you sign in with)</span></label><input id="cm_o_from" value="${esc(v.smtp_from)}" placeholder="billing@yourdomain.com"></div>
       <div id="cmConn" class="muted"></div>
       <div class="actions-row"><button class="btn primary" id="cmConnect"></button><button class="btn" id="cmTestO">Send a test email</button><span class="link" id="cmOff">Disconnect</span></div></div>
-    <div id="cmSmtp" class="hidden"><div class="field"><label>Provider</label><select id="cm_preset">${Object.entries(SMTP_PRESETS).filter(([k]) => k !== 'google' && k !== 'm365').map(([k, x]) => `<option value="${k}">${esc(x[0])}</option>`).join('')}</select><div class="muted" id="cm_tip"></div></div>
+    <div id="cmSmtp" class="hidden"><div class="field"><label>Provider</label><select id="cm_preset">${smtpPresetOptions(v.smtp_host)}</select><div class="muted" id="cm_tip">${esc(smtpPresetTip(v.smtp_host))}</div></div>
       <div class="two"><div class="field"><label>Mail server</label><input id="cm_smtp_host" value="${esc(v.smtp_host)}" placeholder="smtp.example.com"></div><div class="field"><label>Port</label><input id="cm_smtp_port" value="${esc(v.smtp_port || '587')}"></div></div>
       <div class="two"><div class="field"><label>Username</label><input id="cm_smtp_user" value="${esc(v.smtp_user)}" autocomplete="off"></div><div class="field"><label>Password</label>${secretIn('smtp_pass', v.smtp_pass_set)}</div></div>
       <div class="field"><label>Send from</label><input id="cm_smtp_from" value="${esc(v.smtp_from)}" placeholder="billing@yourdomain.com"></div>
@@ -432,7 +432,8 @@ async function companyMail(id) {
       await put(`/companies/${id}/mail`, b); toast('Saved'); const to = await askTo(); if (to) return test(to); await reload();
     }
   });
-  box.onchange = e => { if (e.target.id === 'cm_preset') { const x = SMTP_PRESETS[e.target.value] || []; if (x[1]) { $('#cm_smtp_host').value = x[1]; $('#cm_smtp_port').value = x[2]; } $('#cm_tip').textContent = x[3] || ''; } };
+  box.onchange = e => { if (e.target.id === 'cm_preset') smtpPresetPick(e.target.value, $('#cm_smtp_host'), $('#cm_smtp_port'), $('#cm_tip')); };
+  box.addEventListener('input', e => { if (e.target.id === 'cm_smtp_host') { $('#cm_preset').value = smtpPresetKey(e.target.value); $('#cm_tip').textContent = smtpPresetTip(e.target.value); } });
   show();
   const q = qs();
   if (q.get('mail')) { history.replaceState(null, '', '#/company/' + id + '/email'); toast('Signed in as ' + q.get('mail')); test(q.get('mail')); }

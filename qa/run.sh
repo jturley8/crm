@@ -49,6 +49,7 @@ step assistant assistant.py
 step projects-pm projects_pm.py
 step month-end monthend.py
 step discounts discounts.py
+step smtp-custom smtp_custom.py
 step accountant-export acct_export.py
 step prepaid-hours blocks.py
 step statement statement.py
