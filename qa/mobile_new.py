@@ -13,11 +13,14 @@ with sync_playwright() as p:
     print(res); pg.screenshot(path='/tmp/mobile_new.png')
     assert res and all(v and h for _,v,h in res), res
     # one app bar: logo, page name, + New and the account menu on a single line; section links in one tidy row below
-    bar=pg.evaluate("(()=>{const t=document.querySelector('#topbar');const ys=['#brand','#areaTag','#quick summary','#userBtn'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return Math.round(r.top+r.height/2)});return {parent:t.parentNode.id,ys,h:Math.round(t.getBoundingClientRect().height)}})()")
+    bar=pg.evaluate("(()=>{const t=document.querySelector('#topbar');const ys=['#brand','#quick summary','#userBtn'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return Math.round(r.top+r.height/2)});return {parent:t.parentNode.id,ys,h:Math.round(t.getBoundingClientRect().height)}})()")
     print('app bar',bar); assert bar['parent']=='shell' and max(bar['ys'])-min(bar['ys'])<=3 and bar['h']<=64, bar
-    links=pg.evaluate("[...document.querySelectorAll('#nav a')].filter(a=>a.getBoundingClientRect().height>0).map(a=>Math.round(a.getBoundingClientRect().top+a.getBoundingClientRect().height/2))")
-    print('link centres',sorted(set(links))); assert max(links)-min(links)<=2, 'section links on one line, centred'
-    assert pg.evaluate("[...document.querySelectorAll('#nav .navgrp')].every(g=>getComputedStyle(g).display==='none')")
+    # phones: a bottom tab bar (Home, Contacts, Time, Invoices, More) on one line; More opens every section
+    tabs=pg.evaluate("[...document.querySelectorAll('#tabbar a,#tabbar button')].map(a=>{const r=a.getBoundingClientRect();return [a.textContent.trim(),Math.round(r.top+r.height/2),r.bottom<=innerHeight+1]})")
+    print('tabs',tabs); assert [t[0].rstrip('0123456789') for t in tabs][:5]==['Home','Contacts','Time','Invoices','More'] and len({t[1] for t in tabs})==1 and all(t[2] for t in tabs), tabs
+    assert not pg.evaluate("document.querySelector('#nav').getBoundingClientRect().height>0"), 'section list hidden until More'
+    pg.click('#tbMore'); pg.wait_for_timeout(200); assert pg.locator('#nav a[href=\"#/projects\"]').is_visible(); pg.click('#nav a[href=\"#/projects\"]'); pg.wait_for_timeout(500)
+    assert '#/projects' in pg.url and not pg.evaluate("document.body.classList.contains('navsheet')")
     # a pop-up window's buttons are not covered by the sticky headers
     pg.keyboard.press('Escape'); pg.evaluate("setTimeout(()=>modal('Test',[{name:'x',label:'X'}],{},{submit:'OK'}))"); pg.wait_for_selector('#modalRoot button'); pg.wait_for_timeout(200)
     covered=pg.evaluate("[...document.querySelectorAll('#modalRoot button')].filter(b=>{const r=b.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return false;const e=document.elementFromPoint(r.left+r.width/2,Math.max(r.top+2,Math.min(r.bottom-2,r.top+r.height/2)));return !(e===b||b.contains(e))}).map(b=>b.textContent)")

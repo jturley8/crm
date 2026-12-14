@@ -25,7 +25,7 @@ with sync_playwright() as p:
     print('asc',vals(), th.get_attribute('aria-sort')); th.click(); print('desc',vals()); th.click(); print('none',vals())
     pg.locator('th:has-text("Due")').click(); print('due asc',[t.inner_text() for t in pg.locator('#main tbody tr td:nth-child(5)').all()])
     # column chooser
-    pg.click('.colpick:not(.denspick):not(.svmenu) summary'); pg.uncheck('.colpick:not(.denspick):not(.svmenu) input[data-c="2"]'); print('hidden col display',pg.locator('#main thead th').nth(3).evaluate("e=>e.style.display"))
+    pg.click('.viewmenu > summary'); pg.uncheck('.colpick:not(.denspick):not(.svmenu) input[data-c="2"]'); print('hidden col display',pg.locator('#main thead th').nth(3).evaluate("e=>e.style.display"))
     go('invoices'); print('persist',pg.locator('#main thead th').nth(3).evaluate("e=>e.style.display"), pg.locator('#main thead th').nth(3).inner_text())
     pg.screenshot(path='v_cols.png')
     # calendar
@@ -33,7 +33,7 @@ with sync_playwright() as p:
     pg.click('[data-cal="1"]'); print(pg.locator('.wknav b').inner_text())
     # categories click-through
     pg.evaluate("localStorage.setItem('view:expenses','categories')"); go('expenses'); n=pg.locator('tr[data-cat]').count(); print('cats',n)
-    if n: pg.locator('tr[data-cat]').first.click(); pg.wait_for_timeout(800); print(pg.url, pg.locator('#main table tbody tr').count(), pg.locator('.seg[aria-label="View"] .on').inner_text())
+    if n: pg.locator('tr[data-cat]').first.click(); pg.wait_for_timeout(800); print(pg.url, pg.locator('#main table tbody tr').count(), pg.locator('.seg[aria-label="View"] .on').text_content())
     # keyboard on cards
     pg.evaluate("localStorage.setItem('view:contacts:people','cards')"); go('contacts?tab=people'); c=pg.locator('.vcard[data-href]').first; c.focus(); pg.keyboard.press('Enter'); pg.wait_for_timeout(500); print('enter->',pg.url)
     # mobile defaults
@@ -42,6 +42,6 @@ with sync_playwright() as p:
         mp.fill('#email','admin'); mp.fill('#pw','testpassword123'); mp.click('#loginBtn'); mp.wait_for_selector('#shell:not(.hidden)')
     mp.wait_for_timeout(600); mp.keyboard.press('Escape')
     for h in ['contacts?tab=people','projects','invoices','quotes','products','time','expenses']:
-        mp.goto(B+'#/'+h); mp.wait_for_timeout(800); print('mobile',h,mp.locator('#main .vcard').count(), mp.locator('.seg[aria-label="View"] .on').inner_text() if mp.locator('.seg[aria-label="View"] .on').count() else '-', mp.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+        mp.goto(B+'#/'+h); mp.wait_for_timeout(800); print('mobile',h,mp.locator('#main .vcard').count(), mp.locator('.seg[aria-label="View"] .on').text_content() if mp.locator('.seg[aria-label="View"] .on').count() else '-', mp.evaluate("document.documentElement.scrollWidth<=innerWidth"))
     mp.goto(B+'#/invoices'); mp.wait_for_timeout(700); mp.screenshot(path='v_mobile_inv.png')
     print('ERRS',errs); b.close()

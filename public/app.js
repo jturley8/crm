@@ -235,7 +235,7 @@ $('#coSwitch').onchange = async e => { try { localStorage.setItem('co', e.target
 window.onhashchange = () => { if (!$('#shell').classList.contains('hidden')) route(); };
 document.addEventListener('click', e => {
   const tr = e.target.closest('[data-href]');
-  if (tr && !e.target.closest('a,button,input,select')) location.hash = tr.dataset.href;
+  if (tr && !e.target.closest('a,button,input,select,details,label')) location.hash = tr.dataset.href;
 });
 
 const routes = [
@@ -758,6 +758,44 @@ async function quickInvoice(preContact) {
   toast('Draft invoice created. Review it, then send.');
   location.hash = '#/invoice/' + id;
 }
+/* invoice search and filters: search box, a Filters menu (company, currency, issued between with quick ranges, total between),
+   and the active filters as tags you can remove one by one */
+const DATE_PRESETS = () => {
+  const t = today(), y = +t.slice(0, 4), m = +t.slice(5, 7), iso = d => d.toISOString().slice(0, 10), D = (yy, mm, dd) => new Date(Date.UTC(yy, mm, dd));
+  const q0 = Math.floor((m - 1) / 3) * 3;
+  return [['this_month', 'This month', iso(D(y, m - 1, 1)), t], ['last_month', 'Last month', iso(D(y, m - 2, 1)), iso(D(y, m - 1, 0))],
+    ['this_quarter', 'This quarter', iso(D(y, q0, 1)), t], ['last_quarter', 'Last quarter', iso(D(y, q0 - 3, 1)), iso(D(y, q0, 0))],
+    ['this_year', 'This year', `${y}-01-01`, t], ['last_year', 'Last year', `${y - 1}-01-01`, `${y - 1}-12-31`]];
+};
+function invFiltHtml(Q) {
+  const n = [Q.get('company_id'), Q.get('currency'), Q.get('from') || Q.get('to'), Q.get('min') || Q.get('max')].filter(Boolean).length, preset = DATE_PRESETS().find(p => p[2] === Q.get('from') && p[3] === Q.get('to'));
+  return `<form class="invfilt" id="invFilt" role="search" aria-label="Search and filter invoices"><input type="search" name="q" placeholder="Search number, client, notes or line items…" value="${esc(Q.get('q') || '')}" aria-label="Search invoices">
+    <details class="menu filtmenu"><summary class="btn">Filters${n ? ` <span class="fcount">${n}</span>` : ''}</summary><div class="pop">
+      ${COS.length > 1 ? `<div class="field"><label>Issued by</label><select name="company_id"><option value="">All companies</option>${COS.map(c => `<option value="${c.id}" ${Q.get('company_id') == c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>` : ''}
+      <div class="field"><label>Currency</label><select name="currency"><option value="">Any currency</option>${CURRENCIES.map(c => `<option ${Q.get('currency') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+      <div class="field"><label>Issued</label><select id="fPreset"><option value="">Any time</option>${DATE_PRESETS().map(p => `<option value="${p[0]}" ${preset && preset[0] === p[0] ? 'selected' : ''}>${p[1]}</option>`).join('')}<option value="custom" ${!preset && (Q.get('from') || Q.get('to')) ? 'selected' : ''}>Between dates…</option></select>
+        <div class="frange ${!preset && (Q.get('from') || Q.get('to')) ? '' : 'hidden'}"><input type="date" name="from" value="${esc(Q.get('from') || '')}" aria-label="Issued from"><span>to</span><input type="date" name="to" value="${esc(Q.get('to') || '')}" aria-label="Issued to"></div></div>
+      <div class="field"><label>Total between</label><div class="frange"><input type="number" name="min" min="0" step="0.01" placeholder="Min" value="${esc(Q.get('min') || '')}" aria-label="Minimum total"><span>and</span><input type="number" name="max" min="0" step="0.01" placeholder="Max" value="${esc(Q.get('max') || '')}" aria-label="Maximum total"></div></div>
+      <div class="factions"><button class="btn primary" type="submit">Apply</button>${n ? '<button class="btn" type="button" id="invClr">Clear filters</button>' : ''}</div>
+    </div></details></form>`;
+}
+function invFiltTags(Q) {
+  const co = Q.get('company_id') && COS.find(c => c.id == Q.get('company_id')), preset = DATE_PRESETS().find(p => p[2] === Q.get('from') && p[3] === Q.get('to'));
+  const tags = [Q.get('q') && ['q', `Search: “${Q.get('q')}”`], co && ['company_id', co.name], Q.get('currency') && ['currency', Q.get('currency')],
+    (Q.get('from') || Q.get('to')) && ['from,to', 'Issued ' + (preset ? preset[1].toLowerCase() : [Q.get('from') && fdate(Q.get('from')), Q.get('to') && fdate(Q.get('to'))].filter(Boolean).join(' – '))],
+    (Q.get('min') || Q.get('max')) && ['min,max', 'Total ' + [Q.get('min') || '0', Q.get('max') || '…'].join(' – ')]].filter(Boolean);
+  return tags.length ? `<div class="ftags" aria-label="Active filters">${tags.map(([k, l]) => `<button type="button" class="ftag" data-rmf="${k}" aria-label="Remove filter ${esc(l)}">${esc(l)} <span aria-hidden="true">×</span></button>`).join('')}</div>` : '';
+}
+function wireInvFilt(st) {
+  const f = $('#invFilt'); if (!f) return;
+  const go = p => { if (st) p.set('status', st); else p.delete('status'); location.hash = '#/invoices' + ([...p].length ? '?' + p : ''); };
+  f.onsubmit = e => { e.preventDefault(); const p = new URLSearchParams(); new FormData(f).forEach((v, k) => { if (String(v).trim()) p.set(k, String(v).trim()); }); go(p); };
+  f.querySelector('input[name=q]').addEventListener('search', () => f.requestSubmit());
+  const pr = f.querySelector('#fPreset');
+  pr.onchange = () => { const p = DATE_PRESETS().find(x => x[0] === pr.value), box = pr.nextElementSibling; box.classList.toggle('hidden', pr.value !== 'custom'); f.elements.from.value = p ? p[2] : ''; f.elements.to.value = p ? p[3] : ''; };
+  if ($('#invClr')) $('#invClr').onclick = () => { const q = f.elements.q.value.trim(); go(new URLSearchParams(q ? { q } : {})); };
+  document.querySelectorAll('[data-rmf]').forEach(b => b.onclick = () => { const p = new URLSearchParams(location.hash.split('?')[1] || ''); b.dataset.rmf.split(',').forEach(k => p.delete(k)); p.delete('status'); go(p); });
+}
 async function invoicesView() {
   const Q = qs(), st = Q.get('status') || '', FK = ['q', 'from', 'to', 'min', 'max', 'company_id', 'currency'];
   const fp = new URLSearchParams(); if (st) fp.set('status', st); for (const k of FK) if (Q.get(k)) fp.set(k, Q.get(k));
@@ -765,18 +803,12 @@ async function invoicesView() {
   const filtered = FK.some(k => Q.get(k)), tot = {};
   for (const i of rows) if (i.status !== 'void') { const t = tot[i.currency] ??= { total: 0, paid: 0, balance: 0, loc: i.locale }; t.total += i.total; t.paid += i.paid; t.balance += i.balance; }
   const sums = Object.entries(tot).map(([c, t]) => `<div class="stat"><span>${c}</span><b>${money(t.total, c, t.loc)}</b> <span class="muted">billed · ${money(t.paid, c, t.loc)} paid · ${money(t.balance, c, t.loc)} owing</span></div>`).join('');
-  view(`<div class="bar"><h1 class="grow">Invoices</h1><div class="seg" id="stSeg" role="group" aria-label="Show invoices">${[['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button data-st="${k}" class="${k === st ? 'on' : ''}" aria-pressed="${k === st}">${l}</button>`).join('')}</div>${can('time') && can('invoices', 'edit') ? '<a class="btn" href="#/month-end">Month-end billing</a>' : ''}<button class="btn" id="quickInv">Quick invoice</button><details class="menu"><summary class="btn">More</summary><div class="pop"><a href="#/credits">Credit notes</a><a href="/api/export/invoices.csv${fp.toString() ? '?' + fp : ''}">${filtered || st ? 'Export what is shown (CSV)' : 'Export every invoice (CSV)'}</a><button type="button" id="acctExp">Export for your accountant…</button></div></details><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>
-  <form class="invfilt" id="invFilt" role="search" aria-label="Search and filter invoices"><input type="search" name="q" placeholder="Search number, client, notes or line items…" value="${esc(Q.get('q') || '')}" aria-label="Search invoices">
-    ${COS.length > 1 ? `<select name="company_id" aria-label="Issued by"><option value="">All companies</option>${COS.map(c => `<option value="${c.id}" ${Q.get('company_id') == c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
-    <select name="currency" aria-label="Currency"><option value="">Any currency</option>${CURRENCIES.map(c => `<option ${Q.get('currency') === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
-    <label>Issued <input type="date" name="from" value="${esc(Q.get('from') || '')}" aria-label="Issued from"></label><label>to <input type="date" name="to" value="${esc(Q.get('to') || '')}" aria-label="Issued to"></label>
-    <label>Total <input type="number" name="min" min="0" step="0.01" placeholder="min" value="${esc(Q.get('min') || '')}" aria-label="Minimum total"></label><label>– <input type="number" name="max" min="0" step="0.01" placeholder="max" value="${esc(Q.get('max') || '')}" aria-label="Maximum total"></label>
-    <button class="btn sm primary" type="submit">Search</button>${filtered ? '<button class="btn sm" type="button" id="invClr">Clear</button>' : ''}</form>
+  view(`<div class="bar"><h1 class="grow">Invoices</h1><div class="seg" id="stSeg" role="group" aria-label="Show invoices">${[['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button data-st="${k}" class="${k === st ? 'on' : ''}" aria-pressed="${k === st}">${l}</button>`).join('')}</div>${invFiltHtml(Q)}${can('time') && can('invoices', 'edit') ? '<a class="btn" data-keep href="#/month-end">Month-end billing</a>' : ''}<button class="btn" data-keep id="quickInv">Quick invoice</button><details class="menu"><summary class="btn">More</summary><div class="pop"><a href="#/credits">Credit notes</a><a href="/api/export/invoices.csv${fp.toString() ? '?' + fp : ''}">${filtered || st ? 'Export what is shown (CSV)' : 'Export every invoice (CSV)'}</a><button type="button" id="acctExp">Export for your accountant…</button></div></details><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>
+  ${invFiltTags(Q)}
   ${rows.length ? `<div class="invsum">${sums}</div>` : ''}<div class="bulk hidden" id="bulk"><b id="bulkN"></b><button class="btn sm" id="bulkMail">Email selected</button><button class="btn sm" id="bulkSent">Mark as sent</button><button class="btn sm" id="bulkClr">Clear</button></div>${invTable(rows, filtered || st ? 'No invoices match. Try clearing a filter.' : 'No invoices yet', can('invoices', 'edit'))}`);
   { const od = rows.filter(i => i.display_status === 'overdue').length, dr = rows.filter(i => i.display_status === 'draft').length, op = rows.filter(i => ['sent', 'overdue'].includes(i.display_status) && i.balance > 0).length; subline([plural(rows.length, 'invoice'), od && od + ' overdue', op && op + ' awaiting payment', dr && plural(dr, 'draft')]); }
   document.querySelectorAll('#stSeg button').forEach(b => b.onclick = () => { const p = new URLSearchParams(location.hash.split('?')[1] || ''); p.delete('status'); if (b.dataset.st) p.set('status', b.dataset.st); location.hash = '#/invoices' + ([...p].length ? '?' + p : ''); });
-  $('#invFilt').onsubmit = e => { e.preventDefault(); const p = new URLSearchParams(); if (st) p.set('status', st); new FormData(e.target).forEach((v, k) => { if (String(v).trim()) p.set(k, String(v).trim()); }); location.hash = '#/invoices' + ([...p].length ? '?' + p : ''); };
-  if ($('#invClr')) $('#invClr').onclick = () => { location.hash = '#/invoices' + (st ? '?status=' + st : ''); };
+  wireInvFilt(st);
   $('#quickInv').onclick = guard(() => quickInvoice());
   $('#acctExp').onclick = guard(accountantExport);
   const picks = () => [...document.querySelectorAll('.pick:checked')].map(x => +x.value);
