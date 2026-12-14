@@ -1206,3 +1206,37 @@ td.rmcell{width:44px;text-align:right}
 .tbrow input[type=search]{flex:0 1 250px}
 .bar.tbtitle>.btn,.bar.tbtitle>a.btn,.bar.tbtitle>.mkbtns{order:0}
 #main>.bar.tbtitle>*{order:0 !important}
+
+/* ---------- record pages ---------- */
+.crumbs.withstep{display:flex;align-items:center;gap:6px}
+.crumbs.withstep .stepper{margin-left:auto;display:flex;align-items:center;gap:6px}
+.bar.rechead{flex-wrap:wrap}
+#main>.bar.rechead>*{order:0 !important}
+.bar.rechead>h1{flex:1 1 auto;min-width:0}
+.recsub{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:-4px 0 18px;color:var(--muted);font-size:14.5px}
+.rsfacts a{color:inherit}
+.rslink{display:inline-flex;align-items:center;gap:2px;padding:3px 4px 3px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface)}
+.rslink a{color:var(--text);text-decoration:none;font-weight:550;display:inline-flex;align-items:center;gap:6px}
+.rslink a::before{content:"";width:14px;height:14px;background:currentColor;opacity:.6;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat}
+.rslink a.rs-tel::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z'/%3E%3C/svg%3E")}
+.rslink a.rs-mail::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='2'/%3E%3Cpath d='m22 7-10 6L2 7'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='2'/%3E%3Cpath d='m22 7-10 6L2 7'/%3E%3C/svg%3E")}
+.rslink a.rs-web::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20'/%3E%3C/svg%3E")}
+.rscopy{border:0;background:none;padding:2px 7px;border-radius:999px;color:var(--muted);font-size:13px;min-height:0;box-shadow:none;cursor:pointer}
+.rscopy:hover{background:var(--surface2);color:var(--text)}
+.addfields{margin:10px 0 0;font-size:13.5px;color:var(--muted)}
+.addfields .link{font-size:13.5px}
+form.composer.collapsed .ctype,form.composer.collapsed .crow{display:none}
+form.composer.collapsed textarea{min-height:0;height:42px;resize:none}
+.recmore .pop{min-width:200px}
+
+.projstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:0 0 18px}
+.projstrip>div{display:flex;flex-direction:column;gap:3px;padding:12px 14px;background:var(--surface);border:1px solid var(--border);border-radius:12px;min-width:0}
+.projstrip span{font-size:12.5px;color:var(--muted)}
+.projstrip b{font-size:16.5px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.projstrip b small{font-weight:500;color:var(--muted);font-size:13px}
+.projstrip a{color:var(--text)}
+
+.addfields .link{border:0;background:none;padding:0;min-height:0;box-shadow:none;color:var(--accent);font-weight:500;cursor:pointer}
+.addfields .link:hover{text-decoration:underline}
+.crumbs.withstep{display:flex;align-items:center;flex-wrap:wrap}
+.crumbs.withstep>.stepper{order:99;margin-left:auto}

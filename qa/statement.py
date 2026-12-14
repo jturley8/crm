@@ -7,7 +7,7 @@ with sync_playwright() as p:
     if pg.locator('#login:not(.hidden)').count(): pg.fill('#email','admin'); pg.fill('#pw','testpassword123'); pg.click('#loginBtn')
     pg.wait_for_selector('#shell:not(.hidden)'); pg.wait_for_timeout(400); pg.evaluate("document.querySelectorAll('#modalRoot > *').forEach(x=>x.remove())")
     cid=pg.evaluate("fetch('/api/invoices').then(r=>r.json()).then(j=>j.find(i=>i.status!=='draft').contact_id)")
-    pg.goto(B+f'#/contact/{cid}'); pg.click('a.btn:has-text("Statement")'); pg.wait_for_selector('#stFrom')
+    pg.goto(B+f'#/contact/{cid}'); pg.click('.recmore > summary'); pg.click('.recmore a:has-text("Statement")'); pg.wait_for_selector('#stFrom')
     pg.click('.seg[aria-label=Period] button:has-text("This year")'); pg.wait_for_timeout(800)
     assert 'from=' in pg.url and pg.locator('.seg[aria-label=Period] button.on').inner_text()=='This year'
     r=pg.request.get(B.rstrip('/')+pg.locator('a:has-text("Download PDF")').get_attribute('href'))

@@ -546,7 +546,8 @@ async function organizationView(id) {
   const o = await get('/organizations/' + id);
   o.activities = can('contacts') ? await get('/activities?organization_id=' + id) : [];
   const byCur = {}; for (const i of o.invoices) if (i.balance > 0 && i.status === 'sent') byCur[i.currency] = (byCur[i.currency] || 0) + i.balance;
-  view(`<div class="bar"><h1 class="grow">${esc(o.name)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="share">Share contact</button><button class="btn" id="addPerson">+ Person</button><button class="btn" id="newDeal">+ Lead</button></div>
+  view(`<div class="bar"><h1 class="grow">${esc(o.name)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="share">Share contact</button><button class="btn" id="newDeal">+ Lead</button><button class="btn primary" id="addPerson">+ Person</button></div>
+  ${recSub([], [o.phone && ['tel', o.phone], o.website && ['web', o.website]])}
   <div class="two"><div class="card"><div class="kv"><div>Website</div><div>${o.website ? `<a href="${/^https?:\/\//i.test(o.website) ? esc(o.website) : '#'}" target="_blank" rel="noopener">${esc(o.website)}</a>` : ''}</div>${methodRows([{ kind: 'phone', value: o.phone, label: o.phone_label }, { kind: 'address', value: o.address, label: 'Main' }], o.points, undefined, o.country)}<div>Country</div><div>${esc(cname(o.country))}</div><div>Tax ID</div><div>${esc(o.tax_id)}</div><div>Notes</div><div style="white-space:pre-line">${esc(o.notes)}</div></div></div>
   <div class="card"><b>Owes you</b><p style="font-size:1.4em;margin:.3em 0">${Object.keys(byCur).length ? Object.entries(byCur).map(([c, v]) => money(v, c)).join(' · ') : '<span class="muted">Nothing outstanding</span>'}</p><span class="muted">${o.people.length} ${o.people.length === 1 ? 'person' : 'people'} · ${o.projects.length} project${o.projects.length === 1 ? '' : 's'} · ${o.invoices.length} invoice${o.invoices.length === 1 ? '' : 's'}</span></div></div>
   ${notesCard({ organization_id: o.id }, o.activities, { showAbout: true })}${filesCard('organization', o.id)}
@@ -568,10 +569,17 @@ async function shareCard(kind, id, name) {       // kind: 'contacts' | 'organiza
   if (v.act === 'download') { location.href = `/api/${kind}/${id}/vcard.vcf`; return; }
   await post(`/${kind}/${id}/vcard/email`, { to: v.to, message: v.message }); toast('Contact card sent');
 }
+// under a record's name: what it is, then one-tap call / email with a copy button (like HubSpot's record header)
+function recSub(facts, links) {
+  const f = facts.filter(Boolean), l = links.filter(Boolean); if (!f.length && !l.length) return '';
+  return `<div class="recsub">${f.length ? `<span class="rsfacts">${f.join('<span aria-hidden="true"> · </span>')}</span>` : ''}${l.map(([k, v]) => `<span class="rslink"><a class="rs-${k}" href="${k === 'tel' ? 'tel:' + esc(telHref(v)) : k === 'web' ? esc(/^https?:/i.test(v) ? v : 'https://' + v) : 'mailto:' + esc(v)}" ${k === 'web' ? 'target="_blank" rel="noopener"' : ''}>${esc(v)}</a><button type="button" class="rscopy" data-copy="${esc(v)}" aria-label="Copy ${esc(v)}" title="Copy">⧉</button></span>`).join('')}</div>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('.rscopy'); if (!b) return; navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied'), () => toast('Could not copy', true)); });
 async function contactView(id) {
   const c = await get('/contacts/' + id), L = c.locale, blocks = can('projects') || can('time') || can('invoices') ? await get('/hour-blocks?contact_id=' + id).catch(() => []) : [];
   crumbMore = c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : '';
   view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1><button class="btn" id="edit">Edit</button>${can('invoices') ? `<a class="btn" href="#/statement/${c.id}">Statement</a>` : ''}<button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}<button class="btn" id="quickC">Quick invoice</button><button class="btn" id="newDeal">+ Lead</button><a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a></div>
+  ${recSub([c.job_title && esc(c.job_title), c.organization_id && `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>`], [c.phone && ['tel', c.phone], c.email && ['mail', c.email]])}
   <div class="two"><div class="card"><div class="kv"><div>Person</div><div>${esc(c.name)}${c.job_title ? ' · ' + esc(c.job_title) : ''}</div><div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div>${methodRows([{ kind: 'phone', value: c.phone, label: c.phone_label }, { kind: 'email', value: c.email, label: c.email_label }, { kind: 'address', value: c.address, label: 'Billing' }], c.points, undefined, c.country)}${detailRows(c)}
   <div>Billing</div><div>${esc(c.currency)} · dates ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}${c.rate ? ' · ' + money(c.rate, c.currency, L) + '/h' : ''} · terms ${termsFor(c)} days</div><div>Tax ID</div><div>${esc(c.tax_id)}</div><div>Notes</div><div style="white-space:pre-line">${esc(c.notes)}</div></div></div>
   ${notesCard({ contact_id: c.id }, c.activities, { showAbout: true, locale: L, money: c.money })}${filesCard('contact', c.id)}</div>
@@ -660,9 +668,16 @@ async function projectView(id) {
   const taskName = Object.fromEntries(p.tasks.map(t => [t.id, t.title])), blocks = fixed ? [] : (await get('/hour-blocks?project_id=' + id).catch(() => [])).filter(b => b.status === 'active' && (!b.project_id || b.project_id === p.id));
   crumbMore = `<a href="#/contact/${p.contact_id}">${esc(name(p))}</a>`;
   const main = fixed ? `<button class="btn primary" id="billFixed" ${g.fixed_remaining > 0 ? '' : 'disabled'}>${g.fixed_remaining > 0 ? 'Invoice the fixed fee' : 'Fee invoiced'}</button>`
-    : `<button class="btn primary" id="bill" ${un.length ? '' : 'disabled'}>Bill ${+un.reduce((a, t) => a + t.hours, 0).toFixed(2)}h unbilled</button>`;
-  view(`<div class="bar"><h1 class="grow">${esc(p.name)} ${badge(p.status)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="log">+ Log time</button>${main}</div>
-  <p><a href="#/contact/${p.contact_id}">${esc(name(p))}</a> · ${fixed ? 'fixed fee ' + (p.fixed_fee ? money(p.fixed_fee, p.currency, L) : 'not set') : p.rate ? money(p.rate, p.currency, L) + '/hour' : 'no hourly rate'}${p.start_date ? ' · started ' + esc(fdate(p.start_date, L)) : ''}${p.due_date ? ' · due ' + esc(fdate(p.due_date, L)) : ''}</p>
+    : un.length ? `<button class="btn primary" id="bill">Bill ${pmHours(un.reduce((a, t) => a + t.hours, 0))} h unbilled</button>` : '';
+  const unH = un.reduce((a, t) => a + t.hours, 0), unAmt = un.reduce((a, t) => a + Math.round(t.hours * (t.rate || p.rate || 0)), 0);
+  const tiles = [['Client', `<a href="#/contact/${p.contact_id}">${esc(name(p))}</a>`],
+    fixed ? ['Fixed fee', p.fixed_fee ? money(p.fixed_fee, p.currency, L) : '<span class="muted">Not set</span>'] : ['Rate', p.rate ? money(p.rate, p.currency, L) + '<small>/h</small>' : '<span class="muted">Not set</span>'],
+    ['Logged', `${pmHours(g.hours || 0)} h`],
+    !fixed && ['Unbilled', unH ? `${pmHours(unH)} h${unAmt ? `<small> · ${money(unAmt, p.currency, L)}</small>` : ''}` : '<span class="muted">Nothing</span>'],
+    g.used_pct != null && ['Budget used', `${g.used_pct}%`],
+    p.due_date && ['Due', esc(fdate(p.due_date, L))]].filter(Boolean);
+  view(`<div class="bar"><h1 class="grow">${esc(p.name)} ${badge(p.status)}</h1><button class="btn" id="edit">Edit</button><button class="btn ${main ? '' : 'primary'}" id="log" data-keep>+ Log time</button>${main}</div>
+  <div class="projstrip">${tiles.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>
   ${pmProgressCard(p)}
   ${fixed ? '' : blocksCard(blocks, p.locale, false)}
   ${pmTasksCard(p)}
