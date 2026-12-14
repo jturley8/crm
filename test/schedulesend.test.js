@@ -2,9 +2,11 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { boot } = require('./helpers');
 let T, api, app, db, cid;
-const day = n => { const t = new Date(); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+let base;   // the CRM's own today (business time zone), not UTC: they differ in the evening
+const day = n => { const t = new Date(base + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 before(async () => {
   T = await boot(); api = T.api; await T.login(); app = require('../server.js'); db = require('../db').db;
+  base = (await api.get('/project-tasks/due')).data.today;
   cid = (await api.post('/contacts', { name: 'Later Client', email: 'later@example.com' })).data.id;
 });
 after(() => T.close());

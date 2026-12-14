@@ -368,8 +368,6 @@ select.mv{display:none;margin-top:4px;padding:5px 8px;font-size:13px}
 .due{font-size:12.5px;font-weight:650;color:var(--muted)}.due.late{color:var(--late)}.due.today{color:#b45309}.due.ok{color:var(--ok-fg)}
 .field.internal textarea{background:color-mix(in srgb,#f59e0b 8%,var(--surface));border-style:dashed}
 /* extra emails/phones and "add new" in dropdowns */
-.points{display:flex;flex-direction:column;gap:6px;align-items:flex-start}.pt{display:grid;grid-template-columns:92px 1fr 1.6fr auto;gap:6px;align-items:center;width:100%}.pt select,.pt input{min-width:0}
-@media (max-width:560px){.pt{grid-template-columns:1fr 1fr auto}.pt .ptv{grid-column:1/3}}
 .addnew{display:flex;gap:6px;align-items:center}.addnew input{flex:1}
 details.listed{border-top:1px solid var(--border);padding:8px 0}details.listed summary{cursor:pointer;font-weight:600}details.listed summary .muted{font-weight:400;margin-left:8px;font-size:12.5px}
 details.listed textarea{margin:8px 0}details.listed .row{display:flex;gap:8px}
@@ -1092,3 +1090,22 @@ table.items td.a{vertical-align:top;padding-top:16px}
 .stsum>div{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--border);border-radius:10px}
 .stsum b{font-size:17px}
 @media (max-width:700px){.stsum{grid-template-columns:1fr 1fr}}
+
+/* phone numbers, emails and addresses (grouped rows with labels) */
+.methods{display:flex;flex-direction:column;gap:18px}
+.mgroup{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.mhead{display:flex;gap:12px;align-items:baseline;width:100%;font-weight:600;font-size:13.5px}
+.mhead .link{font-weight:400;font-size:12.5px;margin-left:auto}
+.mrows{display:flex;flex-direction:column;gap:8px;width:100%}
+.mrows:empty{display:none}
+.mrow{display:grid;grid-template-columns:130px minmax(0,1fr) auto auto;gap:8px;align-items:center;width:100%}
+.mrow.addr{grid-template-columns:130px minmax(0,1fr) auto;align-items:start}
+.mrow .mrm{padding:6px 8px;color:var(--muted)}
+.mprim{display:flex;gap:5px;align-items:center;font-size:13px;color:var(--muted);margin:0;white-space:nowrap}
+.mprim input{width:auto;margin:0}
+.maddr{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.maddr [data-part=street],.maddr [data-part=address2]{grid-column:1/-1}
+.lbledit{display:flex;flex-direction:column;gap:6px;width:100%;max-width:420px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface2)}
+.lbledit label{font-size:12.5px;color:var(--muted);font-weight:400}
+.mval .mlbl{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--surface2);border:1px solid var(--border);font-size:11.5px;color:var(--muted);vertical-align:1px}
+@media (max-width:560px){.mrow{grid-template-columns:1fr auto auto}.mrow .mv{grid-column:1/-1;grid-row:2}.mrow.addr{grid-template-columns:1fr auto}.mrow.addr .maddr{grid-column:1/-1}}

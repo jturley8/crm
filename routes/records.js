@@ -7,7 +7,7 @@ const {
 } = ctx;
 // ---------- generic CRUD ----------
 const SCHEMAS = {
-  contacts: { company_id: S.fk('companies'), name: S.str(200, true), company: S.str(200), email: S.email, phone: S.str(60), address: S.str(1000), country: v => countryCode(v), currency: S.enm(...CURRENCIES), locale: S.enm(...LOCALES),
+  contacts: { company_id: S.fk('companies'), name: S.str(200, true), company: S.str(200), email: S.email, phone: S.str(60), email_label: S.str(30), phone_label: S.str(30), address: S.str(1000), country: v => countryCode(v), currency: S.enm(...CURRENCIES), locale: S.enm(...LOCALES),
     tax_id: S.str(60), rate: S.int(0, 1e9), terms_days: S.int(0, 365, true), status: v => { if (blank(v)) return undefined; const ok = ctx.contactStatuses().find(x => x.toLowerCase() === String(v).trim().toLowerCase()); if (!ok) throw bad(`"${v}" is not one of your contact statuses`); return ok; }, notes: S.str(10000),
     organization_id: S.fk('organizations', true), job_title: S.str(120), first_name: S.str(100), last_name: S.str(100), street: S.str(300), address2: S.str(300), city: S.str(100), region: S.str(100), postcode: S.str(20), tags: S.tags, custom: S.custom },
   projects: { contact_id: S.fk('contacts'), name: S.str(200, true), status: S.enm('proposed', 'active', 'on_hold', 'done'), rate: S.int(0, 1e9), budget: S.int(0, 1e12), start_date: S.date(true), due_date: S.date(true), notes: S.str(10000),
@@ -170,7 +170,7 @@ api.get('/organizations/:id', wrap((req, res) => {
   if (!can(u, 'contacts')) o.notes = '';
   res.json(o);
 }));
-const ORG_SCHEMA = { name: S.str(200, true), website: S.str(200), phone: S.str(60), address: S.str(1000), street: S.str(300), address2: S.str(300), city: S.str(100), region: S.str(100), postcode: S.str(20), country: v => countryCode(v), tax_id: S.str(60), notes: S.str(10000) };
+const ORG_SCHEMA = { name: S.str(200, true), website: S.str(200), phone: S.str(60), phone_label: S.str(30), address: S.str(1000), street: S.str(300), address2: S.str(300), city: S.str(100), region: S.str(100), postcode: S.str(20), country: v => countryCode(v), tax_id: S.str(60), notes: S.str(10000) };
 api.post('/organizations', wrap((req, res) => {
   const d = clean(req.body, ORG_SCHEMA), pts = req.body.points !== undefined ? ctx.cleanPoints(req.body.points, d.country) : null; if (!d.name || !d.name.trim()) throw bad('name is required');
   if ('phone' in d) d.phone = fmtPhone(d.phone, d.country);
@@ -260,6 +260,7 @@ api.post('/contacts/merge', wrap((req, res) => {
 // ---------- vCard (.vcf): send a contact to someone, or import into Apple / Google / Outlook contacts ----------
 const vEsc = v => String(v ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
 const vFold = line => { const out = []; let cur = ''; for (const ch of line) { if (Buffer.byteLength(cur + ch) > 74) { out.push(cur); cur = ' ' + ch; } else cur += ch; } out.push(cur); return out.join('\r\n'); };
+const extraAdr = (L, pts) => { for (const x of pts) if (x.kind === 'address') { const a = ctx.addrOf(x.value), l = String(x.label || '').toLowerCase(), t = /home/.test(l) ? 'HOME' : 'WORK'; L.push(`ADR;TYPE=${t}${x.label && !/^(work|home)$/i.test(x.label) ? `;X-LABEL=${vEsc(x.label)}` : ''}:;;${vEsc([a.street, a.address2].filter(Boolean).join(', '))};${vEsc(a.city)};${vEsc(a.region)};${vEsc(a.postcode)};${vEsc(a.country && a.country !== 'other' ? a.country : '')}`); } };
 function vcardOf(c, pts = ctx.pointsOf('contact', c.id), uid = 'crm-contact-') {
   const org = c.organization_id ? db.prepare('SELECT name FROM organizations WHERE id=?').get(c.organization_id) : null;
   const first = c.first_name || '', last = c.last_name || (first ? '' : c.name || '');
@@ -269,10 +270,11 @@ function vcardOf(c, pts = ctx.pointsOf('contact', c.id), uid = 'crm-contact-') {
   const type = (kind, label) => { const l = String(label || '').toLowerCase(), t = [kind === 'email' ? 'INTERNET' : null, /home/.test(l) ? 'HOME' : /work|office|accounts|assistant/.test(l) || !l ? 'WORK' : null, kind === 'phone' && /mobile|cell/.test(l) ? 'CELL' : null].filter(Boolean); return t.length ? ';TYPE=' + t.join(',') : ''; };
   const seen = new Set();
   const add = (kind, value, label) => { const v = String(value || '').trim(); if (!v || seen.has(kind + v.toLowerCase())) return; seen.add(kind + v.toLowerCase()); L.push(`${kind === 'email' ? 'EMAIL' : 'TEL'}${type(kind, label)}${label && !/^(work|home|mobile|cell)$/i.test(label) ? `;X-LABEL=${vEsc(label)}` : ''}:${kind === 'email' ? v : vEsc(v)}`); };
-  add('email', c.email, 'Work'); add('phone', c.phone, 'Work'); for (const x of pts) add(x.kind, x.value, x.label);
+  add('email', c.email, c.email_label || 'Work'); add('phone', c.phone, c.phone_label || 'Work'); for (const x of pts) if (x.kind !== 'address') add(x.kind, x.value, x.label);
   const street = [c.street, c.address2].filter(Boolean).join(', ');
   if (street || c.city || c.region || c.postcode) L.push(`ADR;TYPE=WORK:;;${vEsc(street)};${vEsc(c.city)};${vEsc(c.region)};${vEsc(c.postcode)};${vEsc(c.country && c.country !== 'other' ? c.country : '')}`);
   else if (c.address) L.push(`ADR;TYPE=WORK:;;${vEsc(String(c.address).replace(/\r?\n/g, ', '))};;;;`);
+  extraAdr(L, pts);
   if (c.notes) L.push(`NOTE:${vEsc(c.notes)}`);
   L.push('END:VCARD'); return L.map(vFold).join('\r\n');
 }
@@ -280,10 +282,12 @@ const vcardFile = (res, name, cards) => { res.set({ 'Content-Type': 'text/vcard;
 function vcardOfOrg(o) {          // an organization as a company card (shows as a company in Apple / Google contacts)
   const L = ['BEGIN:VCARD', 'VERSION:3.0', `UID:crm-organization-${o.id}`, `FN:${vEsc(o.name)}`, `N:;;;;`, `ORG:${vEsc(o.name)}`, 'X-ABShowAs:COMPANY'];
   const seen = new Set(), add = (kind, value, label) => { const v = String(value || '').trim(); if (!v || seen.has(kind + v.toLowerCase())) return; seen.add(kind + v.toLowerCase()); const l = String(label || '').toLowerCase(), t = /home/.test(l) ? 'HOME' : kind === 'phone' && /mobile|cell/.test(l) ? 'CELL' : 'WORK'; L.push(`${kind === 'email' ? 'EMAIL;TYPE=INTERNET,' + t : 'TEL;TYPE=' + t}${label && !/^(work|home|mobile|cell)$/i.test(label) ? `;X-LABEL=${vEsc(label)}` : ''}:${kind === 'email' ? v : vEsc(v)}`); };
-  add('phone', o.phone, 'Work'); for (const x of ctx.pointsOf('organization', o.id)) add(x.kind, x.value, x.label);
+  const opts = ctx.pointsOf('organization', o.id);
+  add('phone', o.phone, o.phone_label || 'Work'); for (const x of opts) if (x.kind !== 'address') add(x.kind, x.value, x.label);
   const street = [o.street, o.address2].filter(Boolean).join(', ');
   if (street || o.city || o.region || o.postcode) L.push(`ADR;TYPE=WORK:;;${vEsc(street)};${vEsc(o.city)};${vEsc(o.region)};${vEsc(o.postcode)};${vEsc(o.country && o.country !== 'other' ? o.country : '')}`);
   else if (o.address) L.push(`ADR;TYPE=WORK:;;${vEsc(String(o.address).replace(/\r?\n/g, ', '))};;;;`);
+  extraAdr(L, opts);
   if (o.website) L.push(`URL:${vEsc(o.website)}`);
   if (o.notes) L.push(`NOTE:${vEsc(o.notes)}`);
   L.push('END:VCARD'); return L.map(vFold).join('\r\n');

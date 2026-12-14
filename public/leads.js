@@ -19,7 +19,9 @@ const LIST_META = {
   expense_categories: ['Expense categories', 'Used on the Expenses page'],
   payment_methods: ['Payment methods', 'Offered when you record a payment'],
   tax_labels: ['Tax labels', 'Suggested on invoices and quotes'],
-  point_labels: ['Labels for extra emails and phones', 'Work, Mobile, Home…'],
+  phone_labels: ['Phone labels', 'Mobile, Work, Main…'],
+  email_labels: ['Email labels', 'Work, Personal, Accounts…'],
+  address_labels: ['Address labels', 'Billing, Office, Home…'],
   contact_statuses: ['Contact statuses', 'lead, client and inactive stay; add your own such as prospect, vendor or past client'],
 };
 async function loadLists() { try { const r = await get('/lists', true); LISTS = r.lists; CFIELDS = r.custom_fields || []; if (r.countries) COUNTRIES = r.countries; } catch { LISTS = LISTS || {}; } }
@@ -30,38 +32,103 @@ async function learnList(name, value) {        // a new word typed into a free-t
   if (!value || (LISTS[name] || []).some(x => x.toLowerCase() === value.toLowerCase())) return;
   try { LISTS[name] = (await post(`/lists/${name}/add`, { value })).items; } catch { }
 }
-function wireManaged(form) {                   // "+ Add new…" inside a dropdown, and the extra email/phone rows
-  form.querySelectorAll('select[data-managed]').forEach(sel => {
-    let last = sel.value; const name = sel.dataset.managed;
-    sel.addEventListener('change', e => {
-      if (sel.value !== '__add__') { last = sel.value; return; }
-      e.stopPropagation();
-      const box = document.createElement('span'); box.className = 'addnew';
-      box.innerHTML = '<input placeholder="Type the new choice" maxlength="60" aria-label="New choice"><button type="button" class="btn sm primary">Add</button><button type="button" class="btn sm">Cancel</button>';
-      sel.hidden = true; sel.after(box); const inp = box.querySelector('input'); inp.focus();
-      let busy = false;
-      const finish = async ok => {
-        if (busy) return; busy = true; const v = inp.value.trim();
-        if (ok && v) {
-          try { const r = await post(`/lists/${name}/add`, { value: v }); LISTS[name] = r.items; sel.innerHTML = managedOptions(name, r.value); sel.value = r.value; last = r.value; }
-          catch (err) { toast(err.message, true); sel.value = last; }
-        } else sel.value = last;
-        box.remove(); sel.hidden = false; sel.focus();
-      };
-      const [add, cancel] = box.querySelectorAll('button');
-      add.onclick = () => finish(true); cancel.onclick = () => finish(false);
-      inp.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); finish(true); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finish(false); } };
-    });
-  });
+function wireManaged(form) {                   // "+ Add new…" inside a dropdown (also in rows added later), and the phone / email / address rows
+  form.addEventListener('focusin', e => { const sel = e.target.closest('select[data-managed]'); if (sel && sel.value !== '__add__') sel.dataset.last = sel.value; });
+  form.addEventListener('change', e => {
+    const sel = e.target.closest('select[data-managed]'); if (!sel) return;
+    if (sel.value !== '__add__') { sel.dataset.last = sel.value; return; }
+    e.stopPropagation();
+    const name = sel.dataset.managed, last = sel.dataset.last ?? '';
+    const box = document.createElement('span'); box.className = 'addnew';
+    box.innerHTML = '<input placeholder="Type the new choice" maxlength="60" aria-label="New choice"><button type="button" class="btn sm primary">Add</button><button type="button" class="btn sm">Cancel</button>';
+    sel.hidden = true; sel.after(box); const inp = box.querySelector('input'); inp.focus();
+    let busy = false;
+    const finish = async ok => {
+      if (busy) return; busy = true; const v = inp.value.trim();
+      if (ok && v) {
+        try { const r = await post(`/lists/${name}/add`, { value: v }); LISTS[name] = r.items; sel.innerHTML = managedOptions(name, r.value); sel.value = r.value; sel.dataset.last = r.value; }
+        catch (err) { toast(err.message, true); sel.value = last; }
+      } else sel.value = last;
+      box.remove(); sel.hidden = false; sel.focus();
+    };
+    const [add, cancel] = box.querySelectorAll('button');
+    add.onclick = () => finish(true); cancel.onclick = () => finish(false);
+    inp.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); finish(true); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finish(false); } };
+  }, true);
   form.addEventListener('click', e => {
-    const add = e.target.closest('[data-addpt]'), rm = e.target.closest('[data-rmpt]');
-    if (add) { add.insertAdjacentHTML('beforebegin', ptRow({ kind: 'email' })); add.previousElementSibling.querySelector('.ptv').focus(); }
-    if (rm) rm.closest('.pt').remove();
+    const add = e.target.closest('[data-addm]'), rm = e.target.closest('[data-rmm]'), ed = e.target.closest('[data-editlbl]');
+    if (add) {
+      const g = add.closest('.mgroup'), rows = g.querySelector('.mrows');
+      rows.insertAdjacentHTML('beforeend', methodRow(add.dataset.addm, {}, g.dataset.prim === '1', !rows.children.length));
+      rows.lastElementChild.querySelector('.mv, input').focus();
+    }
+    if (rm) { const g = rm.closest('.mgroup'), row = rm.closest('.mrow'), was = row.querySelector('.mprim input')?.checked; row.remove(); if (was) { const r = g.querySelector('.mprim input'); if (r) r.checked = true; } }
+    if (ed) {
+      const name = ed.dataset.editlbl, g = ed.closest('.mgroup'), open = g.querySelector('.lbledit');
+      if (open) return open.remove();
+      g.querySelector('.mhead').insertAdjacentHTML('afterend', `<div class="lbledit"><label for="le_${name}">One label per line. Removing a label here doesn't change entries that already use it.</label><textarea id="le_${name}" rows="5">${esc((LISTS[name] || []).join('\n'))}</textarea><div><button type="button" class="btn sm primary" data-lsave>Save labels</button> <button type="button" class="btn sm" data-lcancel>Cancel</button></div></div>`);
+      g.querySelector('.lbledit textarea').focus();
+    }
+    const ls = e.target.closest('[data-lsave]'), lc = e.target.closest('[data-lcancel]');
+    if (lc) lc.closest('.lbledit').remove();
+    if (ls) (async () => {
+      const box = ls.closest('.lbledit'), name = box.closest('.mgroup').querySelector('[data-editlbl]').dataset.editlbl;
+      try { const r = await put('/lists/' + name, { items: box.querySelector('textarea').value.split('\n') }); LISTS[name] = r.items; }
+      catch (err) { return toast(err.message, true); }
+      form.querySelectorAll(`select[data-managed="${name}"]`).forEach(sel => { const v = sel.value; sel.innerHTML = managedOptions(name, v); sel.value = v; });
+      box.remove(); toast('Labels saved');
+    })();
   });
-  form.addEventListener('change', e => { const sel = e.target.closest('.pt select'); if (sel) sel.closest('.pt').querySelector('.ptv').placeholder = sel.value === 'phone' ? 'Phone number' : 'Email address'; });
+  form.addEventListener('change', e => { const r = e.target.closest('.mprim input'); if (r) r.closest('.mrows').querySelectorAll('.mprim input').forEach(x => { if (x !== r) x.checked = false; }); });
 }
-const ptRow = (p = {}) => `<div class="pt"><select aria-label="Type"><option value="email" ${p.kind !== 'phone' ? 'selected' : ''}>Email</option><option value="phone" ${p.kind === 'phone' ? 'selected' : ''}>Phone</option></select><input class="ptl" list="dl_ptlabel" maxlength="30" placeholder="Label (work, mobile…)" value="${esc(p.label || '')}" aria-label="Label"><input class="ptv" maxlength="200" placeholder="${p.kind === 'phone' ? 'Phone number' : 'Email address'}" value="${esc(p.value || '')}" aria-label="Value"><button type="button" class="link" data-rmpt aria-label="Remove">✕</button></div>`;
-const pointRows = pts => (pts || []).map(p => `<div>${esc(p.label || (p.kind === 'email' ? 'Email' : 'Phone'))}</div><div>${p.kind === 'email' ? `<a href="mailto:${esc(p.value)}">${esc(p.value)}</a>` : telA(p.value)}</div>`).join('');
+
+/* ---------- phones, emails and addresses: grouped rows with labels, like phone and email address books ---------- */
+const LBL_LIST = { phone: 'phone_labels', email: 'email_labels', address: 'address_labels' };
+const KIND_NAME = { phone: 'Phone', email: 'Email', address: 'Address' }, KIND_PLURAL = { phone: 'Phone numbers', email: 'Email addresses', address: 'Other addresses' };
+const parseAddr = v => { if (v && typeof v === 'object') return v; try { return JSON.parse(v || '{}') || {}; } catch { return { street: String(v || '') }; } };
+const addrText = (a, home) => [a.street, a.address2, [a.city, [a.region, a.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', '), a.country && a.country !== 'other' && a.country !== home ? cname(a.country) : ''].filter(Boolean).join('\n');
+const defLabel = k => listOf(LBL_LIST[k]).find(x => k !== 'address' || x !== 'Billing') || '';   // the main address is the billing one, so another address starts as something else
+function methodRow(k, p = {}, prim = false, isPrim = false) {
+  const lab = p.label || defLabel(k), sel = `<select class="ml" data-managed="${LBL_LIST[k]}" aria-label="Label">${managedOptions(LBL_LIST[k], lab)}</select>`, rm = `<button type="button" class="link mrm" data-rmm aria-label="Remove">✕</button>`;
+  if (k === 'address') {
+    const a = parseAddr(p.value);
+    return `<div class="mrow addr" data-kind="address">${sel}<div class="maddr"><input class="ma" data-part="street" placeholder="Street address" value="${esc(a.street || '')}" aria-label="Street"><input class="ma" data-part="address2" placeholder="Apartment, suite, floor" value="${esc(a.address2 || '')}" aria-label="Address line 2"><input class="ma" data-part="city" placeholder="City" value="${esc(a.city || '')}" aria-label="City"><input class="ma" data-part="region" placeholder="State / county" value="${esc(a.region || '')}" aria-label="State or county"><input class="ma" data-part="postcode" placeholder="ZIP / postcode" value="${esc(a.postcode || '')}" aria-label="ZIP or postcode"><select class="ma" data-part="country" aria-label="Country"><option value="">Country</option>${COUNTRIES.map(([c, n]) => `<option value="${esc(c)}" ${c === a.country ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>${rm}</div>`;
+  }
+  return `<div class="mrow" data-kind="${k}">${sel}<input class="mv" type="${k === 'email' ? 'email' : 'tel'}" maxlength="200" placeholder="${k === 'email' ? 'name@example.com' : 'Phone number'}" value="${esc(p.value || '')}" aria-label="${KIND_NAME[k]}">${prim ? `<label class="mprim" title="The main ${k === 'email' ? 'email: invoices and messages go here' : 'number'}"><input type="radio" ${isPrim ? 'checked' : ''}> Main</label>` : ''}${rm}</div>`;
+}
+// f.kinds: which groups; f.primary: { phone: ['phone', 'phone_label'], … } the record's own main columns
+function methodsInput(f, vals) {
+  const pts = Array.isArray(vals.points) ? vals.points : [];
+  return `<div class="methods">${f.kinds.map(k => {
+    const pc = f.primary && f.primary[k], rows = [...(pc && vals[pc[0]] ? [{ kind: k, value: vals[pc[0]], label: vals[pc[1]] }] : []), ...pts.filter(p => p.kind === k)];
+    return `<div class="mgroup" data-kind="${k}" data-prim="${pc ? 1 : 0}"><div class="mhead"><span>${f.kinds.length === 1 && f.title ? esc(f.title) : KIND_PLURAL[k]}</span><button type="button" class="link" data-editlbl="${LBL_LIST[k]}">Edit labels</button></div>
+      <div class="mrows">${rows.map((p, n) => methodRow(k, p, !!pc, !!pc && n === 0)).join('')}</div>
+      <button type="button" class="btn sm" data-addm="${k}">+ Add ${k === 'address' ? 'an address' : k === 'email' ? 'an email' : 'a phone number'}</button></div>`;
+  }).join('')}</div>`;
+}
+function methodsRead(f, form, out) {             // the main rows go to the record's own columns; the rest are extra points
+  out.points = out.points || [];
+  for (const k of f.kinds) {
+    const g = form.querySelector(`.mgroup[data-kind="${k}"]`); if (!g) continue;
+    const rows = [...g.querySelectorAll('.mrow')].map(r => {
+      const label = r.querySelector('.ml').value === '__add__' ? '' : r.querySelector('.ml').value;
+      if (k === 'address') { const v = {}; r.querySelectorAll('.ma').forEach(i => { if (i.value.trim()) v[i.dataset.part] = i.value.trim(); }); return Object.keys(v).some(x => x !== 'country') ? { kind: k, label, value: v } : null; }
+      const v = r.querySelector('.mv').value.trim(); return v ? { kind: k, label, value: v, main: !!r.querySelector('.mprim input')?.checked } : null;
+    }).filter(Boolean);
+    const pc = f.primary && f.primary[k];
+    if (pc) { const m = rows.find(r => r.main) || rows[0]; out[pc[0]] = m ? m.value : ''; out[pc[1]] = m ? m.label : ''; rows.splice(rows.indexOf(m), m ? 1 : 0); }
+    out.points.push(...rows.map(({ kind, label, value }) => ({ kind, label, value })));
+  }
+}
+// on a record's page: every phone, email and address with its label, the main one first
+function methodRows(main, points, kinds = ['phone', 'email', 'address'], home = '') {
+  const items = [...main.filter(m => m.value), ...(points || [])];
+  return kinds.map(k => items.filter(i => i.kind === k).map((i, n) => {
+    const lbl = i.label ? ` <span class="mlbl">${esc(i.label)}</span>` : '';
+    const val = k === 'email' ? `<a href="mailto:${esc(i.value)}">${esc(i.value)}</a>` : k === 'phone' ? telA(i.value) : `<span style="white-space:pre-line">${esc(typeof i.value === 'string' && !i.value.startsWith('{') ? i.value : addrText(parseAddr(i.value), home))}</span>`;
+    return `<div>${n ? '' : KIND_NAME[k]}</div><div class="mval">${val}${lbl}</div>`;
+  }).join('')).join('');
+}
 
 /* ---------- stages ---------- */
 const STAGES = [['new', 'New'], ['contacted', 'Contacted'], ['meeting', 'Meeting'], ['proposal', 'Proposal'], ['won', 'Won'], ['lost', 'Lost']];
@@ -221,7 +288,7 @@ async function editDeal(d = {}) {
     { name: 'title', label: 'What is it for? (optional, we will name it after the lead)' },
     ...(fresh ? [{ name: 'contact_id', label: 'Existing contact', type: 'select', options: [['', '— New person —'], ...people.map(c => [c.id, clientLabel(c)])] }] : []),
     ...NAME_FIELDS('lead_'), { name: 'lead_company', label: 'Company' }, { name: 'lead_email', label: 'Email', type: 'email' }, { name: 'lead_phone', label: 'Phone' },
-    ...(d.contact_id ? [] : [{ name: 'points', label: 'More emails and phone numbers', type: 'points' }]),
+    ...(d.contact_id ? [] : [{ name: 'points', label: 'More emails and phone numbers', type: 'methods', kinds: ['phone', 'email'] }]),
     { name: 'value', label: 'Estimated value', type: 'money' }, { name: 'currency', label: 'Currency', type: 'select', options: CURRENCIES },
     { name: 'source', label: 'Where did it come from?', type: 'select', managed: 'lead_sources' }, { name: 'stage', label: 'Stage', type: 'select', options: STAGES.map(([k, l]) => [k, l]) },
     { name: 'expected_close', label: 'Expected close date', type: 'date' }, { name: 'next_step', label: 'Next step' }, { name: 'next_step_date', label: 'Next step date', type: 'date' },
@@ -232,7 +299,6 @@ async function editDeal(d = {}) {
   });
   if (!v) return;
   cfPack(v); v.contact_id = v.contact_id ? +v.contact_id : null; if (!fresh) delete v.contact_id;
-  for (const x of v.points || []) learnList('point_labels', x.label);
   if (!v.title.trim() && !v.lead_first_name.trim() && !v.lead_last_name.trim() && !v.lead_company.trim()) return toast('Add a name, a company or a title', true);
   if (fresh) return (await post('/deals', v)).id;
   if (v.stage !== d.stage && v.stage === 'lost' && !d.lost_reason) { const r = await askLost({ ...d, title: v.title || d.title }); if (r === null) return; v.lost_reason = r; }
@@ -306,7 +372,7 @@ async function dealView(id) {
   ${steps}
   <div class="sumstrip"><div><span>Value</span><b>${d.value ? money(d.value, d.currency) : '—'}</b></div><div><span>Expected close</span><b>${d.expected_close ? esc(fdate(d.expected_close, L)) : '—'}</b></div><div><span>Source</span><b>${esc(d.source || '—')}</b></div><div><span>${d.open ? 'In this stage' : d.stage === 'won' ? 'Won' : 'Lost'}</span><b>${d.open ? d.days_in_stage + (d.days_in_stage === 1 ? ' day' : ' days') : esc(fdate((d.closed_at || '').slice(0, 10), L))}</b></div></div>
   ${d.stage === 'lost' ? `<div class="card"><b>Lost</b>${d.lost_reason ? ' · ' + esc(d.lost_reason) : ''}</div>` : ''}
-  <div class="two"><div class="card"><div class="kv"><div>Who</div><div>${d.contact_id ? `<a href="#/contact/${d.contact_id}">${esc(d.who)}</a>` : esc(d.lead_name) || '<span class="muted">—</span>'}</div><div>Company</div><div>${d.organization_id ? `<a href="#/organization/${d.organization_id}">${esc(d.org)}</a>` : esc(d.lead_company) || '<span class="muted">—</span>'}</div><div>Email</div><div>${d.email ? `<a href="mailto:${esc(d.email)}">${esc(d.email)}</a>` : ''}</div><div>Phone</div><div>${d.lead_phone ? `<a href="tel:${telHref(d.lead_phone)}">${esc(d.lead_phone)}</a>` : ''}</div>${pointRows(d.points)}${detailRows(d)}</div>${d.contact_id ? '' : '<p class="muted" style="margin:10px 0 0">Not in your contacts yet. It is added automatically when you win the lead or create a quote.</p>'}</div>
+  <div class="two"><div class="card"><div class="kv"><div>Who</div><div>${d.contact_id ? `<a href="#/contact/${d.contact_id}">${esc(d.who)}</a>` : esc(d.lead_name) || '<span class="muted">—</span>'}</div><div>Company</div><div>${d.organization_id ? `<a href="#/organization/${d.organization_id}">${esc(d.org)}</a>` : esc(d.lead_company) || '<span class="muted">—</span>'}</div>${methodRows([{ kind: 'phone', value: d.lead_phone, label: d.phone_label }, { kind: 'email', value: d.email, label: d.email_label }], d.points) || '<div>Contact</div><div class="muted">No phone or email yet</div>'}${detailRows(d)}</div>${d.contact_id ? '' : '<p class="muted" style="margin:10px 0 0">Not in your contacts yet. It is added automatically when you win the lead or create a quote.</p>'}</div>
   <div class="card"><b>Next step</b>${d.open && edit ? `<form id="nextForm" class="nextform"><input name="next_step" value="${esc(d.next_step)}" placeholder="e.g. Send proposal, call back on Tuesday" maxlength="300" aria-label="Next step"><input type="date" name="next_step_date" value="${esc(d.next_step_date)}" aria-label="Next step date"><button class="btn sm primary">Save</button></form>${d.overdue ? '<p class="neg" style="margin:8px 0 0">This was due on ' + esc(fdate(d.next_step_date, L)) + '</p>' : d.no_next ? '<p class="muted" style="margin:8px 0 0">A lead without a next step tends to go cold.</p>' : ''}` : `<p>${esc(d.next_step) || '<span class="muted">—</span>'}</p>`}</div></div>
   ${notesCard({ deal_id: d.id }, d.activities, { locale: L })}${filesCard('deal', d.id)}
   ${edit ? '<p><button class="btn danger sm" id="del">Delete lead</button></p>' : ''}`);

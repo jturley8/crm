@@ -496,6 +496,7 @@ addCol('quotes', 'internal_notes', "TEXT DEFAULT ''");
 for (const t of ['invoice_items', 'quote_items']) { addCol(t, 'disc_pct', 'REAL DEFAULT 0'); addCol(t, 'disc_amt', 'INTEGER DEFAULT 0'); }
 for (const t of ['invoice_items', 'quote_items', 'credit_items']) addCol(t, 'notax', 'INTEGER DEFAULT 0');
 for (const t of ['invoices', 'quotes']) { addCol(t, 'discount_pct', 'REAL DEFAULT 0'); addCol(t, 'discount_amt', 'INTEGER DEFAULT 0'); }
+for (const [t, cols] of [['contacts', ['email_label', 'phone_label']], ['organizations', ['phone_label']], ['deals', ['email_label', 'phone_label']]]) for (const c of cols) addCol(t, c, "TEXT DEFAULT ''");   // labels for the main email / phone (Work, Mobile…)
 addCol('invoices', 'send_on', "TEXT DEFAULT ''"); addCol('invoices', 'send_mail', "TEXT DEFAULT ''");   // scheduled sending: the date, and the message as composed (JSON)
 const getCompany = id => db.prepare('SELECT * FROM companies WHERE id=?').get(id) || db.prepare('SELECT * FROM companies ORDER BY id LIMIT 1').get();
 const getSettings = () => Object.fromEntries(db.prepare('SELECT key,value FROM settings').all().map(r => [r.key, r.value]));

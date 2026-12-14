@@ -11,7 +11,7 @@ const STAGES = ['new', 'contacted', 'meeting', 'proposal', 'won', 'lost'], OPEN_
 const STAGE_LABEL = { new: 'New', contacted: 'Contacted', meeting: 'Meeting', proposal: 'Proposal', won: 'Won', lost: 'Lost' };
 const STAGE_PROB = { new: 0.1, contacted: 0.2, meeting: 0.4, proposal: 0.6 };      // rough odds, only used for the weighted forecast
 const DEAL_SCHEMA = { title: S.str(200), stage: S.enm(...STAGES), contact_id: S.fk('contacts', true), organization_id: S.fk('organizations', true),
-  lead_name: S.str(200), lead_first_name: S.str(100), lead_last_name: S.str(100), lead_email: S.email, lead_phone: S.str(60), lead_company: S.str(200), value: S.int(0, 1e12), currency: S.enm(...CURRENCIES),
+  lead_name: S.str(200), lead_first_name: S.str(100), lead_last_name: S.str(100), lead_email: S.email, lead_phone: S.str(60), email_label: S.str(30), phone_label: S.str(30), lead_company: S.str(200), value: S.int(0, 1e12), currency: S.enm(...CURRENCIES),
   source: S.str(60), expected_close: S.date(true), next_step: S.str(300), next_step_date: S.date(true), lost_reason: S.str(200), notes: S.str(10000), company_id: S.fk('companies', true), tags: S.tags, custom: S.custom };
 const DEAL_SQL = `SELECT d.*, c.name AS contact_name, c.first_name AS contact_first, c.last_name AS contact_last, c.email AS contact_email, o.name AS org_name, q.number AS quote_number, q.status AS quote_status, p.name AS project_name
   FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id LEFT JOIN organizations o ON o.id=d.organization_id LEFT JOIN quotes q ON q.id=d.quote_id LEFT JOIN projects p ON p.id=d.project_id`;
