@@ -1290,3 +1290,17 @@ body.withlpv .savebar{right:var(--lpvw,min(46vw,640px))}
 #livepv .lpvgrip::after{content:"";position:absolute;left:4px;top:50%;width:2px;height:40px;margin-top:-20px;border-radius:2px;background:var(--border);transition:background .15s}
 #livepv .lpvgrip:hover::after,#livepv .lpvgrip:focus-visible::after,body.lpvdrag #livepv .lpvgrip::after{background:var(--accent,#0a7a4f);height:100%;top:0;margin-top:0}
 body.lpvdrag{cursor:col-resize;user-select:none}body.lpvdrag #livepv iframe{pointer-events:none}
+
+/* sign-in: forgot password, choose a new password */
+.login-forgot{text-align:right;margin:8px 0 -4px;font-size:13.5px}
+.login-forgot a,.login-foot a{color:var(--accent);text-decoration:none}.login-forgot a:hover,.login-foot a:hover{text-decoration:underline}
+.login-ok{margin:14px 0 0;padding:10px 12px;border-radius:var(--r-ctl);background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--text);font-size:13.5px;text-align:left;line-height:1.45}
+.login-ok.hidden{display:none}
+#pwCard .pwc-who{margin:-10px 0 18px;font-size:14px;color:var(--muted)}#pwCard .pwc-who b{color:var(--text)}
+#pwCard .pwc-done{font-size:14.5px;line-height:1.55;text-align:left;margin:0 0 6px}
+.pwhint{min-height:18px;margin:6px 0 0;font-size:12.5px;color:var(--muted);text-align:left}.pwhint.ok{color:var(--accent)}.pwhint.bad{color:var(--danger)}
+/* new password + type it again, in forms */
+.npw{display:grid;gap:8px}.npw .npwrow{position:relative}.npw .npwrow input{width:100%;padding-right:58px}
+.npw .npwshow{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--accent);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;padding:4px 6px}
+.emailstat{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:-4px}.emailstat .mailstat{display:inline-block;margin:0;padding:4px 10px;font-size:13px}
+.mailstat.warn{background:color-mix(in srgb,#d97706 12%,transparent);color:var(--text);border-radius:var(--r-ctl)}

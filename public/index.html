@@ -20,12 +20,24 @@
     <label class="login-field" style="margin-top:12px"><span>Password</span>
       <div class="pw-wrap"><input type="password" id="pw" placeholder="Enter your password" autofocus autocomplete="current-password"><button type="button" id="pwToggle" class="pw-toggle" aria-label="Show password" tabindex="-1">Show</button></div>
     </label>
+    <div class="login-forgot"><a href="#" id="forgotLink">Forgot password?</a></div>
     <label class="login-field hidden" id="codeRow" style="margin-top:12px"><span>Authenticator code (or a recovery code)</span><input type="text" id="code" class="login-input" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" placeholder="123456"></label>
+    <div id="loginNote" class="login-ok hidden" role="status"></div>
     <div id="loginErr" class="login-err" role="alert"></div>
     <button class="login-btn" id="loginBtn">Sign in</button>
     <div id="ssoRow" class="sso hidden"><div class="sso-or"><span>or</span></div><a class="sso-btn hidden" id="ssoGoogle" href="/auth/google/start">Sign in with Google</a><a class="sso-btn hidden" id="ssoMicrosoft" href="/auth/microsoft/start">Sign in with Microsoft</a></div>
     <p class="login-foot">Contacts, projects, time, quotes and invoices.</p>
     <p class="login-maker">A <a href="https://boxtobox.tech" target="_blank" rel="noopener">BoxToBox.tech</a> solution</p>
+  </form>
+  <!-- forgot password / choose a new password (from an emailed link) / email confirmed -->
+  <form id="pwCard" class="login-card hidden" novalidate>
+    <div class="login-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+    <h1 id="pwcTitle">Reset your password</h1>
+    <p class="login-sub" id="pwcSub"></p>
+    <div id="pwcBody"></div>
+    <div id="pwcErr" class="login-err" role="alert"></div>
+    <button class="login-btn" id="pwcBtn">Send reset link</button>
+    <p class="login-foot"><a href="#" id="pwcBack">Back to sign in</a></p>
   </form>
 </div>
 <div id="shell" class="hidden">

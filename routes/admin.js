@@ -50,6 +50,7 @@ api.post('/password', wrap((req, res) => {
   const me = authUser(req), row = db.prepare('SELECT * FROM users WHERE id=?').get(me.id);
   if (!bcrypt.compareSync(String(req.body.current || ''), row.password_hash)) throw bad('Current password is wrong', 401);
   if (String(req.body.next || '').length < 10) throw bad('Use at least 10 characters');
+  if (req.body.confirm !== undefined && req.body.confirm !== req.body.next) throw bad('The two new passwords don\'t match');
   db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(req.body.next, 10), me.id);
   db.prepare('DELETE FROM sessions WHERE user_id=? AND token<>?').run(me.id, sha256(cookie(req).sid || ''));   // sign out this person's other devices
   res.json({ ok: true });
@@ -76,7 +77,7 @@ api.get('/account/views', wrap((req, res) => { const u = authUser(req); if (!u.i
 api.put('/account/views', wrap((req, res) => { const u = authUser(req); if (!u.id) throw bad('Sign in to save views', 403); const v = cleanViews(req.body.views); db.prepare('UPDATE users SET saved_views=? WHERE id=?').run(JSON.stringify(v), u.id); res.json(v); }));
 api.get('/account', wrap((req, res) => {
   const u = myRow(req), cur = cookie(req).sid;
-  res.json({ name: u.name, first_name: u.first_name || '', last_name: u.last_name || '', phone: u.phone || '', job_title: u.job_title || '', email: u.email, totp_enabled: !!u.totp_enabled, recovery_left: JSON.parse(u.recovery_codes || '[]').length,
+  res.json({ name: u.name, first_name: u.first_name || '', last_name: u.last_name || '', phone: u.phone || '', job_title: u.job_title || '', email: u.email, email_verified: !!u.email_verified, email_is_address: /@/.test(u.email), can_mail: ctx.canMailLinks(), totp_enabled: !!u.totp_enabled, recovery_left: JSON.parse(u.recovery_codes || '[]').length,
     sessions: db.prepare('SELECT token,created,ip,ua,expires FROM sessions WHERE user_id=? AND expires>? ORDER BY created DESC').all(u.id, Date.now()).map(s => ({ id: s.token.slice(0, 16), created: s.created, ip: s.ip, ua: s.ua, current: !!cur && s.token === sha256(cur) })) });
 }));
 // your own name, email (your sign-in), phone and job title; changing the email needs your current password
@@ -92,7 +93,7 @@ api.put('/account/profile', wrap((req, res) => {
     if (e !== u.email.toLowerCase()) {
       if (!bcrypt.compareSync(String(b.current || ''), u.password_hash)) throw bad('Enter your current password to change your sign-in email', 401);
       if (db.prepare('SELECT 1 FROM users WHERE email=? AND id<>?').get(e, u.id)) throw bad('That email/username is already in use', 409);
-      set.email = e;
+      set.email = e; set.email_verified = 0;      // a new address needs confirming again
     }
   }
   const keys = Object.keys(set);
@@ -130,17 +131,20 @@ const adminCount = (exceptUser = 0) => db.prepare('SELECT COUNT(*) n FROM users 
 const userRow = id => db.prepare('SELECT u.*, g.is_admin FROM users u JOIN user_groups g ON g.id=u.group_id WHERE u.id=?').get(id);
 const cleanLogin = v => { v = String(v ?? '').trim().toLowerCase(); if (!/^[^\s,;:<>"']{2,120}$/.test(v)) throw bad('Enter an email address (or a short username with no spaces)'); return v; };
 const groupJson = g => ({ id: g.id, name: g.name, is_admin: !!g.is_admin, perms: permsOf(g), members: db.prepare('SELECT COUNT(*) n FROM users WHERE group_id=?').get(g.id).n });
-api.get('/users', wrap((req, res) => res.json(db.prepare(`SELECT u.id,u.email,u.name,u.first_name,u.last_name,u.group_id,u.active,u.last_login,u.created_at,u.totp_enabled,g.name AS group_name,g.is_admin FROM users u JOIN user_groups g ON g.id=u.group_id ORDER BY u.name, u.email`).all().map(u => ({ ...u, is_admin: !!u.is_admin, owner: u.id === cfg.ownerId })))));
-api.post('/users', wrap((req, res) => {
+api.get('/users', wrap((req, res) => res.json(db.prepare(`SELECT u.id,u.email,u.name,u.first_name,u.last_name,u.group_id,u.active,u.last_login,u.created_at,u.totp_enabled,u.email_verified,g.name AS group_name,g.is_admin FROM users u JOIN user_groups g ON g.id=u.group_id ORDER BY u.name, u.email`).all().map(u => ({ ...u, is_admin: !!u.is_admin, owner: u.id === cfg.ownerId })))));
+api.post('/users', wrap(async (req, res) => {
   const me = authUser(req), b = req.body, email = cleanLogin(b.email), group = db.prepare('SELECT * FROM user_groups WHERE id=?').get(+b.group_id);
   if (!group) throw bad('Choose a group');
   if (group.is_admin && !me.is_admin) throw bad('Only an administrator can create administrators', 403);
+  const invite = !!b.invite;                    // email them a link to choose their own password instead of typing one here
+  if (invite) { if (!email.includes('@')) throw bad('To send an invitation, the sign-in must be an email address'); if (!ctx.canMailLinks()) throw bad('Email isn\'t set up yet, so an invitation can\'t be sent. Set a password for them instead, or set up email in Settings → Email & payments.'); b.password = token(24); }
   if (String(b.password || '').length < 10) throw bad('Password must be at least 10 characters');
   if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) throw bad('That email/username is already in use', 409);
   const np = {}; for (const k of ['first_name', 'last_name', 'name']) if (b[k] !== undefined) np[k] = S.str(k === 'name' ? 120 : 60)(b[k]) || ''; namePartsOf(np);
   if (!np.name) np.name = email;
   const id = db.prepare('INSERT INTO users (email,name,first_name,last_name,password_hash,group_id,active) VALUES (?,?,?,?,?,?,?)').run(email, np.name, np.first_name || '', np.last_name || '',  bcrypt.hashSync(b.password, 10), group.id, b.active === 0 || b.active === false ? 0 : 1).lastInsertRowid;
-  res.json({ id });
+  if (invite) { try { await ctx.sendUserLink(userRow(id), 'invite'); } catch (e) { return res.json({ id, invited: false, error: 'The account was made, but the invitation could not be sent: ' + explainMailError(e) }); } }
+  res.json({ id, invited: invite });
 }));
 api.put('/users/:id', wrap((req, res) => {
   const me = authUser(req), u = userRow(+req.params.id), b = req.body;
@@ -148,7 +152,7 @@ api.put('/users/:id', wrap((req, res) => {
   if (u.is_admin && !me.is_admin) throw bad('Only an administrator can change an administrator', 403);
   const set = {};
   if (b.name !== undefined || b.first_name !== undefined || b.last_name !== undefined) { for (const k of ['first_name', 'last_name', 'name']) if (b[k] !== undefined) set[k] = S.str(k === 'name' ? 120 : 60)(b[k]) || ''; namePartsOf(set, u); if (!set.name) set.name = u.email; }
-  if (b.email !== undefined) { set.email = cleanLogin(b.email); if (set.email !== u.email && db.prepare('SELECT 1 FROM users WHERE email=? AND id<>?').get(set.email, u.id)) throw bad('That email/username is already in use', 409); }
+  if (b.email !== undefined) { set.email = cleanLogin(b.email); if (set.email !== u.email && db.prepare('SELECT 1 FROM users WHERE email=? AND id<>?').get(set.email, u.id)) throw bad('That email/username is already in use', 409); if (set.email !== u.email) set.email_verified = 0; }
   if (b.group_id !== undefined) {
     const g = db.prepare('SELECT * FROM user_groups WHERE id=?').get(+b.group_id); if (!g) throw bad('Choose a group');
     if (g.is_admin && !me.is_admin) throw bad('Only an administrator can make someone an administrator', 403);
