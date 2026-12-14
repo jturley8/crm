@@ -8,10 +8,10 @@ with sync_playwright() as p:
         pg.goto(B); pg.wait_for_selector('#login:not(.hidden), #shell:not(.hidden)')
         if pg.locator('#login:not(.hidden)').count(): pg.fill('#email','admin'); pg.fill('#pw','testpassword123'); pg.click('#loginBtn')
         pg.wait_for_selector('#shell:not(.hidden)'); pg.wait_for_timeout(400)
-        # the sticky save bar sits above the sticky footer, not behind it
+        # the sticky save bar sits above the phone tab bar (or the bottom of the screen), not behind it
         for r in ['#/quote/1','#/settings/business','#/company/1/details']:
             pg.goto(B+r); pg.wait_for_selector('.savebar'); pg.wait_for_timeout(500)
-            gap=pg.evaluate("document.querySelector('#foot').getBoundingClientRect().top - document.querySelector('.savebar').getBoundingClientRect().bottom")
+            gap=pg.evaluate("(document.querySelector('#tabbar')&&getComputedStyle(document.querySelector('#tabbar')).display!=='none'?document.querySelector('#tabbar').getBoundingClientRect().top:innerHeight) - document.querySelector('.savebar').getBoundingClientRect().bottom")
             print(W,r,'savebar gap',round(gap)); assert gap>=-1, (W,r,gap)
         # tables fill their box unless too wide
         pg.goto(B+'#/credits'); pg.wait_for_timeout(600); pg.evaluate("document.querySelector('.seg [data-v=list]')?.click()"); pg.wait_for_timeout(500)

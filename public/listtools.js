@@ -46,7 +46,7 @@
     for (let i = 0; i < 3 && th.getAttribute('aria-sort') !== s.dir; i++) th.click();
   }
   function viewsMenu(bar, page) {
-    if (bar.querySelector('.svmenu')) return;
+    if (bar.querySelector('.svmenu') || (bar.parentElement && bar.parentElement.querySelector(':scope > .tbrow .svmenu'))) return;   // the toolbar may have moved it into the View menu
     const mine = () => all()[page] || [];
     const d = document.createElement('details'); d.className = 'colpick svmenu';
     const paint = () => {
@@ -70,7 +70,7 @@
     }));
     document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
     const seg = bar.querySelector('.seg[aria-label="View"]');
-    if (seg) seg.after(d); else bar.insertBefore(d, bar.querySelector('.mkbtns') || bar.querySelector('.btn.primary') || null);
+    if (seg) seg.after(d); else bar.insertBefore(d, bar.querySelector(':scope > .mkbtns') || bar.querySelector(':scope > .btn.primary') || null);
   }
 
   /* ---------- 2. bulk actions: People, Leads (list), Projects (list), Expenses, Prospects ---------- */

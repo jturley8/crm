@@ -32,6 +32,24 @@
   window.addEventListener('hashchange', () => setTimeout(showCurrent, 120)); setTimeout(showCurrent, 400);
   // brand is a link home on phones (the company name is hidden there to save room)
   brand.addEventListener('click', () => { if (document.body.classList.contains('mbar')) location.hash = '#/'; });
+  // phones: bottom tab bar; More opens every section as a sheet
+  const TABS = [['#/', 'Home'], ['#/contacts', 'Contacts'], ['#/time', 'Time'], ['#/invoices', 'Invoices']];
+  const tb = document.createElement('nav'); tb.id = 'tabbar'; tb.setAttribute('aria-label', 'Main');
+  tb.innerHTML = TABS.map(([h, l]) => `<a href="${h}">${l}</a>`).join('') + '<button type="button" id="tbMore" aria-expanded="false" aria-controls="nav">More</button>';
+  shell.append(tb);
+  const sheet = on => { document.body.classList.toggle('navsheet', on); tb.querySelector('#tbMore').setAttribute('aria-expanded', String(on)); };
+  tb.querySelector('#tbMore').onclick = e => { e.stopPropagation(); sheet(!document.body.classList.contains('navsheet')); };
+  nav.addEventListener('click', e => { if (e.target.closest('a')) sheet(false); });
+  document.addEventListener('click', e => { if (document.body.classList.contains('navsheet') && !nav.contains(e.target) && !tb.contains(e.target)) sheet(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') sheet(false); });
+  const markTab = () => {
+    const area = '#/' + (document.body.dataset.area === 'dashboard' ? '' : document.body.dataset.area || '');
+    let hit = false; tb.querySelectorAll('a').forEach(a => { const on = a.getAttribute('href') === area; a.classList.toggle('on', on); hit = hit || on; });
+    tb.querySelector('#tbMore').classList.toggle('on', !hit);
+    const inv = document.getElementById('invBadge'), a = tb.querySelector('a[href="#/invoices"]'); let n = a.querySelector('.tb-n');
+    if (inv && !inv.classList.contains('hidden') && inv.textContent.trim()) { if (!n) { n = document.createElement('span'); n.className = 'tb-n'; a.append(n); } n.textContent = inv.textContent.trim(); } else if (n) n.remove();
+  };
+  window.addEventListener('hashchange', () => { sheet(false); setTimeout(markTab, 150); }); setTimeout(markTab, 400); setInterval(markTab, 5000);
   // the sticky footer sits at the bottom of the screen; sticky save bars sit just above it instead of behind it
   const foot = document.getElementById('foot'), root = document.documentElement;
   if (foot && window.ResizeObserver) new ResizeObserver(() => root.style.setProperty('--footh', foot.offsetHeight + 'px')).observe(foot);

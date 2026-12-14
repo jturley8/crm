@@ -9,7 +9,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(600); pg.keyboard.press('Escape')
     def go(h): pg.goto(B+'#/'+h); pg.wait_for_timeout(700)
     def view(v): 
-        pg.click(f'.seg[aria-label="View"] button[data-v="{v}"]'); pg.wait_for_timeout(900)
+        pg.click('.viewmenu > summary'); pg.click(f'.seg[aria-label="View"] button[data-v="{v}"]'); pg.wait_for_timeout(900)
     for page,modes in [('contacts',['cards','list']),('projects',['cards','board','list']),('invoices',['cards','board','list']),('quotes',['cards','board','list']),('time',['cards','week','list']),('expenses',['cards','categories','list']),('tasks',['calendar','list']),('products',['cards','list'])]:
         go(page)
         for v in modes:

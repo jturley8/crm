@@ -67,6 +67,7 @@
           <a href="#/account" role="menuitem">Your profile<small>Name, email, phone, password, two-factor</small></a>
           <a href="#/users" role="menuitem" id="userUsers" class="hidden">Users &amp; groups</a>
           <a href="#/settings" role="menuitem">Settings</a>
+          <div class="uzoom" role="group" aria-label="Text size"><span>Text size</span><button type="button" id="zoomDn" aria-label="Smaller text" title="Smaller">A&minus;</button><input type="range" id="zoomRange" min="75" max="150" step="5" aria-label="Text size"><button type="button" id="zoomUp" aria-label="Larger text" title="Larger">A+</button><button type="button" id="zoomReset" title="Reset to 100%"><output id="zoomVal">100%</output></button></div>
           <div class="uthemes" role="group" aria-label="Theme"><span>Theme</span><button type="button" data-theme="light">Light</button><button type="button" data-theme="dark">Dark</button><button type="button" data-theme="system">Auto</button></div>
           <a href="#" id="logout" role="menuitem">Sign out</a>
           <button type="button" class="ver" id="ver" title="Version and build"></button>
@@ -74,7 +75,6 @@
       </details>
     </header>
     <main id="main"></main>
-    <footer id="foot"><span id="footInfo"></span><div class="zoomctl" role="group" aria-label="Interface size"><button type="button" id="zoomDn" aria-label="Smaller text" title="Smaller">A&minus;</button><input type="range" id="zoomRange" min="75" max="150" step="5" aria-label="Interface size"><button type="button" id="zoomUp" aria-label="Larger text" title="Larger">A+</button><button type="button" id="zoomReset" title="Reset to 100%"><output id="zoomVal">100%</output></button></div></footer>
   </div>
 </div>
 <div id="modalRoot"></div>
@@ -85,6 +85,7 @@
 <script src="/mobilebar.js"></script>
 <script src="/listtools.js"></script>
 <script src="/views.js"></script>
+<script src="/toolbar.js"></script>
 <script src="/recent.js"></script>
 <script src="/pm.js"></script>
 <script src="/assistant.js"></script>

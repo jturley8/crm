@@ -97,7 +97,7 @@
     d.onchange = e => { const k = e.target.dataset.c; if (k === undefined) return; const n = opts[+k].n; hidden = e.target.checked ? hidden.filter(x => x !== n) : [...hidden, n]; setPref(pk, JSON.stringify(hidden)); apply(); };
     d.querySelector('[data-reset]').onclick = () => { hidden = []; setPref(pk, '[]'); d.querySelectorAll('input[data-c]').forEach(x => x.checked = true); apply(); };
     document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
-    bar.insertBefore(d, bar.querySelector('.mkbtns') || bar.querySelector('.btn.primary') || null); apply();
+    bar.insertBefore(d, bar.querySelector(':scope > .mkbtns') || bar.querySelector(':scope > .btn.primary') || null); apply();
   }
 
   /* ---------- density (Compact / Standard / Cozy, like Outlook) and the grid ---------- */
@@ -109,7 +109,7 @@
     d.innerHTML = `<summary class="btn" aria-label="Row density">Density</summary><div class="pop" role="radiogroup" aria-label="Row density">${DENS.map(([k, l]) => `<label class="chk"><input type="radio" name="dens" value="${k}" ${density() === k ? 'checked' : ''}> ${l}</label>`).join('')}</div>`;
     d.onchange = e => { if (e.target.name !== 'dens') return; setPref('density', e.target.value); applyDensity(); };
     document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
-    bar.insertBefore(d, bar.querySelector('.colpick') || bar.querySelector('.mkbtns') || bar.querySelector('.btn.primary') || null);
+    bar.insertBefore(d, bar.querySelector(':scope > .colpick') || bar.querySelector(':scope > .mkbtns') || bar.querySelector(':scope > .btn.primary') || null);
   }
   function toGrid(tbl, key) {           // spreadsheet-style: gridlines, sticky header and first column, one line per cell, columns you can widen by dragging
     const wrap = document.createElement('div'); wrap.className = 'gridwrap'; tbl.before(wrap); wrap.append(tbl); tbl.classList.add('sheetgrid');

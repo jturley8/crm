@@ -10,14 +10,14 @@ with sync_playwright() as p:
     pg.evaluate("""async()=>{for(const n of ['Alpha Architects','Beta Law'])await fetch('/api/prospects',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({org_name:n,city:'Santa Monica',email:n.split(' ')[0].toLowerCase()+'@example.com'})})}""")
     pg.goto(B+'#/prospects'); pg.wait_for_selector('#main tbody tr'); pg.wait_for_timeout(300)
     for v in ('grid','cards','list'):
-        pg.click(f'.seg[aria-label=View] button[data-v={v}]'); pg.wait_for_timeout(400)
+        pg.click('.viewmenu > summary'); pg.click(f'.seg[aria-label=View] button[data-v={v}]'); pg.wait_for_timeout(400)
         n=pg.locator('#main .vcard').count() if v=='cards' else pg.locator('#main tbody tr').count()
         print(v,n); assert n>=2
-    pg.click('.seg[aria-label=View] button[data-v=cards]'); pg.wait_for_selector('#main .vcard')
+    pg.click('.viewmenu > summary'); pg.click('.seg[aria-label=View] button[data-v=cards]'); pg.wait_for_selector('#main .vcard')
     pg.fill('#q','alpha'); pg.wait_for_timeout(200)
     vis=pg.locator('#main .vcard:not(.hidden)').count(); print('search',vis); assert vis==1
-    pg.click('.seg[aria-label=View] button[data-v=list]')
-    pg.wait_for_selector('.denspick'); assert pg.locator('.denspick').count()==1
+    pg.click('.viewmenu > summary'); pg.click('.seg[aria-label=View] button[data-v=list]')
+    pg.wait_for_selector('.denspick', state='attached'); assert pg.locator('.denspick').count()==1
     pg.goto(B+'#/prospects'); pg.wait_for_selector('#pTable .cpick'); pg.check('#cpAll'); pg.wait_for_selector('#cbulk:not(.hidden)')
     print('bulk', pg.inner_text('#cbulkN')); assert pg.inner_text('#cbulkN').endswith('selected')
     pg.click('#cbulk [data-b=prstatus]'); pg.select_option('.modal select[name=status]','contacted'); pg.click('.modal button.primary'); pg.wait_for_timeout(800)

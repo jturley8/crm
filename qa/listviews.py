@@ -13,11 +13,11 @@ with sync_playwright() as p:
     pg.goto(B+'#/invoices'); pg.wait_for_selector('#main tbody tr'); pg.wait_for_timeout(300)
     hs={}
     for d in ('compact','standard','cozy'):
-        pg.click('.denspick summary'); pg.check(f'.denspick input[value={d}]'); pg.wait_for_timeout(150); hs[d]=rowh(); pg.keyboard.press('Escape'); pg.click('#main h1')
+        pg.click('.viewmenu > summary'); pg.check(f'.denspick input[value={d}]'); pg.wait_for_timeout(150); hs[d]=rowh(); pg.keyboard.press('Escape'); pg.click('#main h1')
     print('row heights',hs); assert hs['compact']<hs['standard']<hs['cozy'], hs
     pg.screenshot(path='/tmp/lv_cozy.png')
-    pg.click('.denspick summary'); pg.check('.denspick input[value=compact]'); pg.click('#main h1')
-    pg.click('.seg[aria-label=View] button[data-v=grid]'); pg.wait_for_selector('.gridwrap table.sheetgrid'); pg.wait_for_timeout(300)
+    pg.click('.viewmenu > summary'); pg.check('.denspick input[value=compact]'); pg.click('#main h1')
+    pg.click('.viewmenu > summary'); pg.click('.seg[aria-label=View] button[data-v=grid]'); pg.wait_for_selector('.gridwrap table.sheetgrid'); pg.wait_for_timeout(300)
     pg.screenshot(path='/tmp/lv_grid.png')
     th=pg.locator('table.sheetgrid thead th').nth(1); w0=th.bounding_box()['width']; h=pg.locator('table.sheetgrid thead th').nth(1).locator('.gres'); bb=h.bounding_box()
     pg.mouse.move(bb['x']+3,bb['y']+10); pg.mouse.down(); pg.mouse.move(bb['x']+123,bb['y']+10,steps=6); pg.mouse.up(); pg.wait_for_timeout(200)
@@ -33,6 +33,6 @@ with sync_playwright() as p:
     pg.locator('table.sheetgrid tbody tr').first.click(); pg.wait_for_timeout(500); assert '#/invoice/' in pg.url, pg.url
     for page in ('contacts','quotes','time','expenses','products'):
         pg.goto(B+'#/'+page); pg.wait_for_timeout(600)
-        if pg.locator('.seg[aria-label=View] button[data-v=grid]').count(): pg.click('.seg[aria-label=View] button[data-v=grid]'); pg.wait_for_timeout(400)
+        if pg.locator('.seg[aria-label=View] button[data-v=grid]').count(): pg.click('.viewmenu > summary'); pg.click('.seg[aria-label=View] button[data-v=grid]'); pg.wait_for_timeout(400)
     pg.goto(B+'#/contacts'); pg.wait_for_selector('table.sheetgrid'); pg.screenshot(path='/tmp/lv_contacts.png')
     print('ERRS',errs); assert not errs
