@@ -44,14 +44,23 @@ async function runRecurring() {
 api.post('/recurring/run', wrap(async (req, res) => res.json({ created: await runRecurring() })));
 
 // ---------- notes, follow-ups, extra emails/phones ----------
-const POINT_KINDS = ['email', 'phone'];
+const POINT_KINDS = ['email', 'phone', 'address'];
+const ADDR_PARTS = { street: 300, address2: 300, city: 100, region: 100, postcode: 20, country: 60 };
+const addrOf = v => { let a = v; if (typeof v === 'string') { try { a = JSON.parse(v); } catch { a = { street: v }; } } return Object.fromEntries(Object.keys(ADDR_PARTS).map(k => [k, String((a && a[k]) || '')])); };   // an extra address is kept as JSON in value
 function cleanPoints(list, country) {                       // validate first, save after: a bad entry must not leave a half-saved record
   if (!Array.isArray(list)) throw bad('Extra emails and phone numbers must be a list');
-  if (list.length > 20) throw bad('Too many extra emails and phone numbers (max 20)');
+  if (list.length > 30) throw bad('Too many extra emails, phone numbers and addresses (max 30)');
   return list.map(p => {
     const kind = POINT_KINDS.includes(p?.kind) ? p.kind : null;
     if (!kind) throw bad('Each extra entry must be an email or a phone number');
-    const value = S.str(200)(p.value), label = S.str(30)(p.label);
+    const label = S.str(30)(p.label);
+    if (kind === 'address') {
+      const a = addrOf(p.value), out = {};
+      for (const [k, max] of Object.entries(ADDR_PARTS)) { const v = a[k].replace(/\s+/g, ' ').trim(); if (v.length > max) throw bad(`That address's ${k === 'address2' ? 'second line' : k} is too long`); if (v) out[k] = v; }
+      if (out.country) out.country = ctx.countryCode ? ctx.countryCode(out.country) || out.country : out.country;
+      return Object.keys(out).some(k => k !== 'country') ? { kind, label, value: JSON.stringify(out) } : null;
+    }
+    const value = S.str(200)(p.value);
     if (!value) return null;
     if (kind === 'email') S.email(value);
     return { kind, label, value: kind === 'phone' ? fmtPhone(value, country) : value };
@@ -112,6 +121,6 @@ api.get('/nav/badges', wrap((req, res) => {
 }));
 
 Object.assign(ctx, {
-  cleanPoints, notesFor, nowSql, pointsOf, runRecurring, savePoints, taskRows
+  addrOf, cleanPoints, notesFor, nowSql, pointsOf, runRecurring, savePoints, taskRows
 });
 };

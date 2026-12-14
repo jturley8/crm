@@ -14,6 +14,9 @@ const LIST_DEFAULTS = {
   payment_methods: ['bank', 'check', 'cash', 'card', 'other'],
   tax_labels: ['Tax', 'VAT', 'Sales tax', 'GST'],
   point_labels: ['Work', 'Mobile', 'Home', 'Assistant', 'Accounts', 'Other'],
+  phone_labels: ['Mobile', 'Work', 'Main', 'Home', 'Direct', 'Other'],
+  email_labels: ['Work', 'Personal', 'Accounts', 'Other'],
+  address_labels: ['Billing', 'Office', 'Home', 'Shipping', 'Other'],
   contact_statuses: ['lead', 'client', 'inactive'],
 };
 const LIST_NAMES = Object.keys(LIST_DEFAULTS);

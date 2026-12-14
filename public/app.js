@@ -103,7 +103,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
     const input = f => {
       const v = vals[f.name] ?? f.default ?? '';
       if (f.type === 'rates') return `<div class="rates" data-rates>${(Array.isArray(vals[f.name]) ? vals[f.name] : []).map(rateRow).join('')}<button type="button" class="btn sm" data-addrate>+ Add a rate</button></div>`;
-      if (f.type === 'points') return `<div class="points" data-pts>${(Array.isArray(vals[f.name]) ? vals[f.name] : []).map(ptRow).join('')}<button type="button" class="btn sm" data-addpt>+ Add email or phone</button><datalist id="dl_ptlabel">${listOf('point_labels').map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>`;
+      if (f.type === 'methods') return methodsInput(f, vals);
       if (f.type === 'select' && f.managed) return `<select name="${f.name}" data-managed="${f.managed}">${managedOptions(f.managed, v)}</select>`;
       if (f.type === 'select') return `<select name="${f.name}">${f.options.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
       if (f.type === 'textarea') return `<textarea name="${f.name}">${esc(v)}</textarea>`;
@@ -113,7 +113,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
     };
     const fieldHtml = f => f.type === 'section' ? `<h2 class="fsec">${esc(f.label)}</h2>` : f.type === 'note' ? `<div class="field note">${f.html}</div>` : f.type === 'checkbox'
       ? `<div class="field cb"><label>${input(f)} ${esc(f.label)}</label></div>`
-      : `<div class="field ${f.type === 'textarea' || f.type === 'points' || f.type === 'rates' || f.wide ? 'wide' : ''}"><label>${esc(f.label)}</label>${input(f)}</div>`;
+      : `<div class="field ${f.type === 'textarea' || f.type === 'methods' || f.type === 'rates' || f.wide ? 'wide' : ''}"><label>${esc(f.label)}</label>${input(f)}</div>`;
     let form, dirty = false;
     if (page) {
       const acts = `<div class="actions"><button type="button" class="btn" data-x>Cancel</button><button class="btn primary">${submit}</button></div>`;
@@ -131,7 +131,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
     if (!page) root.querySelector('.back').onmousedown = e => { if (e.target.classList.contains('back')) close(null); };
     wireManaged(form);
     form.addEventListener('change', async e => {         // tidy phone numbers as soon as they are typed
-      const el = e.target, row = el.closest('.pt'), isPhone = row ? row.querySelector('select')?.value === 'phone' && el.classList.contains('ptv') : /phone$/.test(el.name || '');
+      const el = e.target, isPhone = el.closest('.mrow[data-kind="phone"]') ? el.classList.contains('mv') : /phone$/.test(el.name || '');
       if (!isPhone || !el.value.trim()) return;
       try { const r = await get(`/phone/format?number=${encodeURIComponent(el.value)}&country=${encodeURIComponent(form.elements.country?.value || '')}`); el.value = r.value; el.classList.toggle('bad', !r.valid); el.title = r.valid ? '' : 'This number looks incomplete. Add the area code, or the country code starting with +'; } catch { }
     });
@@ -142,7 +142,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
       for (const f of fields) {
         if (f.type === 'note' || f.type === 'section') continue;
         if (f.type === 'rates') { out[f.name] = [...form.querySelectorAll('[data-rates] .rt')].map(r => ({ label: r.querySelector('.rtl').value.trim(), currency: r.querySelector('select').value, unit_price: toMinor(r.querySelector('.rtp').value) })).filter(x => x.label); continue; }
-        if (f.type === 'points') { out[f.name] = [...form.querySelectorAll('[data-pts] .pt')].map(r => ({ kind: r.querySelector('select').value, label: r.querySelector('.ptl').value.trim(), value: r.querySelector('.ptv').value.trim() })).filter(x => x.value); continue; }
+        if (f.type === 'methods') { methodsRead(f, form, out); continue; }
         const el = form.elements[f.name];
         if (f.managed && el.value === '__add__') { out[f.name] = ''; continue; }
         out[f.name] = f.type === 'checkbox' ? (el.checked ? 1 : 0) : f.type === 'money' ? toMinor(el.value) : f.type === 'number' ? (el.value === '' ? 0 : +el.value) : el.value;
@@ -452,13 +452,13 @@ const contactFields = (orgs = [], titles = [], termsNow = 0) => { const terms = 
   ...NAME_FIELDS(), { name: 'job_title', label: 'Job title', list: titles },
   { name: 'organization_id', label: 'Organization', type: 'select', options: [['', '— None —'], ...orgs.map(o => [o.id, o.name])] },
   { name: 'new_org', label: '…or add a new organization (type its name)' },
-  { type: 'section', label: 'Contact details' }, { name: 'email', label: 'Email', type: 'email' }, { name: 'phone', label: 'Phone' }, { name: 'points', label: 'More emails and phone numbers', type: 'points' },
+  { type: 'section', label: 'Phone and email' }, { name: 'methods', label: '', type: 'methods', kinds: ['phone', 'email'], primary: { phone: ['phone', 'phone_label'], email: ['email', 'email_label'] } },
   { type: 'section', label: 'Billing defaults' }, { name: 'country', label: 'Country', type: 'select', get options() { return COUNTRIES; } },
   { name: 'currency', label: 'Invoice currency', type: 'select', options: CURRENCIES },
   { name: 'locale', label: 'Date format', type: 'select', options: [['en-US', 'MM/DD/YYYY (US)'], ['en-GB', 'DD/MM/YYYY (UK)']] },
   { name: 'rate', label: 'Default hourly rate (client currency)', type: 'money' }, { name: 'terms_days', label: 'Payment terms', type: 'select', options: terms },
   { name: 'tax_id', label: 'Tax / VAT ID' }, { name: 'status', label: 'Status', type: 'select', managed: 'contact_statuses' },
-  { type: 'section', label: 'Address' }, ...ADDR_FIELDS, { type: 'section', label: 'Tags, custom fields and notes' }, { name: 'tags', label: 'Tags (separate with commas)' }, ...cfFields(), { name: 'notes', label: 'Notes', type: 'textarea' },
+  { type: 'section', label: 'Billing address (shown on invoices)' }, ...ADDR_FIELDS, { name: 'xaddr', label: '', type: 'methods', kinds: ['address'] }, { type: 'section', label: 'Tags, custom fields and notes' }, { name: 'tags', label: 'Tags (separate with commas)' }, ...cfFields(), { name: 'notes', label: 'Notes', type: 'textarea' },
 ]; };
 const countryDefaults = (n, f) => { if (n !== 'country') return; const v = f.elements.country.value; const d = countryFor(v); f.elements.currency.value = d.currency; f.elements.locale.value = d.locale; };
 async function editContact(c = {}) {
@@ -472,7 +472,8 @@ async function editContact(c = {}) {
         const o = orgs.find(x => x.id == f.elements.organization_id.value); if (!o) return;
         if (!ADDR_KEYS.some(k => f.elements[k].value)) for (const k of ADDR_KEYS) f.elements[k].value = o[k] || '';
         if (!f.elements.tax_id.value && o.tax_id) f.elements.tax_id.value = o.tax_id;
-        if (!f.elements.phone.value && o.phone) f.elements.phone.value = o.phone;
+        const g = f.querySelector('.mgroup[data-kind="phone"]');
+        if (o.phone && g && !g.querySelector('.mrow')) { g.querySelector('[data-addm]').click(); g.querySelector('.mv').value = o.phone; const sel = g.querySelector('.ml'); if (listOf('phone_labels').includes('Main')) sel.value = 'Main'; }
         if (o.country && o.country !== 'other') { f.elements.country.value = o.country; countryDefaults('country', f); }
       }
     } });
@@ -483,21 +484,21 @@ async function editContact(c = {}) {
   if (newOrg) { v.company = newOrg; delete v.organization_id; } else v.organization_id = v.organization_id ? +v.organization_id : null;
   if (!v.first_name.trim() && !v.last_name.trim()) { const fallback = newOrg || orgs.find(o => o.id == v.organization_id)?.name; if (!fallback) return toast('Add a name or an organization', true); v.first_name = fallback; }
   if (c.id) await put('/contacts/' + c.id, v); else c.id = (await post('/contacts', v)).id;
-  learnList('job_titles', v.job_title); for (const x of v.points || []) learnList('point_labels', x.label);
+  learnList('job_titles', v.job_title);
   return c.id;
 }
 const orgFields = () => [
-  { type: 'section', label: 'Organization' }, { name: 'name', label: 'Organization name' }, { name: 'website', label: 'Website' }, { name: 'phone', label: 'Phone' },
+  { type: 'section', label: 'Organization' }, { name: 'name', label: 'Organization name' }, { name: 'website', label: 'Website' },
   { name: 'country', label: 'Country', type: 'select', get options() { return COUNTRIES; } },
-  { name: 'points', label: 'More emails and phone numbers', type: 'points' },
-  { name: 'tax_id', label: 'Tax / VAT ID' }, { type: 'section', label: 'Address' }, ...ADDR_FIELDS, { type: 'section', label: 'Notes' }, { name: 'notes', label: 'Notes', type: 'textarea' },
+  { name: 'tax_id', label: 'Tax / VAT ID' },
+  { type: 'section', label: 'Phone and email' }, { name: 'methods', label: '', type: 'methods', kinds: ['phone', 'email'], primary: { phone: ['phone', 'phone_label'] } },
+  { type: 'section', label: 'Main address' }, ...ADDR_FIELDS, { name: 'xaddr', label: '', type: 'methods', kinds: ['address'] }, { type: 'section', label: 'Notes' }, { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
 async function editOrg(o = {}) {
   const v = await modal(o.id ? 'Edit organization' : 'New organization', orgFields(), o.id ? o : { country: S.default_country });
   if (!v) return;
   if (!v.name.trim()) return toast('Organization name is required', true);
   if (o.id) await put('/organizations/' + o.id, v); else o.id = (await post('/organizations', v)).id;
-  for (const x of v.points || []) learnList('point_labels', x.label);
   return o.id;
 }
 const tagSelect = rows => allTags(rows).length ? `<select id="tagf" aria-label="Tag"><option value="">All tags</option>${allTags(rows).map(t => `<option>${esc(t)}</option>`).join('')}</select>` : '';
@@ -524,7 +525,7 @@ async function organizationView(id) {
   o.activities = can('contacts') ? await get('/activities?organization_id=' + id) : [];
   const byCur = {}; for (const i of o.invoices) if (i.balance > 0 && i.status === 'sent') byCur[i.currency] = (byCur[i.currency] || 0) + i.balance;
   view(`<div class="bar"><h1 class="grow">${esc(o.name)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="share">Share contact</button><button class="btn" id="addPerson">+ Person</button><button class="btn" id="newDeal">+ Lead</button></div>
-  <div class="two"><div class="card"><div class="kv"><div>Website</div><div>${o.website ? `<a href="${/^https?:\/\//i.test(o.website) ? esc(o.website) : '#'}" target="_blank" rel="noopener">${esc(o.website)}</a>` : ''}</div><div>Phone</div><div>${o.phone ? `<a href="tel:${telHref(o.phone)}">${esc(o.phone)}</a>` : ''}</div>${pointRows(o.points)}<div>Country</div><div>${esc(cname(o.country))}</div><div>Tax ID</div><div>${esc(o.tax_id)}</div><div>Address</div><div style="white-space:pre-line">${esc(o.address)}</div><div>Notes</div><div style="white-space:pre-line">${esc(o.notes)}</div></div></div>
+  <div class="two"><div class="card"><div class="kv"><div>Website</div><div>${o.website ? `<a href="${/^https?:\/\//i.test(o.website) ? esc(o.website) : '#'}" target="_blank" rel="noopener">${esc(o.website)}</a>` : ''}</div>${methodRows([{ kind: 'phone', value: o.phone, label: o.phone_label }, { kind: 'address', value: o.address, label: 'Main' }], o.points, undefined, o.country)}<div>Country</div><div>${esc(cname(o.country))}</div><div>Tax ID</div><div>${esc(o.tax_id)}</div><div>Notes</div><div style="white-space:pre-line">${esc(o.notes)}</div></div></div>
   <div class="card"><b>Owes you</b><p style="font-size:1.4em;margin:.3em 0">${Object.keys(byCur).length ? Object.entries(byCur).map(([c, v]) => money(v, c)).join(' · ') : '<span class="muted">Nothing outstanding</span>'}</p><span class="muted">${o.people.length} ${o.people.length === 1 ? 'person' : 'people'} · ${o.projects.length} project${o.projects.length === 1 ? '' : 's'} · ${o.invoices.length} invoice${o.invoices.length === 1 ? '' : 's'}</span></div></div>
   ${notesCard({ organization_id: o.id }, o.activities, { showAbout: true })}${filesCard('organization', o.id)}
   ${dealsBlock(o.deals, { organization_id: o.id })}
@@ -549,8 +550,8 @@ async function contactView(id) {
   const c = await get('/contacts/' + id), L = c.locale, blocks = can('projects') || can('time') || can('invoices') ? await get('/hour-blocks?contact_id=' + id).catch(() => []) : [];
   crumbMore = c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : '';
   view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1><button class="btn" id="edit">Edit</button>${can('invoices') ? `<a class="btn" href="#/statement/${c.id}">Statement</a>` : ''}<button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}<button class="btn" id="quickC">Quick invoice</button><button class="btn" id="newDeal">+ Lead</button><a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a></div>
-  <div class="two"><div class="card"><div class="kv"><div>Person</div><div>${esc(c.name)}${c.job_title ? ' · ' + esc(c.job_title) : ''}</div><div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div><div>Email</div><div>${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}</div><div>Phone</div><div>${c.phone ? `<a href="tel:${telHref(c.phone)}">${esc(c.phone)}</a>` : ''}</div>${pointRows(c.points)}${detailRows(c)}
-  <div>Billing</div><div>${esc(c.currency)} · dates ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}${c.rate ? ' · ' + money(c.rate, c.currency, L) + '/h' : ''} · terms ${termsFor(c)} days</div><div>Tax ID</div><div>${esc(c.tax_id)}</div><div>Address</div><div style="white-space:pre-line">${esc(c.address)}</div><div>Notes</div><div style="white-space:pre-line">${esc(c.notes)}</div></div></div>
+  <div class="two"><div class="card"><div class="kv"><div>Person</div><div>${esc(c.name)}${c.job_title ? ' · ' + esc(c.job_title) : ''}</div><div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div>${methodRows([{ kind: 'phone', value: c.phone, label: c.phone_label }, { kind: 'email', value: c.email, label: c.email_label }, { kind: 'address', value: c.address, label: 'Billing' }], c.points, undefined, c.country)}${detailRows(c)}
+  <div>Billing</div><div>${esc(c.currency)} · dates ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}${c.rate ? ' · ' + money(c.rate, c.currency, L) + '/h' : ''} · terms ${termsFor(c)} days</div><div>Tax ID</div><div>${esc(c.tax_id)}</div><div>Notes</div><div style="white-space:pre-line">${esc(c.notes)}</div></div></div>
   ${notesCard({ contact_id: c.id }, c.activities, { showAbout: true, locale: L, money: c.money })}${filesCard('contact', c.id)}</div>
   ${dealsBlock(c.deals, { contact_id: c.id })}
   <div class="bar"><h2 class="grow">Projects</h2>${can('invoices', 'edit') && c.projects.some(p => p.billing !== 'fixed') ? '<button class="btn sm" id="addBlock">+ Prepaid hours</button>' : ''}<button class="btn sm" id="addProj">+ Project</button></div>
