@@ -81,6 +81,10 @@ const noteOut = a => ({ ...a, href: noteHref(a), about: noteAbout(a) });
 const notesFor = (where, ...args) => db.prepare(`${NOTE_SQL} WHERE ${where} ORDER BY a.pinned DESC, a.date DESC, a.id DESC LIMIT 500`).all(...args).map(noteOut);
 api.get('/activities', wrap((req, res) => {
   const q = req.query, id = +(q.contact_id || q.organization_id || q.project_id || q.deal_id);
+  if (q.recent === '1') {           // the dashboard's "Recent activity": the latest notes, calls, emails and meetings across everyone
+    const co = scope(req);
+    return res.json(db.prepare(`${NOTE_SQL} WHERE a.type NOT IN ('task','system') AND (? IS NULL OR c.company_id=? OR c.company_id IS NULL) ORDER BY a.date DESC, a.id DESC LIMIT 10`).all(co, co).map(noteOut));
+  }
   if (!id) throw bad('Say which person, organization, project or lead the notes are for');
   if (q.contact_id) return res.json(notesFor('a.contact_id=? OR a.deal_id IN (SELECT id FROM deals WHERE contact_id=?)', id, id));
   if (q.organization_id) return res.json(notesFor('a.organization_id=? OR a.contact_id IN (SELECT id FROM contacts WHERE organization_id=?) OR a.deal_id IN (SELECT id FROM deals WHERE organization_id=?)', id, id, id));

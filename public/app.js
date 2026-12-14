@@ -397,8 +397,16 @@ async function setupWizard() {
   paint();
 }
 /* ---------- dashboard ---------- */
+// once setup has started: one quiet line instead of the whole checklist
+const setupLine = t => { const next = t.steps.find(x => !x.done); return `<div class="setupline"><span class="sl-ring" style="--p:${Math.round(t.steps.filter(x => x.done).length / t.steps.length * 100)}"></span><span class="grow"><b>Finish setting up</b> <span class="muted">${t.steps.filter(x => x.done).length} of ${t.steps.length} done · next: <a href="${next.href}">${esc(next.label)}</a></span></span><button class="btn sm" id="setupGo">Continue</button><span class="link" id="setupX">Hide</span></div>`; };
+// the latest notes, calls, emails and meetings across everyone
+function recentPanel(rows) {
+  if (!can('contacts')) return '';
+  const icon = { call: 'Call', email: 'Email', meeting: 'Meeting', note: 'Note' };
+  return `<div class="bar"><h2 class="grow">Recent activity</h2></div>${rows.length ? `<div class="card recent">${rows.slice(0, 8).map(a => `<a class="ritem" href="${esc(a.href)}"><span class="rtype t-${esc(a.type)}">${icon[a.type] || 'Note'}</span><span class="rbody"><b>${esc(a.about || '')}</b><span>${esc(String(a.text || '').replace(/\s+/g, ' ').slice(0, 110))}</span></span><span class="rwhen">${esc(fdate(a.date))}</span></a>`).join('')}</div>` : '<div class="empty">Notes, calls and emails you log show up here.</div>'}`;
+}
 async function dashboard() {
-  const [d, setup] = await Promise.all([get('/dashboard'), ME.is_admin ? get('/setup-status', true).catch(() => null) : null]);
+  const [d, setup, recent] = await Promise.all([get('/dashboard'), ME.is_admin ? get('/setup-status', true).catch(() => null) : null, can('contacts') ? get('/activities?recent=1', true).catch(() => []) : []]);
   const todo = setup && !setup.dismissed && setup.steps.some(x => !x.done) ? setup : null;
   const hr=new Date().getHours(), hi=(hr<12?'Good morning':hr<18?'Good afternoon':'Good evening')+(ME.first_name?', '+esc(ME.first_name):'');
   const dsub=([d.overdue_invoices.length?plural(d.overdue_invoices.length,'overdue invoice','overdue invoices'):'', (d.tasks||[]).length?plural(d.tasks.length,'follow-up','follow-ups')+' to do':'', d.active_projects?plural(d.active_projects,'active project','active projects'):'']).filter(Boolean).join(' · ') || 'Nothing urgent right now.';
@@ -411,12 +419,12 @@ async function dashboard() {
       <div class="stat"><span>Active projects</span><b>${d.active_projects}</b></div>
       <div class="stat"><span>Draft invoices</span><b>${d.drafts}</b></div></div>
   </div>
-  ${todo ? `<div class="card setup"><div class="bar"><h3 class="grow">Get set up <small class="muted">${todo.steps.filter(x => x.done).length} of ${todo.steps.length} done</small></h3><button class="btn sm primary" id="setupGo">Start guided setup</button> <span class="link" id="setupX">Hide</span></div>${todo.steps.map(x => `<div class="step ${x.done ? 'done' : ''}"><span class="tick">${x.done ? '✓' : ''}</span>${x.done ? `<span>${esc(x.label)}</span>` : `<a href="${x.href}">${esc(x.label)}</a>`}</div>`).join('')}</div>` : ''}
+  ${todo && todo.steps.some(x => x.done) ? setupLine(todo) : todo ? `<div class="card setup"><div class="bar"><h3 class="grow">Get set up <small class="muted">${todo.steps.filter(x => x.done).length} of ${todo.steps.length} done</small></h3><button class="btn sm primary" id="setupGo">Start guided setup</button> <span class="link" id="setupX">Hide</span></div>${todo.steps.map(x => `<div class="step ${x.done ? 'done' : ''}"><span class="tick">${x.done ? '✓' : ''}</span>${x.done ? `<span>${esc(x.label)}</span>` : `<a href="${x.href}">${esc(x.label)}</a>`}</div>`).join('')}</div>` : ''}
   ${attentionStrip(d)}
-  ${pipelineStrip(d.pipeline)}
-  <div class="two wide"><div><h2>Overdue invoices</h2>${invTable(d.overdue_invoices, 'No overdue invoices.')}</div>
-  <div>${followupsPanel(d.tasks)}</div></div>
-  <h2>Recent invoices</h2>${invTable(d.recent)}`);
+  <div class="two wide dashcols"><div>${followupsPanel(d.tasks)}</div>
+  <div>${recentPanel(recent)}</div></div>
+  <h2>Recent invoices</h2>${invTable(d.recent)}
+  ${d.pipeline && d.pipeline.open ? '<h2>Leads</h2>' + pipelineStrip(d.pipeline) : ''}`);
   if ($('#setupGo')) { $('#setupGo').onclick = guard(setupWizard); if (!todo.steps.some(x => x.done) && !getPref('wizardSeen', '')) { setPref('wizardSeen', '1'); guard(setupWizard)(); } }
   if ($('#setupX')) $('#setupX').onclick = guard(async () => { await post('/setup-status/dismiss'); dashboard(); });
   $('#main').onchange = guard(async e => { if (e.target.dataset.done) { await put('/activities/' + e.target.dataset.done, { done: 1 }); dashboard(); } });
@@ -918,7 +926,6 @@ async function invoiceEditor(id) {
     const c = cOf(inv.contact_id), L = c.locale, locked = inv.status === 'void';
     const st = inv.display_status, draft = isNew || inv.status === 'draft', voided = inv.status === 'void', paidUp = st === 'paid', late = st === 'overdue', open = !isNew && !draft && !voided && inv.balance > 0;
     const daysLate = late ? Math.max(1, Math.round((Date.parse(today()) - Date.parse(inv.due_date)) / 864e5)) : 0;
-    const at = voided ? -1 : draft ? 0 : paidUp ? 2 : 1;
     const sched = draft && inv.send_on ? inv.send_on : '';
     const hint = isNew ? 'Fill in the lines, then save. You can send it from the next screen.' : voided ? 'This invoice is void and no longer counts as owed.' : sched ? `Scheduled to email on ${fdate(sched, L)}. It will be dated that day. Changes you save before then go out with it.` : draft ? 'Check the lines, then send it to your client.' : paidUp ? 'Paid in full. Nothing more to do.' : late ? `Overdue by ${daysLate} day${daysLate === 1 ? '' : 's'}. Send a reminder or record a payment.` : inv.paid > 0 ? 'Part paid. Record the rest when it arrives.' : 'Sent. Record the payment when it arrives.';
     const payBtn = primary => `<button class="btn ${primary ? 'primary' : ''}" id="pay">Record payment</button>`;
@@ -927,8 +934,8 @@ async function invoiceEditor(id) {
     const share = isNew ? '' : `<details class="menu"><summary class="btn">Share</summary><div class="pop"><a href="/pay/${inv.token}" target="_blank">View as your client sees it</a><button type="button" id="copy">Copy pay link</button><a href="/api/invoices/${inv.id}/pdf" target="_blank">Download PDF</a></div></details>`;
     const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop"><button type="button" id="dup">Duplicate as new draft</button>${['sent', 'paid'].includes(inv.status) ? '<button type="button" id="credit">Issue credit note</button>' : ''}${inv.status !== 'draft' && !voided ? '<button type="button" id="unsend">Move back to draft</button>' : ''}${draft ? '<button type="button" class="dangerItem" id="delinv">Delete draft</button>' : ''}${!draft && !voided ? '<button type="button" class="dangerItem" id="void">Void invoice</button>' : ''}</div></details>`;
     view(`<div class="bar"><h1 class="grow">${isNew ? 'New invoice' : esc(inv.number)} ${isNew ? '' : badge(inv.display_status)}</h1>${main}${share}${more}</div>
-    <div class="flowrow">${voided ? '' : `<ol class="stepper" aria-label="Invoice progress">${[['Draft'], ['Sent'], ['Paid']].map(([l], i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">${l}</li>`).join('')}</ol>`}<span class="muted">${esc(hint)}</span>${sched ? ' <button class="btn sm" id="unsched">Cancel scheduled send</button>' : ''}</div>
-    ${isNew || voided ? '' : `<div class="sumstrip"><div><span>Total</span><b>${money(inv.total, inv.currency, L)}</b></div><div><span>Paid</span><b>${money(inv.paid, inv.currency, L)}</b></div>${inv.credited ? `<div><span>Credited</span><b>${money(inv.credited, inv.currency, L)}</b></div>` : ''}<div class="${open || inv.balance < 0 ? 'due' : ''}"><span>${inv.balance < 0 ? 'Refund due to client' : 'Balance due'}</span><b>${money(inv.balance, inv.currency, L)}</b></div><div class="${late ? 'late' : ''}"><span>${paidUp ? 'Was due' : 'Due'}</span><b>${esc(fdate(inv.due_date, L))}${late ? ' · ' + daysLate + ' days late' : ''}</b></div></div>`}
+    <div class="flowrow"><span class="muted">${esc(hint)}</span>${sched ? ' <button class="btn sm" id="unsched">Cancel scheduled send</button>' : ''}</div>
+    ${isNew || voided || draft ? '' : `<div class="sumstrip slim"><div><span>Total</span><b>${money(inv.total, inv.currency, L)}</b></div><div><span>Paid</span><b>${money(inv.paid, inv.currency, L)}</b></div>${inv.credited ? `<div><span>Credited</span><b>${money(inv.credited, inv.currency, L)}</b></div>` : ''}<div class="${open || inv.balance < 0 ? 'due' : ''}"><span>${inv.balance < 0 ? 'Refund due to client' : 'Balance due'}</span><b>${money(inv.balance, inv.currency, L)}</b></div><div class="${late ? 'late' : ''}"><span>${paidUp ? 'Was due' : 'Due'}</span><b>${esc(fdate(inv.due_date, L))}${late ? ' · ' + daysLate + ' days late' : ''}</b></div></div>`}
     <div class="card invhead"><div class="invgrid">
       ${COS.length > 1 ? `<div class="field"><label>From (your company)</label><select id="f_company" ${isNew ? '' : 'disabled'}>${COS.map(x => `<option value="${x.id}" ${x.id == inv.company_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}<div class="field"><label>Client</label><select id="f_contact" ${isNew ? '' : 'disabled'}>${contacts.map(x => `<option value="${x.id}" ${x.id == inv.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
       ${numField(inv, 'Invoice', COS.find(x => x.id == inv.company_id) || COS[0] || {}, isNew || inv.status === 'draft')}
@@ -1086,13 +1093,12 @@ async function quoteEditor(id) {
   const frozen = !isNew && (q.converted_invoice_id || ['accepted', 'declined'].includes(q.status));
   const render = () => {
     const stt = q.status, draft = isNew || stt === 'draft', conv = !!q.converted_invoice_id, declined = stt === 'declined', accepted = stt === 'accepted';
-    const at = conv ? 3 : accepted ? 2 : declined ? -1 : draft ? 0 : 1;
     const hint = isNew ? 'Fill in the lines, then save. You can send it from the next screen.' : conv ? `Converted to invoice ${q.invoice_number || ''}.` : declined ? 'The client declined. Reopen it if they change their mind.' : accepted ? 'Accepted. Turn it into an invoice when you are ready to bill.' : draft ? 'Check the lines, then send it to your client.' : q.display_status === 'expired' ? 'This quote has expired. Update the date and send it again, or reopen it.' : 'Sent. Mark it accepted when the client agrees.';
     const main = isNew ? '' : conv ? `<a class="btn primary" href="#/invoice/${q.converted_invoice_id}">Open invoice ${esc(q.invoice_number || '')}</a>` : draft ? '<button class="btn" id="preview">Preview</button><button class="btn primary" id="sendQuote">Send quote</button>' : accepted ? '<button class="btn primary" id="convert">Convert to invoice</button>' : declined ? '<button class="btn primary" id="reopen">Reopen</button>' : '<button class="btn primary" id="markAcc">Mark accepted</button><button class="btn" id="mailQuote">Email again</button>';
     const share = isNew ? '' : `<details class="menu"><summary class="btn">Share</summary><div class="pop"><a href="/quote/${q.token}" target="_blank">View as your client sees it</a><button type="button" id="copy">Copy quote link</button><a href="/api/quotes/${q.id}/pdf" target="_blank">Download PDF</a></div></details>`;
     const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop">${!draft && !conv && !declined && !accepted ? '<button type="button" id="markDec">Mark declined</button>' : ''}${!conv && (accepted || stt === 'sent') ? '<button type="button" id="reopen2">Move back to sent</button>' : ''}${!conv && !accepted ? '<button type="button" id="convert2">Convert to invoice now</button>' : ''}${!conv ? '<button type="button" class="dangerItem" id="delq">Delete quote</button>' : ''}</div></details>`;
     view(`<div class="bar"><h1 class="grow">${isNew ? 'New quote' : esc(q.number)} ${isNew ? '' : badge(q.display_status)}</h1>${main}${share}${more}</div>
-    <div class="flowrow">${declined ? '' : `<ol class="stepper" aria-label="Quote progress">${['Draft', 'Sent', 'Accepted', 'Invoiced'].map((l, i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">${l}</li>`).join('')}</ol>`}<span class="muted">${esc(hint)}</span></div>
+    <div class="flowrow"><span class="muted">${esc(hint)}</span></div>
     ${!isNew && q.response_name ? `<div class="card">${q.status === 'accepted' ? 'Accepted' : 'Declined'} by <b>${esc(q.response_name)}</b>${q.response_note ? ` — “${esc(q.response_note)}”` : ''}</div>` : ''}
     ${!isNew && q.viewed_at && q.status === 'sent' ? `<p class="muted">Viewed by the client on ${esc(new Date(q.viewed_at.replace(' ', 'T') + 'Z').toLocaleString())}.</p>` : ''}
     <div class="card"><div class="two"><div>
