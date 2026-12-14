@@ -27,6 +27,9 @@ jobs:
       - name: Only release what is on main
         if: env.FLY_API_TOKEN != ''
         run: git merge-base --is-ancestor HEAD origin/main || { echo "this commit is not on main"; exit 1; }
+      - name: Stamp the build number
+        if: env.FLY_API_TOKEN != ''
+        run: node scripts/stamp-version.js
       - uses: superfly/flyctl-actions/setup-flyctl@master
         if: env.FLY_API_TOKEN != ''
       - name: Deploy
