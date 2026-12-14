@@ -930,9 +930,30 @@ function livePreview(getBody) {
   if (!on) return;
   document.body.classList.add('withlpv');
   const box = document.createElement('aside'); box.id = 'livepv'; box.setAttribute('aria-label', 'Live preview');
-  box.innerHTML = '<div class="lpvbar"><b>Preview</b><span class="muted" id="lpvState">Updating…</span></div><iframe title="Invoice preview"></iframe>';
+  box.innerHTML = `<div class="lpvbar"><b>Preview</b><span class="muted" id="lpvState">Updating…</span>
+    <span class="lpvzoom" role="group" aria-label="Zoom"><button type="button" class="btn sm" data-z="-1" aria-label="Zoom out">−</button><button type="button" class="btn sm lpvpct" data-z="0" title="Fit to width"></button><button type="button" class="btn sm" data-z="1" aria-label="Zoom in">+</button><button type="button" class="btn sm" id="lpvOpen" title="Open the preview full size in a new tab">Open</button></span></div>
+    <div class="lpvwrap"><iframe title="Invoice preview"></iframe></div>`;
   document.getElementById('pane').append(box);
-  const fr = box.querySelector('iframe'), state = box.querySelector('#lpvState');
+  const fr = box.querySelector('iframe'), state = box.querySelector('#lpvState'), pct = box.querySelector('.lpvpct');
+  // resize by dragging the left edge (or arrow keys on it); the width is remembered, double-click resets it
+  const grip = document.createElement('div'); grip.className = 'lpvgrip'; grip.tabIndex = 0; grip.setAttribute('role', 'separator'); grip.setAttribute('aria-orientation', 'vertical'); grip.setAttribute('aria-label', 'Resize preview'); grip.title = 'Drag to resize · double-click to reset'; box.prepend(grip);
+  const setW = w => { if (!w) { document.body.style.removeProperty('--lpvw'); setPref('lpvWidth', ''); return; }
+    const side = document.getElementById('nav')?.getBoundingClientRect().right || 250;   // keep the form at least 500px wide
+    w = Math.round(Math.max(320, Math.min(innerWidth - side - 500, w))); document.body.style.setProperty('--lpvw', w + 'px'); setPref('lpvWidth', String(w)); };
+  if (+getPref('lpvWidth', '')) setW(+getPref('lpvWidth', ''));
+  grip.onpointerdown = e => { e.preventDefault(); grip.setPointerCapture(e.pointerId); document.body.classList.add('lpvdrag');
+    grip.onpointermove = ev => setW(innerWidth - ev.clientX);
+    grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = null; document.body.classList.remove('lpvdrag'); }; };
+  grip.ondblclick = () => setW(0);
+  grip.onkeydown = e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setW(box.offsetWidth + (e.key === 'ArrowLeft' ? 40 : -40)); } };
+  // zoom: the frame is made wider than the panel (the viewer fits the page to the frame's width) and the panel scrolls sideways; works in every browser
+  const STEPS = [100, 125, 150, 200, 300];
+  const zoomTo = z => { z = STEPS.includes(z) ? z : 100; setPref('lpvZoom', String(z)); fr.style.width = z + '%'; pct.textContent = z === 100 ? 'Fit' : z + '%';
+    box.querySelector('[data-z="-1"]').disabled = z === STEPS[0]; box.querySelector('[data-z="1"]').disabled = z === STEPS.at(-1); };
+  zoomTo(+getPref('lpvZoom', '100'));
+  box.querySelector('.lpvzoom').onclick = e => { const b = e.target.closest('[data-z]'); if (!b) return; const cur = STEPS.indexOf(+getPref('lpvZoom', '100')), d = +b.dataset.z;
+    zoomTo(d ? STEPS[Math.max(0, Math.min(STEPS.length - 1, cur + d))] : 100); };
+  box.querySelector('#lpvOpen').onclick = () => { if (lpvUrl) window.open(lpvUrl, '_blank', 'noopener'); };
   const draw = async () => {
     lpvTimer = 0; if (!box.isConnected) return;
     state.textContent = 'Updating…';
@@ -945,7 +966,7 @@ function livePreview(getBody) {
   };
   const soon = () => { clearTimeout(lpvTimer); lpvTimer = setTimeout(draw, 800); state.textContent = 'Changes not shown yet…'; };
   const m = $('#main'), sig = { signal: viewAbort.signal }; m.addEventListener('input', soon, sig); m.addEventListener('change', soon, sig); m.addEventListener('click', e => { if (e.target.closest('[data-rm],[data-addm],#addrow,.lineact')) soon(); }, sig);
-  window.addEventListener('hashchange', () => { box.remove(); document.body.classList.remove('withlpv'); }, { once: true });
+  window.addEventListener('hashchange', () => { box.remove(); document.body.classList.remove('withlpv', 'lpvdrag'); }, { once: true });
   draw();
 }
 async function invoiceEditor(id) {
