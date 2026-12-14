@@ -1260,3 +1260,8 @@ form.composer.collapsed textarea{min-height:0;height:42px;resize:none}
 .sumstrip.slim>div b{font-size:16px}
 .sumstrip.slim>div.due b{color:var(--area-now,var(--accent))}
 .dashcols{grid-template-columns:1fr 1fr}@media (max-width:900px){.dashcols{grid-template-columns:1fr}}
+
+/* company cards */
+.cofacts{display:flex;flex-direction:column;gap:3px;margin-top:6px;font-size:13px;color:var(--muted)}
+.mailst::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#c0c4cc;vertical-align:1px}
+.mailst.own::before,.mailst.shared::before{background:#1f9d55}.mailst.none{color:#b45309}.mailst.none::before{background:#f59e0b}
