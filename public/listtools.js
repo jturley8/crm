@@ -81,7 +81,7 @@
   const ask = async (title, field, submit) => (await modal(title, [field], {}, { submit })) || null;
   const BULK = {
     people: {
-      table: () => hashIs(/^#\/contacts/) && (new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || getPref('contactsTab', 'people')) === 'people' ? main.querySelector(':scope > table') : null,
+      table: () => hashIs(/^#\/contacts/) && (new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || getPref('contactsTab2', 'people')) === 'people' ? main.querySelector(':scope > table') : null,
       id: hrefId, area: 'contacts', noun: ['person', 'people'], list: () => get('/contacts'), api: '/contacts/',
       cols: ['name', 'first_name', 'last_name', 'company', 'job_title', 'email', 'phone', 'status', 'tags', 'street', 'address2', 'city', 'region', 'postcode', 'country'],
       actions: [['tag', 'Add tag'], ['status', 'Set status'], ['email', 'Email'], ['csv', 'Export CSV'], ['vcf', 'Export vCard'], ['delete', 'Delete']],

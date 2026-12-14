@@ -9,7 +9,7 @@
   'use strict';
   const L = ['list', 'List'], G = ['grid', 'Grid'], C = ['cards', 'Cards'];
   const PAGES = {
-    contacts: { modes: [L, G, C], key: () => 'contacts:' + (qs().get('tab') || getPref('contactsTab', 'people')) },
+    contacts: { modes: [L, G, C], key: () => 'contacts:' + (qs().get('tab') || getPref('contactsTab2', 'people')) },
     projects: { modes: [L, ['board', 'Board'], C], pref: 'projView', own: true },        // has its own switcher; density still applies
     invoices: { modes: [L, G, C, ['board', 'Board']], board: { cols: [['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid']] } },
     quotes: { modes: [L, G, C, ['board', 'Board']], board: { cols: [['draft', 'Draft'], ['sent', 'Sent'], ['accepted', 'Accepted'], ['declined', 'Declined']], map: s => s === 'viewed' ? 'sent' : s === 'expired' ? 'declined' : s } },
@@ -56,7 +56,7 @@
     if (!/\p{L}/u.test(s) || /^[A-Z]{3}\s?[\d.,\s]+$/.test(s)) { const n = num(s); if (!isNaN(n)) return { n }; }
     return { s };
   };
-  function wireSort(tbl) {
+  function wireSort(tbl, key) {
     const ths = [...tbl.tHead.rows[0].cells], tb = tbl.tBodies[0], rows = bodyRows(tbl);
     rows.forEach((r, i) => r.dataset.i = i);
     const sortable = ths.map((th, i) => th.textContent.trim() && !th.querySelector('input') ? i : -1).filter(i => i >= 0);
@@ -73,9 +73,14 @@
           return c * dir || a.i - b.i;
         });
         tb.append(...keyed.map(x => x.r));
+        if (key) setPref('sort:' + key, next === 'none' ? '' : JSON.stringify({ col: th.textContent.trim(), dir: next }));   // remembered for next time
+        document.dispatchEvent(new CustomEvent('crm:sorted', { detail: { col: th.textContent.trim(), dir: next } }));
       };
       th.onclick = go; th.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
     }
+    let saved = null; try { saved = key && JSON.parse(getPref('sort:' + key, '') || 'null'); } catch { saved = null; }
+    const th = saved && sortable.map(i => ths[i]).find(t => t.textContent.trim() === saved.col);
+    if (th) for (let n = 0; n < 2 && th.getAttribute('aria-sort') !== saved.dir; n++) th.click();
   }
 
   /* ---------- column chooser ---------- */
@@ -140,7 +145,7 @@
       fields.push(td.querySelector('.badge') ? `<div class="vf vb">${td.innerHTML}</div>` : `<div class="vf"><span class="vl">${esc(H[i].t)}</span><span class="vv">${td.innerHTML}</span></div>`);
     });
     const href = tr.dataset.href;
-    return `<div class="vcard ${esc(tr.className)}" ${href ? `data-href="${esc(href)}" tabindex="0" role="link"` : ''} ${tr.dataset.id ? `data-id="${esc(tr.dataset.id)}"` : ''} ${tr.dataset.st ? `data-st="${esc(tr.dataset.st)}"` : ''} ${tr.dataset.s ? `data-s="${esc(tr.dataset.s)}"` : ''}><div class="vt">${c[pi].innerHTML}</div>${fields.join('')}${acts.length ? `<div class="vact">${acts.join('')}</div>` : ''}</div>`;
+    return `<div class="vcard ${esc(tr.className)}" ${tr.dataset.letter ? `data-letter="${esc(tr.dataset.letter)}"` : ''} ${href ? `data-href="${esc(href)}" tabindex="0" role="link"` : ''} ${tr.dataset.id ? `data-id="${esc(tr.dataset.id)}"` : ''} ${tr.dataset.st ? `data-st="${esc(tr.dataset.st)}"` : ''} ${tr.dataset.s ? `data-s="${esc(tr.dataset.s)}"` : ''}><div class="vt">${c[pi].innerHTML}</div>${fields.join('')}${acts.length ? `<div class="vact">${acts.join('')}</div>` : ''}</div>`;
   }
   function toCards(tbl) {
     const H = heads(tbl), pi = H.findIndex(h => h.t && !h.chk);
@@ -271,8 +276,8 @@
     else if (!tbl) return;
     else if (mode === 'cards') toCards(tbl);
     else if (mode === 'board' && P.board) toBoard(tbl, P.board);
-    else if (mode === 'list') { wireSort(tbl); colPicker(bar, tbl, key); }
-    else if (mode === 'grid') { wireSort(tbl); colPicker(bar, tbl, key); toGrid(tbl, key); }
+    else if (mode === 'list') { wireSort(tbl, key); colPicker(bar, tbl, key); }
+    else if (mode === 'grid') { wireSort(tbl, key); colPicker(bar, tbl, key); toGrid(tbl, key); }
     if (page === 'products' && mode === 'cards') m.querySelector('#pq')?.dispatchEvent(new Event('input'));   // keep the search box working on cards
   }
   applyDensity();                                    // the chosen density applies to every table in the app
