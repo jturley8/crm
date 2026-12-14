@@ -1330,3 +1330,108 @@ body.lpvdrag{cursor:col-resize;user-select:none}body.lpvdrag #livepv iframe{poin
 }
 /* long links (the client pay link) wrap instead of widening the page */
 #main p a[href*="/pay/"]{overflow-wrap:anywhere}
+
+/* ======================= Refined (build 11): the one look. Everything below wins over the older layers above. =======================
+   Colours: cool neutral ground, white surfaces, one accent (chosen per user). Lines, not shadows, separate things.
+   Corners: 6 small (chips, small buttons), 8 controls, 10 panels and tables, 14 dialogs. Money in tabular figures. */
+:root,[data-theme=light]{
+  --bg:#f7f8f7;--surface:#fff;--surface2:#fbfcfb;--text:#15201b;--muted:#5f6b66;--faint:#7a8580;--border:#e3e7e5;--border2:#d9dfdc;--line:#eef1ef;--hover:#f3f6f4;
+  --nav:#fbfcfb;--nav-text:#3f4b46;--nav-hover:#eef2f0;
+  --ok-bg:#e3f3ea;--ok-fg:#0b6b45;--bad-bg:#fdecea;--bad-fg:#a4271c;--info-bg:#e6eefb;--info-fg:#2a4fa8;--neutral-bg:#eef1ef;--neutral-fg:#3f4b46;--warn-bg:#fdf1e0;--warn-fg:#8a4b07;
+  --shadow:none;--lift:none;--lift-hi:0 18px 48px -16px #0b141033,0 2px 6px #0b14100f;
+  --radius:10px;--r-ctl:8px;--r-sm:6px;--ctl-h:36px;--area:var(--accent);--area-now:var(--accent);
+}
+[data-theme=dark]{
+  --bg:#121413;--surface:#191c1a;--surface2:#1d201e;--text:#e8ecea;--muted:#a1aba6;--faint:#86908b;--border:#2b302d;--border2:#3a403c;--line:#242826;--hover:#222624;
+  --nav:#151816;--nav-text:#b3bcb8;--nav-hover:#202422;
+  --ok-bg:#163a28;--ok-fg:#8fdcb3;--bad-bg:#43201c;--bad-fg:#ffb4aa;--info-bg:#1d2b45;--info-fg:#a9c4ff;--neutral-bg:#252a27;--neutral-fg:#c3ccc8;--warn-bg:#3d2c12;--warn-fg:#ffcf8a;
+  --shadow:none;--lift:none;--lift-hi:0 18px 48px -12px #000c;
+}
+body{background:var(--bg);color:var(--text);letter-spacing:0}
+/* titles: no coloured bar or dot; size does the work */
+#main h1::before,#main h2::before{display:none!important;content:none!important}
+#main h1{font-size:26px;font-weight:600;letter-spacing:-.015em}
+#main h2{font-size:16px;font-weight:600;letter-spacing:-.005em;margin:28px 0 12px}
+#main h3{font-weight:600}
+/* panels: a hairline border, no shadow, 10px corners */
+.card,.tile,.vcard,.pcard,.lcard,.fp-grid,.sumstrip>div{box-shadow:none!important;border:1px solid var(--border)!important;border-radius:var(--radius)!important;background:var(--surface)}
+.vcard[data-href]:hover{transform:none;border-color:var(--border2)!important;background:var(--surface2)}
+.card{padding:20px 22px}
+.card .card{border-color:var(--line)!important}
+.modal{border-radius:14px;box-shadow:var(--lift-hi);border:1px solid var(--border)}
+/* tables: quiet header, soft row lines, aligned numbers */
+table{box-shadow:none!important;border:1px solid var(--border)!important;border-radius:var(--radius)!important;background:var(--surface)}
+th{font-size:13px;font-weight:500;color:var(--muted);letter-spacing:0;text-transform:none;background:var(--surface)!important;border-bottom:1px solid var(--border)}
+td{border-bottom:1px solid var(--line);font-size:14.5px}
+tbody tr:last-child td{border-bottom:0}
+#main tbody tr:hover td{background:var(--surface2)}
+td.r,th.r,.num,.money,.totals,.sumstrip b,.kv .num{font-variant-numeric:tabular-nums}
+/* controls */
+.btn{border-radius:var(--r-ctl);box-shadow:none;font-weight:550;border-color:var(--border2)}
+.btn.primary{box-shadow:none}
+.btn.sm{border-radius:var(--r-sm)}
+input,select,textarea{border-radius:var(--r-ctl);border-color:var(--border2);box-shadow:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);outline:none}
+.seg{border:1px solid var(--border2)!important;border-radius:var(--r-ctl)!important;background:var(--surface2)!important;padding:2px}
+.seg button{border-radius:var(--r-sm)!important}
+.seg button.on{background:var(--surface)!important;color:var(--text)!important;box-shadow:0 0 0 1px var(--border2)!important}
+details.menu .pop,.tbmenu .pop{border-radius:var(--radius);border:1px solid var(--border2);box-shadow:var(--lift-hi)}
+/* status chips: small, sentence case, soft fills */
+.badge{display:inline-block;border-radius:99px;font-weight:500;font-size:12.5px;padding:3px 9px;letter-spacing:0;text-transform:none}
+.badge::first-letter{text-transform:uppercase}
+.badge::before{display:none}
+/* sidebar: pale, with a soft selected row */
+#nav{background:var(--nav);border-right:1px solid var(--border);box-shadow:none}
+#nav a{border-radius:6px;color:var(--nav-text);font-size:14.5px}
+#nav a:hover{background:var(--nav-hover)}
+#nav a.on,#nav a[aria-current=page]{background:color-mix(in srgb,var(--accent) 11%,var(--nav));color:color-mix(in srgb,var(--accent) 70%,var(--text));font-weight:600;box-shadow:none}
+#nav{background:var(--nav)!important;border-right:1px solid var(--border)!important}
+#nav a[href]{--lk:var(--faint)!important}#nav a.on[href]{--lk:var(--accent)!important}   /* one quiet icon colour; the accent marks where you are */
+#nav .navgrp{font-size:12px;font-weight:500;color:var(--faint)}#nav .navgrp::after{display:none}
+.mk{border-radius:8px!important;background:var(--accent)!important;box-shadow:none!important}
+#topbar{box-shadow:none!important;background:var(--bg)!important;border-bottom:1px solid var(--border)!important;backdrop-filter:none!important}
+#topbar::after{display:none!important}
+/* summary strips (invoice totals, client at a glance): one panel split by lines */
+.sumstrip{gap:0!important;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);overflow:hidden}
+.sumstrip>div{border:0!important;border-right:1px solid var(--line)!important;border-radius:0!important;padding:16px 18px}
+.sumstrip>div:last-child{border-right:0!important}
+.sumstrip span{font-size:12.5px;color:var(--muted)}
+.sumstrip b{font-size:20px;font-weight:600}
+.sumstrip.glance .warn{border-color:var(--line)!important}.sumstrip.glance .warn b{color:var(--bad-fg)}
+@media (max-width:700px){.sumstrip>div{border-right:0!important;border-bottom:1px solid var(--line)!important}}
+/* dashboard */
+.moneystrip{grid-template-columns:repeat(3,minmax(0,1fr))!important;margin-bottom:8px}
+.moneystrip>div{padding:20px 24px!important}
+.moneystrip span{font-size:13px}
+.moneystrip b{display:block;font-size:30px;font-weight:600;letter-spacing:-.02em;margin-top:6px}
+.moneystrip b.sub{font-size:17px;font-weight:500;color:var(--muted);margin-top:2px;letter-spacing:0}
+.moneystrip b.bad{color:var(--bad-fg)}.moneystrip b.zero{color:var(--faint);font-weight:500;font-size:22px}
+.dashtop{align-items:start}
+.aging{display:flex;flex-direction:column;gap:14px;margin:0}
+.agehead{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px}
+.agebar2{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line);gap:2px}
+.agebar2 i,.agekey i{display:block;background:var(--accent)}
+.agebar2 .d30,.agekey .d30{background:#e0913a}.agebar2 .d60,.agekey .d60{background:#c75a2a}.agebar2 .d90,.agekey .d90{background:#b42318}
+.agekey{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.agekey span{display:flex;align-items:center;gap:6px}.agekey i{width:10px;height:10px;border-radius:3px}
+.attnlist{list-style:none;margin:0;padding:0!important}
+.attnlist li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:13px 18px;border-bottom:1px solid var(--line);font-weight:600;font-size:14.5px}
+.attnlist li:last-child{border-bottom:0}
+.attnlist li a{font-weight:500;font-size:14px;white-space:nowrap}
+.attnlist li.bad span{color:var(--bad-fg)}
+@media (max-width:700px){.moneystrip{grid-template-columns:1fr!important}.moneystrip>div{border-right:0!important;border-bottom:1px solid var(--line)!important}}
+/* links: accent colour, underline on hover (prose links keep theirs) */
+#main a{text-decoration:none}#main a:hover{text-decoration:underline}
+#main p a,#main .muted a,.kv a{text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:2px}
+/* a section heading with a link or button beside it */
+#main .bar:has(>h2){margin:28px 0 12px;align-items:center}
+#main .bar>h2{margin:0}
+.dashcols{margin-top:4px}
+.dashcols>div>h2:first-child,.dashtop>div>h2:first-child,.dashcols .bar:has(>h2){margin-top:28px}
+/* invoice and quote summary: label above figure, split by lines (as on the client page) */
+.sumstrip.slim{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))!important;padding:0!important}
+.sumstrip.slim>div{display:block!important;padding:14px 18px!important}
+.sumstrip.slim>div>span{display:block;margin:0 0 3px}
+.sumstrip.slim>div>b{display:block;font-size:19px}
+.sumstrip.slim>div.due b{color:var(--text)!important}.sumstrip.slim>div.due span{font-weight:400}
+.sumstrip.slim:has(.late)>div.due b,.sumstrip.slim>div.late b{color:var(--bad-fg)!important}

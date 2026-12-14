@@ -17,6 +17,8 @@ api.get('/dashboard', wrap((req, res) => {
     paidMonth[p.currency] = (paidMonth[p.currency] || 0) + p.amount;
   res.json({
     outstanding: byCur(open), overdue: byCur(open.filter(i => i.display_status === 'overdue')), paid_this_month: paidMonth,
+    aging: (() => { const t = today(), o = {}; for (const i of open) { const late = Math.round((Date.parse(t) - Date.parse(i.due_date)) / 864e5), a = o[i.currency] ??= { current: 0, d30: 0, d60: 0, d90: 0 };   // what's owed, by how late it is
+      a[late <= 0 ? 'current' : late <= 30 ? 'd30' : late <= 60 ? 'd60' : 'd90'] += i.balance; } return o; })(),
     overdue_invoices: open.filter(i => i.display_status === 'overdue').slice(0, 8),
     drafts: inv.filter(i => i.status === 'draft').length,
     active_projects: !can(u, 'projects') ? 0 : db.prepare("SELECT COUNT(*) n FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.status='active' AND (? IS NULL OR c.company_id=?)").get(co, co).n,

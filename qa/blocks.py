@@ -16,7 +16,7 @@ with sync_playwright() as p:
     t=pg.inner_text('.pmprog:has-text("Prepaid hours")'); print(t.replace('\n',' | ')); assert '9.5 of 10 h used' in t and 'Running low' in t
     pg.goto(B+f'#/project/{pr}'); pg.wait_for_timeout(900); assert pg.locator('a:has-text("prepaid")').count()==3
     assert pg.locator('#bill').count()==0, 'nothing left to bill'
-    pg.goto(B+'#/'); pg.wait_for_timeout(900); assert pg.locator('.attnit:has-text("prepaid hours")').count()==1
+    pg.goto(B+'#/'); pg.wait_for_timeout(900); assert pg.locator('.attnlist li:has-text("prepaid hours")').count()==1
     pg.goto(B+f'#/contact/{c}'); pg.wait_for_selector('[data-delblock]'); pg.click('[data-delblock]'); pg.click('#modalRoot button.primary, #modalRoot button.danger'); pg.wait_for_timeout(900)
     assert pg.locator('.pmprog:has-text("Prepaid hours")').count()==0
     print('ERRS', errs); assert not errs

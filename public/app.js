@@ -485,16 +485,9 @@ async function dashboard() {
   const hr=new Date().getHours(), hi=(hr<12?'Good morning':hr<18?'Good afternoon':'Good evening')+(ME.first_name?', '+esc(ME.first_name):'');
   const dsub=([d.overdue_invoices.length?plural(d.overdue_invoices.length,'overdue invoice','overdue invoices'):'', (d.tasks||[]).length?plural(d.tasks.length,'follow-up','follow-ups')+' to do':'', d.active_projects?plural(d.active_projects,'active project','active projects'):'']).filter(Boolean).join(' · ') || 'Nothing urgent right now.';
   view(`<div class="bar"><div class="grow"><h1>${hi}</h1><div class="psub">${dsub}</div></div></div>
-  <div class="owed">
-    <div class="card"><h3>Money owed to you</h3>${Object.keys(d.outstanding).length ? Object.entries(d.outstanding).map(([c, tot]) => { const late = Math.min(tot, d.overdue[c] || 0), pct = tot > 0 ? Math.round(late / tot * 100) : 0; return `<div class="cur"><div class="fig">${money(tot, c)}</div><div class="agebar" role="img" aria-label="${pct}% overdue"><i class="due" style="width:${100 - pct}%"></i><i class="late" style="width:${pct}%"></i></div><div class="legend">${tot - late > 0 ? `<span>Not yet due <b>${money(tot - late, c)}</b></span>` : ''}${late ? `<span class="neg">Overdue <b>${money(late, c)}</b></span>` : ''}</div></div>`; }).join('') : '<div class="cur"><div class="fig muted">Nothing owed</div><div class="legend">Invoices you send will appear here.</div></div>'}</div>
-    <div class="card"><h3>This month</h3>
-      <div class="stat"><span>Paid</span><b>${curMap(d.paid_this_month)}</b></div>
-      <div class="stat"><span>Unbilled hours</span><b>${+d.unbilled_hours.toFixed(2)}</b></div>
-      <div class="stat"><span>Active projects</span><b>${d.active_projects}</b></div>
-      <div class="stat"><span>Draft invoices</span><b>${d.drafts}</b></div></div>
-  </div>
+  ${moneyStrip(d)}
   ${todo && todo.steps.some(x => x.done) ? setupLine(todo) : todo ? `<div class="card setup"><div class="bar"><h3 class="grow">Get set up <small class="muted">${todo.steps.filter(x => x.done).length} of ${todo.steps.length} done</small></h3><button class="btn sm primary" id="setupGo">Start guided setup</button> <span class="link" id="setupX">Hide</span></div>${todo.steps.map(x => `<div class="step ${x.done ? 'done' : ''}"><span class="tick">${x.done ? '✓' : ''}</span>${x.done ? `<span>${esc(x.label)}</span>` : `<a href="${x.href}">${esc(x.label)}</a>`}</div>`).join('')}</div>` : ''}
-  ${attentionStrip(d)}
+  <div class="two dashtop">${agingPanel(d)}${attentionStrip(d)}</div>
   <div class="two wide dashcols"><div>${followupsPanel(d.tasks)}</div>
   <div>${recentPanel(recent)}</div></div>
   <h2>Recent invoices</h2>${invTable(d.recent)}
@@ -503,6 +496,23 @@ async function dashboard() {
   if ($('#setupX')) $('#setupX').onclick = guard(async () => { await post('/setup-status/dismiss'); dashboard(); });
   $('#main').onchange = guard(async e => { if (e.target.dataset.done) { await put('/activities/' + e.target.dataset.done, { done: 1 }); dashboard(); } });
   refreshBadge();
+}
+// the three figures that matter: owed, overdue, received this month (each currency on its own line, the biggest first)
+function moneyStrip(d) {
+  if (!d.outstanding) return '';
+  const curs = o => Object.entries(o || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  const col = (label, o, bad) => { const l = curs(o); return `<div><span>${label}</span>${l.length ? l.map(([c, v], k) => `<b class="${k ? 'sub' : ''}${bad ? ' bad' : ''}">${money(v, c)}</b>`).join('') : '<b class="zero">Nothing</b>'}</div>`; };
+  const mon = new Date().toLocaleDateString(appLocale(), { month: 'long' });
+  return `<div class="sumstrip moneystrip">${col('Owed to you', d.outstanding)}${col('Overdue', d.overdue, true)}${col('Received in ' + mon, d.paid_this_month)}</div>`;
+}
+// who owes what, by how late it is: one bar per currency
+function agingPanel(d) {
+  const a = Object.entries(d.aging || {}).filter(([, v]) => v.current + v.d30 + v.d60 + v.d90 > 0);
+  if (!d.outstanding) return '';
+  const K = [['current', 'Not due yet'], ['d30', '1 to 30 days late'], ['d60', '31 to 60'], ['d90', 'Over 60']];
+  return `<div><h2>Who owes what, by age</h2><div class="card aging">${a.length ? a.map(([c, v]) => { const tot = v.current + v.d30 + v.d60 + v.d90;
+    return `<div class="agerow"><div class="agehead"><span>${c}</span><span class="num">${money(tot, c)}</span></div><div class="agebar2" role="img" aria-label="${esc(K.filter(([k]) => v[k]).map(([k, l]) => `${l}: ${money(v[k], c)}`).join(', '))}">${K.map(([k]) => v[k] ? `<i class="${k}" style="width:${(v[k] / tot * 100).toFixed(2)}%" title="${esc(money(v[k], c))}"></i>` : '').join('')}</div></div>`; }).join('')
+    + `<div class="agekey">${K.map(([k, l]) => `<span><i class="${k}"></i>${l}</span>`).join('')}</div>` : '<p class="muted">Nobody owes you anything right now.</p>'}</div></div>`;
 }
 function attentionStrip(d) {
   const od = d.overdue_invoices.length, fu = (d.tasks || []).length, ub = +d.unbilled_hours.toFixed(1), dr = d.drafts || 0;
@@ -515,8 +525,8 @@ function attentionStrip(d) {
     (d.over_budget || []).length > 0 && [d.over_budget.some(b => b.budget_state === 'over') ? 'bad' : 'warn', plural(d.over_budget.length, 'project') + ' near or over budget', '#/projects?budget=1', 'Review'],
     dr && ['mute', plural(dr, 'draft invoice', 'draft invoices'), '#/invoices?status=draft', 'Review and send']
   ].filter(Boolean);
-  if (!items.length) return '<div class="attn ok"><b>All caught up.</b> Nothing overdue, unbilled or waiting on you.</div>';
-  return `<div class="attn"><h2>Needs attention</h2><div class="attnrow">${items.map(i => `<a class="attnit ${i[0]}" href="${i[2]}"><b>${esc(i[1])}</b><span>${i[3]}</span></a>`).join('')}</div></div>`;
+  if (!items.length) return '<div><h2>Needs you today</h2><div class="card attnlist"><p class="muted" style="margin:0">All caught up. Nothing overdue, unbilled or waiting on you.</p></div></div>';
+  return `<div><h2>Needs you today</h2><ul class="card attnlist">${items.map(i => `<li class="${i[0]}"><span>${esc(i[1])}</span><a href="${i[2]}">${i[3]}</a></li>`).join('')}</ul></div>`;
 }
 function invTable(rows, emptyMsg = 'No invoices yet', pick = false) {
   if (!rows.length) return `<div class="empty">${emptyMsg}</div>`;
