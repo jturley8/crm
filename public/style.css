@@ -1449,3 +1449,25 @@ details.menu .pop,.tbmenu .pop{border-radius:var(--radius);border:1px solid var(
 .ie .ieempty{color:var(--faint)}
 .iehide{display:none!important}
 @media (hover:none){.ie::after{display:none}}
+/* phones: a table too wide for the screen shows each row as a card (mobilebar.js adds .stack) */
+@media (max-width:600px){
+  #main table.stack{border:0!important;background:none!important;display:block;width:100%}
+  #main table.stack thead{display:none}
+  #main table.stack tbody,#main table.stack tfoot{display:block}
+  #main table.stack tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;margin:0 0 8px}
+  #main table.stack tr:hover td{background:none}
+  #main table.stack td,#main table.stack tbody th{display:block;padding:0!important;border:0!important;text-align:left;width:auto!important;white-space:normal;min-width:0;overflow-wrap:anywhere;font-size:14.5px}
+  #main table.stack td::before,#main table.stack tbody th::before{content:attr(data-label);display:block;color:var(--muted);font-size:12px;font-weight:400;margin-bottom:1px}
+  #main table.stack tr>:first-child{grid-column:1/-1;font-weight:600;font-size:15px}
+  #main table.stack tr>:first-child::before{display:none}
+  #main table.stack td:empty{display:none}
+  #main table.stack td[data-label=""]{grid-column:1/-1}#main table.stack td[data-label=""]::before{display:none}
+  /* dashboard: the money panel as three short rows (label left, amounts right) */
+  .moneystrip>div{display:flex!important;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 12px;padding:14px 18px!important}
+  .moneystrip>div>span{flex:1 1 auto}
+  .moneystrip b{font-size:22px;margin-top:0;text-align:right}
+  .moneystrip b.sub{font-size:15px;flex-basis:100%;text-align:right;margin-top:0}
+  /* tighter spacing between sections */
+  #main h2,#main .bar:has(>h2),.dashcols>div>h2:first-child,.dashtop>div>h2:first-child,.dashcols .bar:has(>h2){margin-top:22px}
+  .two{row-gap:0!important}
+}
