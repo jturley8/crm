@@ -1219,7 +1219,7 @@ async function reportsView() {
 async function loadAbout() {
   const box = $('#aboutKv'); if (!box) return;
   const a = await get('/about', true), mb = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB', up = s => s < 3600 ? Math.round(s / 60) + ' min' : s < 86400 ? (s / 3600).toFixed(1) + ' h' : (s / 86400).toFixed(1) + ' days';
-  const rows = [['Version', a.version], ['Build', '#' + a.build + (a.date ? ' (' + a.date + ')' : '')], ['Server', 'Node ' + a.node + ', running for ' + up(a.uptime_s)], ...(a.data_dir ? [['Data folder', a.data_dir], ['Database size', mb(a.db_bytes || 0)], ['Web address', a.base_url]] : [])];
+  const rows = [['Version', a.version], ['Build', '#' + a.build + (a.date || a.commit ? ' (' + [a.date, a.commit].filter(Boolean).join(', ') + ')' : '')], ['Server', 'Node ' + a.node + ', running for ' + up(a.uptime_s)], ...(a.data_dir ? [['Data folder', a.data_dir], ['Database size', mb(a.db_bytes || 0)], ['Web address', a.base_url]] : [])];
   box.innerHTML = rows.map(([k, v]) => `<div>${esc(k)}</div><div>${esc(v)}</div>`).join('');
   $('#aboutCopy').onclick = async () => { try { await navigator.clipboard.writeText(rows.map(([k, v]) => k + ': ' + v).join('\n')); toast('Copied'); } catch { toast('Could not copy', true); } };
 }

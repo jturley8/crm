@@ -11,7 +11,7 @@ const {
 // about this install: version, build and (for admins) where the data lives
 const STARTED = Date.now();
 api.get('/about', wrap((req, res) => {
-  const me = authUser(req), out = { version: VERSION.version, build: VERSION.build, date: VERSION.date, node: process.version, uptime_s: Math.round((Date.now() - STARTED) / 1000) };
+  const me = authUser(req), out = { version: VERSION.version, build: VERSION.build, date: VERSION.date, commit: VERSION.commit || '', node: process.version, uptime_s: Math.round((Date.now() - STARTED) / 1000) };
   if (me.is_admin) { out.data_dir = dataDir; try { out.db_bytes = fs.statSync(path.join(dataDir, 'crm.db')).size; } catch { } out.base_url = cfg.BASE_URL; }
   res.json(out);
 }));

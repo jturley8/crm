@@ -29,6 +29,10 @@ jobs:
         if: env.FLY_API_TOKEN != ''
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0       # the build number counts commits
+      - name: Stamp the build number
+        if: env.FLY_API_TOKEN != ''
+        run: node scripts/stamp-version.js
       - uses: superfly/flyctl-actions/setup-flyctl@master
         if: env.FLY_API_TOKEN != ''
       - name: Deploy
