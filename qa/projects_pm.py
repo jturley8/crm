@@ -59,5 +59,5 @@ with sync_playwright() as p:
     pg.evaluate(f"fetch('/api/projects/{pid}/tasks',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{title:'Late QA task',due_date:'2020-01-01'}})}})")
     pg.goto(B+'#/tasks'); pg.wait_for_selector('#pmDue .task'); assert 'Late QA task' in pg.inner_text('#pmDue')
     pg.locator('#pmDue .task', has_text='Late QA task').locator('input').check(); until(pg, "!/Late QA task/.test(document.querySelector('#pmDue').innerText)")
-    pg.goto(B+'#/'); pg.wait_for_timeout(700); print('dashboard:', pg.inner_text('#main .attn')[:200].replace('\n',' | ') if pg.locator('#main .attn').count() else '-')
+    pg.goto(B+'#/'); pg.wait_for_timeout(700); print('dashboard:', pg.inner_text('#main .attnlist')[:200].replace('\n',' | ') if pg.locator('#main .attnlist').count() else '-')
     print('ERRS',errs); assert not errs
