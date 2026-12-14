@@ -48,14 +48,16 @@
       for (let i = 0; i + 1 < kids.length; i += 2) {
         const k = kids[i], v = kids[i + 1];
         if (!v.textContent.trim() && !v.querySelector('img,input,select,button')) {
-          const label = k.textContent.trim(); if (label) missing.push(label);
-          k.remove(); v.remove();
+          const label = k.textContent.trim(); if (!label) continue;
+          if (v.classList.contains('ie')) { k.classList.add('iehide'); v.classList.add('iehide'); missing.push([label, v, k]); }   // edited in place: the link opens it right there
+          else { missing.push([label]); k.remove(); v.remove(); }
         }
       }
-      if (missing.length && edit && !kv.closest('.empty')) {
+      if (missing.length && (edit || missing.some(m => m[1])) && !kv.closest('.empty')) {
         const p = document.createElement('p'); p.className = 'addfields';
-        p.innerHTML = missing.map(l => `<button type="button" class="link" data-addf>${esc('Add ' + l[0].toLowerCase() + l.slice(1))}</button>`).join('<span aria-hidden="true"> · </span>');
-        p.onclick = e => { if (e.target.closest('[data-addf]')) edit.click(); };
+        p.innerHTML = missing.map(([l], i) => `<button type="button" class="link" data-addf="${i}">${esc('Add ' + (/^[A-Z]{2}/.test(l) ? l : l[0].toLowerCase() + l.slice(1)))}</button>`).join('<span aria-hidden="true"> · </span>');
+        p.onclick = e => { const b = e.target.closest('[data-addf]'); if (!b) return; const m = missing[+b.dataset.addf];
+          if (m[1]) { m[1].classList.remove('iehide'); m[2].classList.remove('iehide'); (b.nextElementSibling || b.previousElementSibling)?.remove(); b.remove(); if (!p.querySelector('[data-addf]')) p.remove(); window.ieOpen(m[1]); } else if (edit) edit.click(); };
         kv.after(p);
       }
     }
