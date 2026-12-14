@@ -51,3 +51,13 @@ test('quotes carry discounts and untaxed lines into the invoice and its payment 
   assert.equal(parts.reduce((n, p) => n + p.subtotal, 0), 91200, 'the parts add up to the discounted amount');
   assert.ok(Math.abs(parts.reduce((n, p) => n + p.tax, 0) - 17860) <= 1, 'and the tax to the quote\'s tax');
 });
+
+test('live preview draws the invoice as it stands in the editor, without saving', async () => {
+  const id = (await api.post('/invoices', { contact_id: C, items: [{ description: 'Saved line', qty: 1, unit_price: 1000 }] })).data.id;
+  const J = b => [JSON.stringify(b), { 'content-type': 'application/json' }];
+  const r = await T.raw('POST', '/api/invoices/preview.pdf', ...J({ id, tax_rate: 20, discount_pct: 10, items: [{ description: 'Unsaved line', qty: 2, unit_price: 5000 }] }));
+  assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /pdf/);
+  assert.equal((await api.get('/invoices/' + id)).data.items[0].description, 'Saved line', 'nothing saved');
+  assert.equal((await T.raw('POST', '/api/invoices/preview.pdf', ...J({ contact_id: C, items: [] }))).status, 200, 'a new invoice can be previewed too');
+  assert.equal((await T.raw('POST', '/api/invoices/preview.pdf', ...J({ items: [] }))).status, 400);
+});

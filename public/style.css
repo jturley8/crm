@@ -1265,3 +1265,12 @@ form.composer.collapsed textarea{min-height:0;height:42px;resize:none}
 .cofacts{display:flex;flex-direction:column;gap:3px;margin-top:6px;font-size:13px;color:var(--muted)}
 .mailst::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#c0c4cc;vertical-align:1px}
 .mailst.own::before,.mailst.shared::before{background:#1f9d55}.mailst.none{color:#b45309}.mailst.none::before{background:#f59e0b}
+
+/* live invoice preview beside the editor */
+body.withlpv #main{margin-right:min(46vw,640px)}
+#livepv{position:fixed;top:60px;right:0;bottom:0;width:min(46vw,640px);z-index:24;display:flex;flex-direction:column;background:var(--surface2,#f3f3f1);border-left:1px solid var(--border)}
+#livepv .lpvbar{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--surface)}
+#livepv .lpvbar span{font-size:12.5px}
+#livepv iframe{flex:1;width:100%;border:0;background:#fff}
+#lpvToggle.on{background:color-mix(in srgb,var(--area-now,var(--accent)) 12%,var(--surface));border-color:color-mix(in srgb,var(--area-now,var(--accent)) 45%,var(--border))}
+body.withlpv .savebar{right:min(46vw,640px)}

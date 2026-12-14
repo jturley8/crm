@@ -207,6 +207,25 @@ app.get('/pay/:token/pdf', wrap((req, res) => {
   if (!inv || inv.status === 'draft' && !authed(req)) return res.status(404).send('Invoice not found');
   sendInvoicePdf(res, inv);
 }));
+// live preview: the invoice as it stands in the editor, before saving (nothing is stored)
+api.post('/invoices/preview.pdf', wrap((req, res) => {
+  const b = req.body || {}, base = b.id ? getInvoiceBy('id', b.id) : null;
+  if (b.id && !base) throw bad('Not found', 404);
+  const contact_id = base ? base.contact_id : +b.contact_id, c = contact_id && db.prepare('SELECT * FROM contacts WHERE id=?').get(contact_id);
+  if (!c) throw bad('Choose a client first');
+  const items = ctx.lineItems(Array.isArray(b.items) ? b.items : []).filter(i => i.description || i.qty || i.unit_price);
+  const subtotal = items.reduce((a, i) => a + ctx.lineNet(i.qty, i.unit_price, i.disc_pct, i.disc_amt), 0), taxable = items.filter(i => !i.notax).reduce((a, i) => a + ctx.lineNet(i.qty, i.unit_price, i.disc_pct, i.disc_amt), 0);
+  const tax_rate = Math.max(0, Math.min(100, +b.tax_rate || 0)), t = ctx.docTotals({ subtotal, taxable, tax_rate, discount_pct: +b.discount_pct || 0, discount_amt: +b.discount_amt || 0 });
+  const paid = base ? base.paid : 0, credited = base ? base.credited || 0 : 0;
+  const co = base ? base.company_id : +b.company_id || c.company_id;
+  const inv = { ...(base || { id: 0, kind: 'invoice', status: 'draft', display_status: 'draft', token: '', number: 'Draft' }), kind: 'invoice', company_id: co, contact_id, locale: c.locale, currency: String(b.currency || (base && base.currency) || c.currency),
+    number: String(b.number || (base && base.number) || 'Draft').slice(0, 40), issue_date: ISO_D.test(b.issue_date) ? b.issue_date : (base ? base.issue_date : today()), due_date: ISO_D.test(b.due_date) ? b.due_date : (base ? base.due_date : today()),
+    tax_label: String(b.tax_label || 'Tax').slice(0, 40), tax_rate, discount_pct: +b.discount_pct || 0, discount_amt: +b.discount_amt || 0, notes: String(b.notes || '').slice(0, 5000), deposit: +b.deposit || 0,
+    ...t, paid, credited, balance: t.total - paid - credited, _items: items };
+  if (!base) inv._pays = [];
+  sendInvoicePdf(res, inv);
+}));
+const ISO_D = /^\d{4}-\d{2}-\d{2}$/;
 api.get('/invoices/:id/pdf', wrap((req, res) => { const inv = getInvoiceBy('id', req.params.id); if (!inv) throw bad('Not found', 404); sendInvoicePdf(res, inv); }));
 
 Object.assign(ctx, {

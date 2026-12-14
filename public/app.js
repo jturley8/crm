@@ -916,6 +916,37 @@ async function pickClient(kind, contacts) {
   };
   q.focus(); mark();
 }
+/* live preview beside the invoice editor (wide screens): the PDF as it stands, redrawn a moment after you stop typing */
+let lpvTimer = 0, lpvUrl = '';
+function livePreview(getBody) {
+  document.querySelector('#livepv')?.remove(); document.body.classList.remove('withlpv');
+  if (!matchMedia('(min-width:1360px)').matches) return;
+  const bar = $('#main > .bar'); if (!bar) return;
+  const on = getPref('livePreview', '0') === '1';
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn' + (on ? ' on' : ''); btn.id = 'lpvToggle'; btn.setAttribute('aria-pressed', String(on)); btn.textContent = on ? 'Hide preview' : 'Live preview';
+  btn.onclick = () => { setPref('livePreview', on ? '0' : '1'); livePreview(getBody); };
+  bar.querySelector('#lpvToggle')?.remove(); bar.insertBefore(btn, bar.querySelector(':scope > h1').nextSibling);
+  if (!on) return;
+  document.body.classList.add('withlpv');
+  const box = document.createElement('aside'); box.id = 'livepv'; box.setAttribute('aria-label', 'Live preview');
+  box.innerHTML = '<div class="lpvbar"><b>Preview</b><span class="muted" id="lpvState">Updating…</span></div><iframe title="Invoice preview"></iframe>';
+  document.getElementById('pane').append(box);
+  const fr = box.querySelector('iframe'), state = box.querySelector('#lpvState');
+  const draw = async () => {
+    lpvTimer = 0; if (!box.isConnected) return;
+    state.textContent = 'Updating…';
+    try {
+      const r = await fetch('/api/invoices/preview.pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(getBody()) });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); state.textContent = j.error || 'Could not draw the preview'; return; }
+      const url = URL.createObjectURL(await r.blob()); fr.src = url + '#toolbar=0&view=FitH'; if (lpvUrl) URL.revokeObjectURL(lpvUrl); lpvUrl = url;
+      state.textContent = 'Up to date';
+    } catch { state.textContent = 'Could not draw the preview'; }
+  };
+  const soon = () => { clearTimeout(lpvTimer); lpvTimer = setTimeout(draw, 800); state.textContent = 'Changes not shown yet…'; };
+  const m = $('#main'), sig = { signal: viewAbort.signal }; m.addEventListener('input', soon, sig); m.addEventListener('change', soon, sig); m.addEventListener('click', e => { if (e.target.closest('[data-rm],[data-addm],#addrow,.lineact')) soon(); }, sig);
+  window.addEventListener('hashchange', () => { box.remove(); document.body.classList.remove('withlpv'); }, { once: true });
+  draw();
+}
 async function invoiceEditor(id) {
   const isNew = id === 'new';
   const [contacts, projects] = await Promise.all([get('/contacts?company=0'), get('/projects?company=0')]);   // all companies, so any invoice can be opened
@@ -970,6 +1001,7 @@ async function invoiceEditor(id) {
       ${isNew ? '' : filesCard('invoice', +id, { mail: true })}<h2>Activity</h2>${isNew ? '' : `<p class="muted"><a href="#/emails?contact_id=${inv.contact_id}">See every email sent to this client</a></p>`}<ul class="timeline">${(inv.events || []).map(e => `<li>${esc({ created: 'Created', sent: 'Marked as sent', draft: 'Moved back to draft', emailed: 'Emailed', viewed: 'Viewed by client', payment: 'Payment', payment_removed: 'Payment removed', paid: 'Fully paid', reopened: 'Reopened (balance due again)', auto_reminder: 'Automatic reminder', scheduled: 'Scheduled to send', unscheduled: 'Scheduled send cancelled', auto_sent: 'Sent on schedule', late_fee: 'Late fee added', expenses: 'Expenses added', terms: 'Client agreed to the terms', warning: '⚠ Warning', void: 'Voided' }[e.type] || e.type)}${e.detail ? ' — ' + esc(e.detail) : ''}<br><small>${esc(new Date(e.at.replace(' ', 'T') + 'Z').toLocaleString())}${e.by ? ' · ' + esc(e.by) : ''}</small></li>`).join('') || '<li class="muted">No activity</li>'}</ul>
       <p class="muted">Client pay link: <a href="${inv.pay_url}" target="_blank">${esc(inv.pay_url)}</a>${S.stripe_enabled ? '' : ' — card payment is off, so the page shows bank transfer details and any payment link set on the company.'}</p>` : ''}`);
     wire(); recalc();
+    if (!voided) livePreview(() => ({ ...readForm(), id: isNew ? 0 : +id, contact_id: isNew ? +$('#f_contact').value : inv.contact_id, company_id: isNew ? +($('#f_company')?.value || inv.company_id) : inv.company_id }));
   };
   const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value), ...readLineOpts(tr), ...(tr.dataset.exp ? { expense_id: +tr.dataset.exp } : {}) }));
   const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: +($('#f_company')?.value || inv.company_id) } : {}), ...($('#f_num') && $('#f_num').value.trim() ? { number: $('#f_num').value.trim() } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, due_date: $('#f_due').value,
