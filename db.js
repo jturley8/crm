@@ -434,6 +434,8 @@ addCol('users', 'first_name', "TEXT DEFAULT ''");
 addCol('users', 'last_name', "TEXT DEFAULT ''");
 addCol('users', 'phone', "TEXT DEFAULT ''");
 addCol('users', 'job_title', "TEXT DEFAULT ''");
+addCol('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0');      // 1 once the person has opened a link sent to their sign-in email
+db.exec(`CREATE TABLE IF NOT EXISTS user_tokens (hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL, email TEXT NOT NULL, expires INTEGER NOT NULL, created TEXT DEFAULT (datetime('now')))`);   // password reset / invitation / email check links: only a hash is kept
 // project management: tasks inside projects, budgets in hours, fixed-fee billing, and reusable project templates
 db.exec(`CREATE TABLE IF NOT EXISTS project_tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

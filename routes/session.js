@@ -90,7 +90,7 @@ app.post('/api/logout', (req, res) => {
 });
 app.get('/api/me', (req, res) => {
   const u = authUser(req);
-  res.json(u ? { authed: true, version: { version: VERSION.version, build: VERSION.build }, user: { id: u.id, name: u.name, first_name: ctx.firstOf(u), email: u.email, group: u.group_name, is_admin: u.is_admin, owner: u.owner, perms: u.perms } } : { authed: false, sso: { google: !!ssoConf('google'), microsoft: !!ssoConf('microsoft') } });
+  res.json(u ? { authed: true, version: { version: VERSION.version, build: VERSION.build }, user: { id: u.id, name: u.name, first_name: ctx.firstOf(u), email: u.email, group: u.group_name, is_admin: u.is_admin, owner: u.owner, perms: u.perms, mail_links: !!(ctx.canMailLinks && ctx.canMailLinks()) } } : { authed: false, sso: { google: !!ssoConf('google'), microsoft: !!ssoConf('microsoft') }, reset: !!(ctx.canMailLinks && ctx.canMailLinks()) });
 });
 
 Object.assign(ctx, {

@@ -105,6 +105,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
       const v = vals[f.name] ?? f.default ?? '';
       if (f.type === 'rates') return `<div class="rates" data-rates>${(Array.isArray(vals[f.name]) ? vals[f.name] : []).map(rateRow).join('')}<button type="button" class="btn sm" data-addrate>+ Add a rate</button></div>`;
       if (f.type === 'methods') return methodsInput(f, vals);
+      if (f.type === 'newpassword') return pwPairHtml(f.name, { optional: f.optional });
       if (f.type === 'select' && f.managed) return `<select name="${f.name}" data-managed="${f.managed}">${managedOptions(f.managed, v)}</select>`;
       if (f.type === 'select') return `<select name="${f.name}">${f.options.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
       if (f.type === 'textarea') return `<textarea name="${f.name}">${esc(v)}</textarea>`;
@@ -144,6 +145,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
         if (f.type === 'note' || f.type === 'section') continue;
         if (f.type === 'rates') { out[f.name] = [...form.querySelectorAll('[data-rates] .rt')].map(r => ({ label: r.querySelector('.rtl').value.trim(), currency: r.querySelector('select').value, unit_price: toMinor(r.querySelector('.rtp').value) })).filter(x => x.label); continue; }
         if (f.type === 'methods') { methodsRead(f, form, out); continue; }
+        if (f.type === 'newpassword') { const bad = pwPairCheck(form, f.name, f.optional); if (bad) { toast(bad, true); form.querySelector(`[name="${f.name}"]`).focus(); return; } out[f.name] = form.elements[f.name].value; continue; }
         const el = form.elements[f.name];
         if (f.managed && el.value === '__add__') { out[f.name] = ''; continue; }
         out[f.name] = f.type === 'checkbox' ? (el.checked ? 1 : 0) : f.type === 'money' ? toMinor(el.value) : f.type === 'number' ? (el.value === '' ? 0 : +el.value) : el.value;
@@ -155,6 +157,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
       if (add) { add.insertAdjacentHTML('beforebegin', rateRow()); add.previousElementSibling.querySelector('.rtl').focus(); }
       if (rm) rm.closest('.rt').remove();
     });
+    fields.filter(f => f.type === 'newpassword').forEach(f => pwPairCheck(form, f.name, f.optional));
     form.querySelector('input,select,textarea')?.focus();
   });
 }
@@ -168,9 +171,24 @@ const clientLabel = c => c.company && c.company !== c.name ? `${c.company} — $
 const confirmBox = msg => modal(msg, [], {}, { submit: 'Confirm' });
 
 /* ---------- auth & routing ---------- */
+// a new password typed twice, with a live check that they match; used on the reset page and in forms
+const pwPairHtml = (name, { login = false, optional = false } = {}) => login
+  ? `<label class="login-field"><span>New password</span><div class="pw-wrap"><input type="password" name="${name}" autocomplete="new-password" placeholder="At least 10 characters"><button type="button" class="pw-toggle" data-pwshow tabindex="-1">Show</button></div></label>
+     <label class="login-field" style="margin-top:12px"><span>Type it again</span><div class="pw-wrap"><input type="password" name="${name}__2" autocomplete="new-password" placeholder="The same password"></div></label><div class="pwhint" data-pwhint></div>`
+  : `<div class="npw"><div class="npwrow"><input type="password" name="${name}" autocomplete="new-password" placeholder="${optional ? 'Leave blank to keep the current one' : 'At least 10 characters'}"><button type="button" class="npwshow" data-pwshow>Show</button></div>
+     <div class="npwrow"><input type="password" name="${name}__2" autocomplete="new-password" placeholder="Type it again" aria-label="Type the new password again"></div><div class="pwhint" data-pwhint></div></div>`;
+function pwPairCheck(root, name, optional = false) {     // → '' when fine, otherwise what's wrong; also paints the hint
+  const a = root.querySelector(`[name="${name}"]`), b = root.querySelector(`[name="${name}__2"]`), hint = root.querySelector('[data-pwhint]');
+  const msg = () => !a.value && !b.value ? (optional ? '' : 'Choose a new password') : a.value.length < 10 ? 'Use at least 10 characters' : a.value !== b.value ? 'The two passwords don\'t match' : '';
+  const paint = () => { if (!hint) return; const m = msg(); hint.className = 'pwhint ' + (!a.value ? '' : m ? (b.value || a.value.length < 10 ? 'bad' : '') : 'ok');
+    hint.textContent = !a.value ? (optional ? '' : 'At least 10 characters') : a.value.length < 10 ? `${a.value.length} of 10 characters` : !b.value ? 'Now type it again' : m ? 'Doesn\'t match yet' : '✓ Passwords match'; };
+  if (!a.dataset.wired) { a.dataset.wired = 1; a.addEventListener('input', paint); b.addEventListener('input', paint);
+    root.querySelector('[data-pwshow]')?.addEventListener('click', e => { const show = a.type === 'password'; a.type = b.type = show ? 'text' : 'password'; e.target.textContent = show ? 'Hide' : 'Show'; }); paint(); }
+  return msg();
+}
 async function loginOptions() {
   try { const m = await (await fetch('/api/me')).json(), s = m.sso || {};
-    $('#ssoGoogle').classList.toggle('hidden', !s.google); $('#ssoMicrosoft').classList.toggle('hidden', !s.microsoft); $('#ssoRow').classList.toggle('hidden', !(s.google || s.microsoft)); } catch { }
+    LOGIN_RESET = !!m.reset; $('#ssoGoogle').classList.toggle('hidden', !s.google); $('#ssoMicrosoft').classList.toggle('hidden', !s.microsoft); $('#ssoRow').classList.toggle('hidden', !(s.google || s.microsoft)); } catch { }
   const e = new URLSearchParams(location.search).get('sso_error');
   if (e) { $('#loginErr').textContent = e; history.replaceState(null, '', location.pathname + location.hash); }
 }
@@ -211,7 +229,63 @@ function paintMe() {      // your name and initials in the account menu at the t
   $('#userBtn').setAttribute('aria-label', 'Account menu for ' + ME.name);
   $('#userWho').innerHTML = `<b>${esc(ME.name)}</b><span>${esc(ME.email || '')}</span><span>${esc(ME.group || '')}</span>`;
 }
+
+/* ---------- forgot password, choose a new password, confirm email (signed out) ---------- */
+let LOGIN_RESET = false;
+const pwCard = (title, sub, body, btn, onsubmit) => {
+  $('#loginForm').classList.add('hidden'); const c = $('#pwCard'); c.classList.remove('hidden');
+  $('#pwcTitle').textContent = title; $('#pwcSub').textContent = sub; $('#pwcBody').innerHTML = body; $('#pwcErr').textContent = '';
+  $('#pwcBtn').textContent = btn || ''; $('#pwcBtn').classList.toggle('hidden', !btn); $('#pwcBtn').disabled = false; $('#pwcBack').parentNode.classList.toggle('hidden', btn === 'Back to sign in');
+  c.onsubmit = async e => { e.preventDefault(); if (!onsubmit) return backToLogin(); $('#pwcErr').textContent = ''; $('#pwcBtn').disabled = true;
+    try { await onsubmit(); } catch (x) { $('#pwcErr').textContent = x.message || 'Something went wrong. Try again.'; const k = $('#pwCard'); k.classList.remove('shake'); void k.offsetWidth; k.classList.add('shake'); }
+    $('#pwcBtn').disabled = false; };
+  ($('#pwcBody input') || $('#pwcBtn')).focus();
+};
+const pubPost = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Something went wrong. Try again.'); return j; };
+function backToLogin(note = '') {
+  $('#pwCard').classList.add('hidden'); $('#loginForm').classList.remove('hidden');
+  $('#loginNote').textContent = note; $('#loginNote').classList.toggle('hidden', !note); $('#loginErr').textContent = '';
+  if (/^#(reset|verify)=/.test(location.hash)) history.replaceState(null, '', location.pathname);
+  ($('#email').value ? $('#pw') : $('#email')).focus();
+}
+$('#pwcBack').onclick = e => { e.preventDefault(); backToLogin(); };
+$('#forgotLink').onclick = e => {
+  e.preventDefault();
+  if (!LOGIN_RESET) return pwCard('Forgot your password?', '', '<p class="pwc-done">Password reset emails aren\'t set up for this CRM yet. Ask your administrator to set a new password for you in Users.</p><p class="pwc-done muted">If you are the administrator, set it up in Settings → Email &amp; payments once you\'re signed in. Until then, the owner\'s password can be reset on the server with the CRM_PASSWORD setting.</p>', '', null);
+  const guess = /@/.test($('#email').value) ? $('#email').value.trim() : '';
+  pwCard('Reset your password', 'Enter the email you sign in with and we\'ll send you a link to choose a new password.',
+    `<label class="login-field"><span>Email</span><input type="email" id="fpEmail" class="login-input" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="you@example.com" value="${esc(guess)}"></label>`, 'Send reset link', async () => {
+      const em = $('#fpEmail').value.trim(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) throw new Error('Enter the email address you sign in with');
+      await pubPost('/api/password/forgot', { email: em });
+      pwCard('Check your email', '', `<p class="pwc-done">If <b>${esc(em)}</b> has an account here, a link to reset the password is on its way. It works once and expires in 1 hour.</p><p class="pwc-done muted">Nothing there after a few minutes? Check your junk folder, or ask your administrator.</p>`, 'Back to sign in', null);
+    });
+};
+async function linkLanding() {      // opened from an emailed link: #reset=… (reset or invitation) or #verify=…
+  const m = location.hash.match(/^#(reset|verify)=([\w-]+)$/); if (!m) return false;
+  $('#shell').classList.add('hidden'); $('#login').classList.remove('hidden'); loginOptions();
+  if (m[1] === 'verify') {
+    try { const r = await pubPost('/api/verify-email', { token: m[2] }); history.replaceState(null, '', location.pathname);
+      const me = await (await fetch('/api/me')).json();
+      if (me.authed) { $('#login').classList.add('hidden'); await boot(); location.hash = '#/account'; toast(r.email + ' is confirmed'); return true; }
+      $('#email').value = r.email; pwCard('Email confirmed', '', `<p class="pwc-done">✓ <b>${esc(r.email)}</b> is confirmed. Password reset links will be sent here.</p>`, 'Sign in', null);
+    } catch (x) { pwCard('This link didn\'t work', '', `<p class="pwc-done">${esc(x.message)}</p>`, 'Back to sign in', null); }
+    return true;
+  }
+  const info = await pubPost('/api/password/check', { token: m[2] }).catch(() => ({ ok: false }));
+  if (!info.ok) { pwCard('This link has expired', '', '<p class="pwc-done">Password links work once and expire after a while. Ask for a new one and use the latest email.</p>', 'Send a new link', async () => { $('#forgotLink').click(); }); return true; }
+  pwCard(info.invite ? 'Set your password' : 'Choose a new password', '', `<p class="pwc-who">For <b>${esc(info.email)}</b></p>` + pwPairHtml('np', { login: true }), info.invite ? 'Set password' : 'Save new password', async () => {
+    const bad = pwPairCheck($('#pwCard'), 'np'); if (bad) throw new Error(bad);
+    const v = $('#pwCard [name=np]').value, r = await pubPost('/api/password/reset', { token: m[2], password: v, confirm: $('#pwCard [name=np__2]').value });
+    $('#email').value = r.email; try { localStorage.setItem('lastUser', r.email); } catch { }
+    backToLogin(`Your password is ${info.invite ? 'set' : 'changed'}. Sign in with it now${r.two_factor ? ', then enter the code from your authenticator app' : ''}.`);
+  });
+  pwPairCheck($('#pwCard'), 'np');
+  return true;
+}
+window.addEventListener('hashchange', () => { if (/^#(reset|verify)=/.test(location.hash)) linkLanding(); });
 async function boot() {
+  if (/^#(reset|verify)=/.test(location.hash) && await linkLanding()) return;
   const me = await (await fetch('/api/me')).json();
   if (!me.authed) return showLogin();
   ME = me.user; buildQuick(); { const h = location.hostname, tag = $('#envTag'); if (tag && /staging/.test(h)) { tag.textContent = 'Staging'; tag.className = ''; } } if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; }
@@ -1256,7 +1330,7 @@ async function usersView() {
   const groups = g.groups, ago = d => d ? new Date(d.replace(' ', 'T') + 'Z').toLocaleString() : 'never';
   view(`<h1>Settings</h1>${settingsTabs('users')}<section class="sset"><h2>Users &amp; groups</h2><p class="muted sd">Who can sign in, and what each group can see and change.</p>
   <div class="card"><div class="bar"><h3 class="grow">Users</h3><button class="btn primary" id="addUser">+ Add user</button></div>
-  <table><thead><tr><th>Name</th><th>Sign-in</th><th>Group</th><th>Last sign-in</th><th></th></tr></thead><tbody>${users.map(u => `<tr data-u="${u.id}" class="${u.active ? '' : 'muted'}"><td><b>${esc(u.name)}</b>${u.id === ME.id ? ' <small class="muted">(you)</small>' : ''}${u.owner ? ' <small class="muted">owner</small>' : ''}${u.totp_enabled ? ' <span class="badge" title="Two-factor sign-in is on">2FA</span>' : ''}</td><td>${esc(u.email)}</td><td>${esc(u.group_name)}</td><td>${u.active ? esc(ago(u.last_login)) : '<span class="badge">disabled</span>'}</td><td class="r"><span class="link" data-edit-u="${u.id}">Edit</span>${u.totp_enabled && u.id !== ME.id ? ` · <span class="link" data-reset-u="${u.id}">Reset 2FA</span>` : ''}${u.id !== ME.id && !u.owner ? ` · <span class="link" data-del-u="${u.id}">Remove</span>` : ''}</td></tr>`).join('')}</tbody></table></div>
+  <table><thead><tr><th>Name</th><th>Sign-in</th><th>Group</th><th>Last sign-in</th><th></th></tr></thead><tbody>${users.map(u => `<tr data-u="${u.id}" class="${u.active ? '' : 'muted'}"><td><b>${esc(u.name)}</b>${u.id === ME.id ? ' <small class="muted">(you)</small>' : ''}${u.owner ? ' <small class="muted">owner</small>' : ''}${u.totp_enabled ? ' <span class="badge" title="Two-factor sign-in is on">2FA</span>' : ''}</td><td>${esc(u.email)}${/@/.test(u.email) && !u.email_verified ? ` <span class="badge" title="They haven't opened a link sent to this address yet">unconfirmed</span>${u.active && u.id !== ME.id ? ` <span class="link" data-ver-u="${u.id}">Send confirmation</span>` : ''}` : ''}</td><td>${esc(u.group_name)}</td><td>${u.active ? esc(ago(u.last_login)) : '<span class="badge">disabled</span>'}</td><td class="r"><span class="link" data-edit-u="${u.id}">Edit</span>${u.active && u.id !== ME.id && /@/.test(u.email) ? ` · <span class="link" data-link-u="${u.id}">${u.last_login ? 'Send reset link' : 'Resend invitation'}</span>` : ''}${u.totp_enabled && u.id !== ME.id ? ` · <span class="link" data-reset-u="${u.id}">Reset 2FA</span>` : ''}${u.id !== ME.id && !u.owner ? ` · <span class="link" data-del-u="${u.id}">Remove</span>` : ''}</td></tr>`).join('')}</tbody></table></div>
   <div class="card"><div class="bar"><h3 class="grow">Groups & permissions</h3>${ME.is_admin ? '<button class="btn" id="addGroup">+ New group</button>' : ''}</div>
   <p class="muted">A group decides what its members can see (<b>view</b>) and change (<b>edit</b>). Everyone can see company names and tax defaults; changing them needs the Companies permission.</p>
   <table><thead><tr><th>Group</th><th>Members</th><th>Access</th><th></th></tr></thead><tbody>${groups.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${x.members}</td><td class="muted">${x.is_admin ? 'Everything, including users and groups' : esc(AREAS_ORDER.filter(a => x.perms[a] !== 'none').map(a => `${AREA_LABELS[a].split(' (')[0]}: ${x.perms[a]}`).join(' · ') || 'No access')}</td><td class="r">${ME.is_admin && !x.is_admin ? `<span class="link" data-edit-g="${x.id}">Edit</span>${x.members ? '' : ` · <span class="link" data-del-g="${x.id}">Delete</span>`}` : ''}</td></tr>`).join('')}</tbody></table></div>
@@ -1273,12 +1347,26 @@ async function usersView() {
     load(false);
   }
   const groupOpts = groups.filter(x => ME.is_admin || !x.is_admin).map(x => [x.id, x.name]);
-  const userForm = (u = {}) => modal(u.id ? 'Edit user' : 'Add user', [
+  const userForm = (u = {}) => { const p = userModal(u); const f = document.querySelector('#modalRoot form') || document.querySelector('#main form.formpage'); if (f) pwRowShown(f); return p; };
+  const userModal = (u = {}) => modal(u.id ? 'Edit user' : 'Add user', [
     ...NAME_FIELDS(), { name: 'email', label: 'Sign-in (email or username)' }, { name: 'group_id', label: 'Group', type: 'select', options: groupOpts },
-    { name: 'password', label: u.id ? 'New password (leave blank to keep the current one)' : 'Password (10+ characters)', type: 'password' },
-    ...(u.id ? [{ name: 'active', label: 'Account is active (untick to block sign-in)', type: 'checkbox' }] : [])], u.id ? { ...u, password: '' } : { group_id: groups.find(x => x.name === 'Staff')?.id }, { submit: u.id ? 'Save' : 'Create user' });
+    ...(u.id ? [] : [{ name: 'invite', label: 'Email them a link to choose their own password', type: 'checkbox' }]),
+    { name: 'password', label: u.id ? 'New password (leave blank to keep the current one)' : 'Password', type: 'newpassword', optional: true },
+    ...(u.id ? [{ name: 'active', label: 'Account is active (untick to block sign-in)', type: 'checkbox' }] : [])], u.id ? { ...u, password: '' } : { group_id: groups.find(x => x.name === 'Staff')?.id, invite: ME.mail_links ? 1 : 0, ...u },
+    { submit: u.id ? 'Save' : 'Create user', onchange: (n, f) => { if (n === 'invite') pwRowShown(f); } });
+  // the password boxes are only needed when no invitation is being sent
+  const pwRowShown = f => { const inv = f.elements.invite, row = f.querySelector('[name="password"]')?.closest('.field'); if (inv && row) row.classList.toggle('hidden', inv.checked); };
+
   $('#main').querySelector('.setnav').onclick = e => { const b = e.target.closest('[data-tab]'); if (b && b.dataset.tab !== 'users') { setTab = b.dataset.tab; location.hash = '#/settings/' + b.dataset.tab; } };
-  $('#addUser').onclick = guard(async () => { const v = await userForm(); if (v) { await post('/users', v); toast('User created'); usersView(); } });
+  $('#addUser').onclick = guard(async () => {
+    let v = await userForm();
+    while (v && !v.invite && !v.password) { toast('Choose a password for them, or tick "Email them a link"', true); v = await userForm(v); }
+    if (!v) return;
+    if (v.invite) { if (!/@/.test(v.email)) return toast('To send an invitation, the sign-in must be an email address', true); delete v.password; }
+    const r = await post('/users', v);
+    if (r.error) toast(r.error, true); else toast(r.invited ? `User created. An invitation is on its way to ${v.email}` : 'User created');
+    usersView();
+  });
   const m = $('#main');
   m.onclick = guard(async e => {
     const eu = e.target.dataset.editU, eg = e.target.dataset.editG;
@@ -1288,6 +1376,9 @@ async function usersView() {
       await put('/users/' + eu, v); toast('Saved'); if (+eu === ME.id) location.reload(); else usersView();
     }
     if (eg) groupForm(groups.find(x => x.id == eg));
+    const lu = e.target.dataset.linkU, vu = e.target.dataset.verU;
+    if (lu) { const u = users.find(x => x.id == lu); if (await confirmBox(u.last_login ? `Email ${u.email} a link to choose a new password? Their current password keeps working until they use it.` : `Send ${u.email} a new invitation link?`)) { const r = await post(`/users/${lu}/send-reset`); toast('Link sent to ' + r.to); } }
+    if (vu) { const r = await post(`/users/${vu}/verify-email`); toast(r.already ? 'Already confirmed' : 'Confirmation email sent to ' + r.to); }
     if (e.target.dataset.resetU && await confirmBox('Turn off two-factor for this user? They will sign in with just their password until they set it up again.')) { await post(`/users/${e.target.dataset.resetU}/reset-2fa`); toast('Two-factor reset'); usersView(); }
     const du = e.target.dataset.delU, dg = e.target.dataset.delG;
     if (du && await confirmBox(`Remove ${users.find(x => x.id == du).name}? They will no longer be able to sign in. (To keep the account but block sign-in, untick "active" instead.)`)) { await del('/users/' + du); toast('User removed'); usersView(); }
@@ -1486,6 +1577,7 @@ async function accountView() {      // password, two-factor and signed-in device
       <label>Last name<input name="last_name" value="${esc(a.last_name)}" autocomplete="family-name"></label>
       <label>Email (you sign in with this)<input name="email" type="text" inputmode="email" value="${esc(a.email)}" autocomplete="username" required></label>
       <label>Phone<input name="phone" type="tel" value="${esc(a.phone)}" autocomplete="tel"></label>
+      ${a.email_is_address ? `<div class="full emailstat">${a.email_verified ? '<span class="mailstat ok">✓ Email confirmed: password reset links are sent here</span>' : `<span class="mailstat warn">Email not confirmed yet</span> ${a.can_mail ? '<button type="button" class="btn sm" id="verEmail">Send confirmation email</button>' : '<span class="muted">(email sending isn\'t set up yet)</span>'}`}</div>` : ''}
       <label>Job title<input name="job_title" value="${esc(a.job_title)}" autocomplete="organization-title"></label>
       <div class="full"><button class="btn primary" id="profSave">Save details</button></div>
     </form>
@@ -1497,6 +1589,7 @@ async function accountView() {      // password, two-factor and signed-in device
     <h4>Signed-in devices</h4>
     <table><tbody>${a.sessions.map(x => `<tr><td>${esc(uaName(x.ua))}${x.current ? ' <span class="badge">this device</span>' : ''}</td><td class="muted">${esc(x.ip || '')}</td><td class="muted">${esc(ago(x.created))}</td></tr>`).join('')}</tbody></table>
     ${a.sessions.length > 1 ? '<p><button class="btn sm" id="revoke">Sign out other devices</button></p>' : ''}`;
+    $('#verEmail') && ($('#verEmail').onclick = guard(async () => { const r = await post('/account/verify-email'); toast(r.already ? 'Already confirmed' : `Sent. Open the link in the email to ${r.to}`); $('#verEmail').disabled = true; $('#verEmail').textContent = 'Sent'; }));
     const pf = $('#prof');
     pf.phone.onchange = async () => {      // tidy and check the number as soon as it's typed, like contacts
       const el = pf.phone; if (!el.value.trim()) { el.classList.remove('bad'); el.title = ''; return; }
@@ -1515,8 +1608,8 @@ async function accountView() {      // password, two-factor and signed-in device
       toast('Details saved'); loadAcct();
     });
     $('#pwb').onclick = guard(async () => {
-      const v = await modal('Change password', [{ name: 'current', label: 'Current password', type: 'password' }, { name: 'next', label: 'New password (10+ characters)', type: 'password' }]);
-      if (v) { await post('/password', v); toast('Password changed'); loadAcct(); }
+      const v = await modal('Change password', [{ name: 'current', label: 'Current password', type: 'password' }, { name: 'next', label: 'New password', type: 'newpassword' }]);
+      if (v) { await post('/password', { ...v, confirm: v.next }); toast('Password changed. Your other devices are signed out.'); loadAcct(); }
     });
     if ($('#revoke')) $('#revoke').onclick = guard(async () => { await post('/account/sessions/revoke-others'); toast('Other devices signed out'); loadAcct(); });
     if ($('#tfaOn')) $('#tfaOn').onclick = guard(async () => {
