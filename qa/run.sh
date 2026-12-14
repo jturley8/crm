@@ -55,5 +55,6 @@ step prepaid-hours blocks.py
 step statement statement.py
 step contact-methods contact_methods.py
 step contacts-sort contacts_sort.py
+step money-screens money_ui.py
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
 exit $FAIL

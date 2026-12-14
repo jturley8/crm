@@ -12,7 +12,8 @@ api.get('/dashboard', wrap((req, res) => {
   const byCur = f => { const o = {}; for (const i of f) o[i.currency] = (o[i.currency] || 0) + i.balance; return o; };
   const month = today().slice(0, 7);
   const paidMonth = {};
-  if (money_ok) for (const p of db.prepare(`SELECT p.amount, i.currency FROM payments p JOIN invoices i ON i.id=p.invoice_id WHERE substr(p.date,1,7)=? AND (? IS NULL OR i.company_id=?)`).all(month, co, co))
+  if (money_ok) for (const p of db.prepare(`SELECT p.amount, i.currency FROM payments p JOIN invoices i ON i.id=p.invoice_id WHERE substr(p.date,1,7)=? AND p.method NOT IN ('credit','writeoff') AND (? IS NULL OR i.company_id=?)
+    UNION ALL SELECT k.amount, k.currency FROM client_credit k JOIN contacts c ON c.id=k.contact_id WHERE k.kind IN ('overpayment','refund') AND substr(k.date,1,7)=? AND (? IS NULL OR c.company_id=? OR c.company_id IS NULL)`).all(month, co, co, month, co, co))   // cash in: payments, plus money kept as credit; credit used or written off isn't new money
     paidMonth[p.currency] = (paidMonth[p.currency] || 0) + p.amount;
   res.json({
     outstanding: byCur(open), overdue: byCur(open.filter(i => i.display_status === 'overdue')), paid_this_month: paidMonth,
@@ -86,8 +87,10 @@ api.delete('/reports/schedules/:id', wrap((req, res) => { db.prepare('DELETE FRO
 api.get('/reports', wrap((req, res) => {
   const s = getSettings(), base = s.base_currency, co = scope(req);
   const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : today().slice(0, 4);
-  const payRows = db.prepare(`SELECT p.date, p.amount, i.currency, i.fx_rate, c.id cid, COALESCE(NULLIF(c.company,''),c.name) cname
-    FROM payments p JOIN invoices i ON i.id=p.invoice_id JOIN contacts c ON c.id=i.contact_id WHERE substr(p.date,1,4)=? AND (? IS NULL OR i.company_id=?)`).all(year, co, co);
+  const payRows = db.prepare(`SELECT p.date, p.amount, i.currency, i.fx_rate, c.id cid, COALESCE(NULLIF(c.company,''),c.name) cname, 0 AS ledger
+    FROM payments p JOIN invoices i ON i.id=p.invoice_id JOIN contacts c ON c.id=i.contact_id WHERE substr(p.date,1,4)=? AND p.method NOT IN ('credit','writeoff') AND (? IS NULL OR i.company_id=?)
+    UNION ALL SELECT k.date, k.amount, k.currency, 1.0, c.id, COALESCE(NULLIF(c.company,''),c.name), 1 FROM client_credit k JOIN contacts c ON c.id=k.contact_id WHERE k.kind IN ('overpayment','refund') AND substr(k.date,1,4)=? AND (? IS NULL OR c.company_id=? OR c.company_id IS NULL)`).all(year, co, co, year, co, co)
+    .map(r => r.ledger && r.currency !== base ? { ...r, fx_rate: +JSON.parse(s.fx || '{}')[r.currency] || 1 } : r);   // credit has no invoice rate: use today's rate from Settings
   const months = Array.from({ length: 12 }, (_, i) => ({ month: `${year}-${String(i + 1).padStart(2, '0')}`, base: 0, by_currency: {} }));
   const clients = {};
   for (const p of payRows) {

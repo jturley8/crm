@@ -30,6 +30,7 @@ require('./routes/middleware')(ctx);
 require('./routes/session')(ctx);
 require('./routes/public')(ctx);
 require('./routes/invoices')(ctx);
+require('./routes/credit')(ctx);
 require('./routes/records')(ctx);
 require('./routes/notes')(ctx);
 require('./routes/leads')(ctx);
@@ -100,6 +101,7 @@ if (require.main === module) {            // background jobs only run in the rea
 }
 if (require.main === module) app.listen(PORT, () => console.log(`CRM v${VERSION.version} (build ${VERSION.build}) running at ${cfg.BASE_URL}  (Stripe ${cfg.stripe ? 'enabled' : 'not configured'}, email ${cfg.mailer ? 'enabled' : 'not configured'})`));
 app.runLateFees = runLateFees; app.runScheduledSends = runScheduledSends; app.runMonthlyStatements = runMonthlyStatements; app.runMailSync = runMailSync; app.runCalSync = ctx.runCalSync; app.parseIcs = ctx.parseIcs; app.calToUtc = ctx.calToUtc; app.mailSyncLog = ctx.mailSyncLog; app.mailSnippet = ctx.mailSnippet; app.explainMailError = explainMailError;
+app.recordPayment = ctx.recordPayment;   // exposed so tests can play a Stripe payment arriving
 app.driveDaily = driveDaily;           // exposed so tests can run the scheduler's once-a-day check
 app.runReportSchedules = runReportSchedules;   // exposed so tests can run the scheduler
 app.ruleFor = p => RULES.find(r => r[0].test(p));   // exposed so tests can check which permission rule a path gets

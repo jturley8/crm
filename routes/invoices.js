@@ -10,6 +10,7 @@ const INV_SQL = `SELECT i.*, c.name AS contact_name, c.company AS contact_compan
   COALESCE((SELECT SUM(line_net(qty,unit_price,disc_pct,disc_amt)) FROM invoice_items WHERE invoice_id=i.id),0) AS subtotal,
   COALESCE((SELECT SUM(line_net(qty,unit_price,disc_pct,disc_amt)) FROM invoice_items WHERE invoice_id=i.id AND notax=0),0) AS taxable,
   COALESCE((SELECT SUM(amount) FROM payments WHERE invoice_id=i.id),0) AS paid,
+  COALESCE((SELECT SUM(amount) FROM payments WHERE invoice_id=i.id AND method='writeoff'),0) AS written_off,
   COALESCE((SELECT SUM(cs + CAST(ROUND(ct * tr / 100.0) AS INTEGER)) FROM (SELECT cn.tax_rate tr, COALESCE((SELECT SUM(line_amt(qty,unit_price)) FROM credit_items WHERE credit_id=cn.id),0) cs, COALESCE((SELECT SUM(line_amt(qty,unit_price)) FROM credit_items WHERE credit_id=cn.id AND notax=0),0) ct FROM credit_notes cn WHERE cn.invoice_id=i.id)),0) AS credited,
   (SELECT name FROM companies WHERE id=i.company_id) AS issuer
   FROM invoices i JOIN contacts c ON c.id=i.contact_id`;
@@ -18,7 +19,7 @@ function decorate(r) {
   Object.assign(r, ctx.docTotals(r));
   r.credited = Math.round(r.credited || 0);
   r.balance = r.status === 'void' ? 0 : r.total - r.credited - r.paid;
-  r.display_status = r.status === 'sent' && r.balance > 0 && r.due_date < today() ? 'overdue' : r.status;
+  r.display_status = r.status === 'sent' && r.balance > 0 && r.due_date < today() ? 'overdue' : r.status === 'paid' && r.written_off > 0 ? 'written_off' : r.status;
   return r;
 }
 const getInvoiceBy = (col, val) => decorate(db.prepare(`${INV_SQL} WHERE i.${col}=?`).get(val));
@@ -103,10 +104,14 @@ function recordPayment(invoiceId, p, trusted = false) {   // trusted = a verifie
   if (inv.status === 'draft' && !trusted) throw bad('This invoice is still a draft. Mark it as sent first, then record the payment');
   const method = S.str(30)(p.method || 'bank') || 'bank', ref = S.str(200)(p.reference);
   // manual entries can't exceed what is owed; a Stripe payment is always recorded because the money has actually arrived
-  if (!trusted && amount > inv.balance) throw bad(`That is more than the balance due (${money(inv.balance, inv.currency, inv.locale)})`);
+  if (!trusted && amount > inv.balance) throw bad(`That is more than the balance due (${money(inv.balance, inv.currency, inv.locale)}). To keep the extra as credit for the client, use Receive payment.`);
+  if (['credit', 'writeoff'].includes(method) && !p._internal) throw bad('Use Apply credit or Write off for that');
+  const onInvoice = trusted && inv.balance > 0 && amount > inv.balance ? inv.balance : amount, extra = amount - onInvoice;   // a card payment for more than is owed: the rest is kept as credit
   try {
-    db.prepare('INSERT INTO payments (invoice_id,date,amount,method,reference) VALUES (?,?,?,?,?)')
-      .run(invoiceId, p.date || today(), amount, method, ref || `manual-${token(6)}`);
+    const pid = db.prepare('INSERT INTO payments (invoice_id,date,amount,method,reference) VALUES (?,?,?,?,?)')
+      .run(invoiceId, p.date || today(), onInvoice, method, ref || `manual-${token(6)}`).lastInsertRowid;
+    if (extra > 0) db.prepare("INSERT INTO client_credit (contact_id,currency,date,amount,kind,invoice_id,payment_id,method,reference,note) VALUES (?,?,?,?,'overpayment',?,?,?,?,?)")
+      .run(inv.contact_id, inv.currency, p.date || today(), extra, invoiceId, pid, method, ref || '', 'Paid more than ' + inv.number + ' needed');
   } catch (e) {
     if (!/UNIQUE/.test(e.message)) throw e;
     if (trusted) return;                                                   // webhook retry → idempotent
@@ -114,8 +119,9 @@ function recordPayment(invoiceId, p, trusted = false) {   // trusted = a verifie
     throw bad(`A ${method} payment with reference "${ref}" is already recorded${other ? ' on invoice ' + other.number : ''}. Use a different reference (for example add the invoice number).`, 409);
   }
   if (inv.status === 'draft') db.prepare("UPDATE invoices SET status='sent' WHERE id=?").run(invoiceId);   // money has arrived, so it is no longer a draft
-  logEvent(invoiceId, 'payment', `${money(amount, inv.currency, inv.locale)} via ${method}`);
+  logEvent(invoiceId, method === 'credit' ? 'credit_applied' : method === 'writeoff' ? 'written_off' : 'payment', method === 'credit' || method === 'writeoff' ? money(onInvoice, inv.currency, inv.locale) : `${money(onInvoice, inv.currency, inv.locale)} via ${method}${extra > 0 ? ` (${money(extra, inv.currency, inv.locale)} more kept as credit)` : ''}`);
   resync(invoiceId);
+  if (trusted && ctx.sendReceipt) ctx.sendReceipt(inv.contact_id, inv.company_id, [{ invoice_id: invoiceId, amount: onInvoice }], extra, inv.currency, method).catch(e => console.error('receipt', e.message));
   if (trusted) { const co = getCompany(inv.company_id), after = getInvoiceBy('id', invoiceId); if (+co.notify_paid) notifyOwner(co, `Payment received: ${money(amount, inv.currency, inv.locale)} for ${inv.number}`, `${inv.contact_company || inv.contact_name} paid ${money(amount, inv.currency, inv.locale)} on invoice ${inv.number}.\n${after.balance > 0 ? 'Balance remaining: ' + money(after.balance, inv.currency, inv.locale) : 'The invoice is now paid in full.'}\n\n${cfg.BASE_URL}/#/invoice/${inv.id}`); }
 }
 // keep sent/paid in step with the real balance (after payments are added/removed or totals edited)
@@ -123,7 +129,7 @@ function resync(invoiceId) {
   const inv = getInvoiceBy('id', invoiceId);
   if (!inv || !['sent', 'paid'].includes(inv.status)) return;
   const want = inv.total > 0 && inv.balance <= 0 ? 'paid' : 'sent';
-  if (want !== inv.status) { db.prepare('UPDATE invoices SET status=? WHERE id=?').run(want, inv.id); logEvent(inv.id, want === 'paid' ? 'paid' : 'reopened'); }
+  if (want !== inv.status) { db.prepare('UPDATE invoices SET status=? WHERE id=?').run(want, inv.id); logEvent(inv.id, want === 'paid' ? (inv.written_off > 0 ? 'closed' : 'paid') : 'reopened'); }
 }
 
 const api = express.Router();
@@ -166,6 +172,9 @@ api.get('/invoices/:id', wrap((req, res) => {
   if (!inv) throw bad('Not found', 404);
   inv.items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(inv.id);
   inv.payments = db.prepare('SELECT * FROM payments WHERE invoice_id=? ORDER BY date').all(inv.id);
+  inv.revisions = db.prepare('SELECT id, at, by, total_before, total_after FROM invoice_revisions WHERE invoice_id=? ORDER BY id DESC').all(inv.id);
+  inv.client_credit = ctx.creditBalance ? ctx.creditBalance(inv.contact_id, inv.currency) : 0;
+  inv.receipts_on = !!+(getCompany(inv.company_id).receipts_on);
   inv.events = db.prepare('SELECT at,type,detail,by FROM invoice_events WHERE invoice_id=? ORDER BY id DESC').all(inv.id);
   inv.plan = inv.plan_quote_id ? db.prepare('SELECT id,number,plan_part,plan_parts,issue_date,status FROM invoices WHERE plan_quote_id=? ORDER BY plan_part').all(inv.plan_quote_id).map(p => ({ ...p, total: (getInvoiceBy('id', p.id) || {}).total })) : [];
   inv.credit_notes = db.prepare('SELECT id,number,date,reason FROM credit_notes WHERE invoice_id=? ORDER BY id').all(inv.id).map(c => ({ ...c, total: ctx.creditTotals(c.id).total }));
@@ -189,17 +198,30 @@ api.put('/invoices/:id', wrap((req, res) => {
   if (f.currency && f.currency !== inv.currency && db.prepare('SELECT 1 FROM payments WHERE invoice_id=?').get(inv.id)) throw bad('The currency cannot be changed once a payment has been recorded');
   if (f.project_id && db.prepare('SELECT contact_id FROM projects WHERE id=?').get(f.project_id).contact_id !== inv.contact_id) throw bad('That project belongs to a different client');
   if ((f.due_date || inv.due_date) < (f.issue_date || inv.issue_date)) throw bad('Due date is before the issue date');
+  // a sent invoice: keep what it looked like before, so the change is on record (the client may already have the old one)
+  const shape = i => JSON.stringify([i.currency, i.issue_date, i.due_date, +i.tax_rate, i.tax_label, i.notes, +i.discount_pct || 0, +i.discount_amt || 0, +i.deposit || 0,
+    db.prepare('SELECT description,qty,unit_price,details,disc_pct,disc_amt,notax FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(i.id)]);
+  const beforeShape = inv.status !== 'draft' ? shape(inv) : null;
+  let revised = false;
   try {
     db.transaction(() => {
       if (Object.keys(f).length) db.prepare(`UPDATE invoices SET ${Object.keys(f).map(k => k + '=?').join(',')} WHERE id=?`).run(...Object.values(f), inv.id);
       if (f.number) logEvent(inv.id, 'number_changed', `${inv.number} → ${f.number}`);
       if (items) setItems(inv.id, items);
       checkDeposit(inv.id);
+      { const after = getInvoiceBy('id', inv.id); if (inv.status !== 'draft' && after.balance < 0) throw bad(`That makes the total less than what has already been paid or credited (${money(after.paid + after.credited, inv.currency, inv.locale)}). Remove a payment first, or issue a credit note.`); }
       if (inv.paid > 0) { const after = getInvoiceBy('id', inv.id); if (after.total !== inv.total) logEvent(inv.id, 'edited_after_payment', `${money(inv.total, inv.currency, inv.locale)} → ${money(after.total, inv.currency, inv.locale)}`); }   // visible in the history
+      if (beforeShape) { const after = getInvoiceBy('id', inv.id);
+        if (shape(after) !== beforeShape) {
+          const snap = { ...Object.fromEntries(['number', 'currency', 'issue_date', 'due_date', 'tax_rate', 'tax_label', 'notes', 'discount_pct', 'discount_amt', 'deposit', 'subtotal', 'tax', 'total'].map(k => [k, inv[k]])), items: JSON.parse(beforeShape).at(-1) };
+          db.prepare('INSERT INTO invoice_revisions (invoice_id,by,total_before,total_after,snapshot) VALUES (?,?,?,?,?)').run(inv.id, ctx.actor.getStore()?.name || '', inv.total, after.total, JSON.stringify(snap));
+          logEvent(inv.id, 'revised', after.total !== inv.total ? `${money(inv.total, inv.currency, inv.locale)} → ${money(after.total, inv.currency, inv.locale)}` : 'details changed, same total');
+          revised = { total_changed: after.total !== inv.total };
+        } }
       resync(inv.id);
     })();
   } catch (e) { if (/UNIQUE/.test(e.message)) throw bad('That invoice number is already used by this company'); throw e; }
-  res.json({ ok: true });
+  res.json({ ok: true, revised });
 }));
 api.post('/invoices/:id/status', wrap((req, res) => {
   const st = req.body.status;
@@ -210,6 +232,7 @@ api.post('/invoices/:id/status', wrap((req, res) => {
   if (st === 'draft' && before.status === 'void') throw bad('A void invoice cannot be reopened');
   db.prepare(`UPDATE invoices SET status=?${st === 'draft' ? '' : ", send_on='', send_mail=''"} WHERE id=?`).run(st, req.params.id);   // leaving draft cancels any scheduled send
   if (before && before.status !== st) logEvent(req.params.id, st === 'sent' ? 'sent' : st === 'void' ? 'void' : 'draft');
+  if (st === 'void' && before.status !== 'void' && ctx.creditGiveBack) ctx.creditGiveBack(+req.params.id);
   if (st === 'void') { ctx.blocksInvoiceGone(+req.params.id); db.prepare('UPDATE time_entries SET billed_invoice_id=NULL WHERE billed_invoice_id=?').run(req.params.id); db.prepare('UPDATE expenses SET invoice_id=NULL WHERE invoice_id=?').run(req.params.id); }
   resync(+req.params.id);
   res.json({ ok: true });
@@ -223,14 +246,20 @@ api.delete('/invoices/:id', wrap((req, res) => {
   db.prepare('DELETE FROM invoices WHERE id=?').run(inv.id);
   res.json({ ok: true });
 }));
+api.get('/invoices/:id/revisions/:rid', wrap((req, res) => {
+  const r = db.prepare('SELECT * FROM invoice_revisions WHERE id=? AND invoice_id=?').get(+req.params.rid, +req.params.id); if (!r) throw bad('Not found', 404);
+  res.json({ ...r, snapshot: JSON.parse(r.snapshot) });
+}));
 api.post('/invoices/:id/payments', wrap((req, res) => { recordPayment(+req.params.id, req.body); res.json({ ok: true }); }));
 api.delete('/payments/:id', wrap((req, res) => {
   const p = db.prepare('SELECT * FROM payments WHERE id=?').get(req.params.id);
   if (!p) throw bad('Not found', 404);
   const inv = getInvoiceBy('id', p.invoice_id);
   if (inv.status === 'void') throw bad('This invoice is void, so its payments are kept as a record. Record a refund instead if money was returned.');
-  db.prepare('DELETE FROM payments WHERE id=?').run(p.id);
-  logEvent(p.invoice_id, 'payment_removed', money(p.amount, inv.currency, inv.locale));
+  const spent = ctx.creditBalance ? ctx.creditBalance(inv.contact_id, inv.currency) : 0, made = db.prepare("SELECT COALESCE(SUM(amount),0) n FROM client_credit WHERE payment_id=? AND kind='overpayment'").get(p.id).n;
+  if (made > spent) throw bad(`This payment left ${money(made, inv.currency, inv.locale)} of credit that has since been used. Remove where it was used first.`);
+  db.transaction(() => { db.prepare('DELETE FROM client_credit WHERE payment_id=?').run(p.id); db.prepare('DELETE FROM payments WHERE id=?').run(p.id); })();
+  logEvent(p.invoice_id, p.method === 'credit' ? 'credit_removed' : p.method === 'writeoff' ? 'writeoff_undone' : 'payment_removed', money(p.amount, inv.currency, inv.locale));
   resync(p.invoice_id);
   res.json({ ok: true });
 }));

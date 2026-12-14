@@ -434,6 +434,13 @@ addCol('users', 'first_name', "TEXT DEFAULT ''");
 addCol('users', 'last_name', "TEXT DEFAULT ''");
 addCol('users', 'phone', "TEXT DEFAULT ''");
 addCol('users', 'job_title', "TEXT DEFAULT ''");
+// client credit: money a client has paid that isn't on an invoice yet (overpayments), per currency. + adds, − uses up (applied to an invoice, refunded)
+db.exec(`CREATE TABLE IF NOT EXISTS client_credit (id INTEGER PRIMARY KEY AUTOINCREMENT, contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE, currency TEXT NOT NULL,
+  date TEXT NOT NULL, amount INTEGER NOT NULL, kind TEXT NOT NULL, invoice_id INTEGER, payment_id INTEGER, method TEXT DEFAULT '', reference TEXT DEFAULT '', note TEXT DEFAULT '', created TEXT DEFAULT (datetime('now')))`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_credit_contact ON client_credit(contact_id, currency)');
+db.exec(`CREATE TABLE IF NOT EXISTS invoice_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE, at TEXT DEFAULT (datetime('now')), by TEXT DEFAULT '', total_before INTEGER, total_after INTEGER, snapshot TEXT NOT NULL)`);   // what a sent invoice looked like before each change
+addCol('companies', 'receipts_on', 'INTEGER NOT NULL DEFAULT 1');      // email the client a receipt when a payment arrives
+addCol('contacts', 'archived', 'INTEGER NOT NULL DEFAULT 0');          // hidden from lists; invoices and history are kept
 addCol('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0');      // 1 once the person has opened a link sent to their sign-in email
 db.exec(`CREATE TABLE IF NOT EXISTS user_tokens (hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL, email TEXT NOT NULL, expires INTEGER NOT NULL, created TEXT DEFAULT (datetime('now')))`);   // password reset / invitation / email check links: only a hash is kept
 // project management: tasks inside projects, budgets in hours, fixed-fee billing, and reusable project templates
