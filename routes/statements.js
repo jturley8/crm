@@ -29,7 +29,9 @@ function statementData(c, period) {
   const credits = ids.length ? db.prepare(`SELECT * FROM credit_notes WHERE invoice_id IN (${ids.map(() => '?').join(',')}) ORDER BY date, id`).all(...ids).map(cn => ({ ...cn, ...ctx.creditTotals(cn.id) })) : [];
   const moves = [
     ...invs.map(i => ({ date: i.issue_date, kind: 'invoice', ref: i.number, detail: `Invoice${i.project_name ? ' · ' + i.project_name : ''}`, debit: i.total, credit: 0, currency: i.currency, sort: 0 })),
-    ...pays.map(p => ({ date: p.date, kind: 'payment', ref: byId[p.invoice_id].number, detail: `Payment${p.method ? ' · ' + p.method : ''}${p.amount < 0 ? ' (refund)' : ''}`, debit: p.amount < 0 ? -p.amount : 0, credit: p.amount > 0 ? p.amount : 0, currency: byId[p.invoice_id].currency, sort: 1 })),
+    ...pays.filter(p => p.method !== 'credit').map(p => ({ date: p.date, kind: 'payment', ref: byId[p.invoice_id].number, detail: p.method === 'writeoff' ? 'Written off' : `Payment${p.method ? ' · ' + p.method : ''}${p.amount < 0 ? ' (refund)' : ''}`, debit: p.amount < 0 ? -p.amount : 0, credit: p.amount > 0 ? p.amount : 0, currency: byId[p.invoice_id].currency, sort: 1 })),
+    // money kept as credit on the account, and credit paid back; credit moved onto an invoice changes nothing overall, so it isn't listed
+    ...db.prepare("SELECT * FROM client_credit WHERE contact_id=? AND kind IN ('overpayment','refund') ORDER BY date, id").all(c.id).map(k => ({ date: k.date, kind: 'payment', ref: k.reference || '', detail: k.kind === 'refund' ? 'Credit refunded' : `Payment kept as credit${k.method ? ' · ' + k.method : ''}`, debit: k.amount < 0 ? -k.amount : 0, credit: k.amount > 0 ? k.amount : 0, currency: k.currency, sort: 1 })),
     ...credits.map(cn => ({ date: cn.date, kind: 'credit', ref: cn.number, detail: `Credit note for ${byId[cn.invoice_id].number}`, debit: 0, credit: cn.total, currency: cn.currency, sort: 2 })),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.sort - b.sort);
   const sections = [...new Set(moves.map(m => m.currency))].sort().map(cur => {

@@ -169,7 +169,7 @@ function sendInvoicePdf(res, inv) {
   if (isQuote || isCredit) grand(isCredit ? 'Total credited' : LO.labels.total, money(inv.total, cur, L));
   else {
     line(LO.labels.total, money(inv.total, cur, L));
-    for (const p of pays) line(`Paid ${fdate(p.date, L)}`, '-' + money(p.amount, cur, L));
+    for (const p of pays) line(`${p.method === 'credit' ? 'Credit applied' : p.method === 'writeoff' ? 'Written off' : 'Paid'} ${fdate(p.date, L)}`, '-' + money(p.amount, cur, L));
     if (inv.credited > 0) line('Credited', '-' + money(inv.credited, cur, L));
     grand(LO.labels.balance_due, money(inv.balance, cur, L));
   }

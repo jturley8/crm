@@ -1304,3 +1304,29 @@ body.lpvdrag{cursor:col-resize;user-select:none}body.lpvdrag #livepv iframe{poin
 .npw .npwshow{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--accent);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;padding:4px 6px}
 .emailstat{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:-4px}.emailstat .mailstat{display:inline-block;margin:0;padding:4px 10px;font-size:13px}
 .mailstat.warn{background:color-mix(in srgb,#d97706 12%,transparent);color:var(--text);border-radius:var(--r-ctl)}
+/* receive payment: one payment across several invoices */
+.modal.recv{max-width:620px}
+.recv .curin{display:flex;gap:8px;align-items:center}.recv .curin input{flex:1;min-width:0}.recv .curin select{width:auto}
+.recv table.alloc{width:100%;margin:6px 0 4px;font-size:14px}.recv table.alloc td,.recv table.alloc th{padding:7px 8px;vertical-align:middle}
+.recv .al{width:110px;text-align:right}
+.recvsum{display:flex;gap:18px;flex-wrap:wrap;min-height:22px;margin:8px 0 6px;font-size:14px;color:var(--muted)}.recvsum b{color:var(--text)}.recvsum.bad{color:var(--danger)}
+.payacts{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.badge.written_off{background:var(--surface2);color:var(--muted)}
+.revtab{width:100%;font-size:14px;margin-bottom:10px}.revtab td,.revtab th{padding:6px 8px}
+.simlist{margin:0 0 10px;padding-left:18px}.simlist li{margin:6px 0}
+/* contact page: the client at a glance */
+.sumstrip.glance{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.sumstrip.glance b{display:block;font-size:17px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sumstrip.glance small{display:block;margin-top:3px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sumstrip.glance .warn{border-color:color-mix(in srgb,var(--danger) 35%,var(--border))}.sumstrip.glance .bad{color:var(--danger)}
+.archnote{margin:0 0 16px;padding:10px 14px;border-radius:var(--r-ctl);background:var(--surface2);border:1px solid var(--border);display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:14px}
+/* record pages: the details card keeps its own height instead of stretching to the activity beside it */
+.two:has(> .card > .kv){align-items:start}
+/* phone numbers never break across lines */
+#main td a[href^="tel:"],#main .kv a[href^="tel:"]{white-space:nowrap}
+/* phones: drop-down menus and filter panels open as a full-width sheet under their button, so nothing runs off the screen */
+@media (max-width:600px){
+  #main details.menu[open]>.pop,#main details.filtmenu[open]>.pop,#main details.tbmenu[open]>.pop{position:fixed;left:10px;right:10px;top:auto;bottom:calc(env(safe-area-inset-bottom) + 82px);width:auto;min-width:0;max-width:none;max-height:min(68vh,560px);overflow:auto;z-index:60;box-shadow:0 -8px 40px -6px #0005}
+}
+/* long links (the client pay link) wrap instead of widening the page */
+#main p a[href*="/pay/"]{overflow-wrap:anywhere}

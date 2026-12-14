@@ -168,7 +168,7 @@ const rateSummary = r => {                                    // "3 rates · $15
   return `${r.rates.length} rates · ` + Object.entries(by).map(([c, ps]) => { const lo = Math.min(...ps), hi = Math.max(...ps); return lo === hi ? money(lo, c) : `${money(lo, c)}–${money(hi, c)}`; }).join(' · ');
 };
 const clientLabel = c => c.company && c.company !== c.name ? `${c.company} — ${c.name}` : (c.company || c.name);
-const confirmBox = msg => modal(msg, [], {}, { submit: 'Confirm' });
+const confirmBox = (msg, ok = 'Confirm') => modal(msg, [], {}, { submit: ok, page: false });
 
 /* ---------- auth & routing ---------- */
 // a new password typed twice, with a live check that they match; used on the reset page and in forms
@@ -566,6 +566,15 @@ async function editContact(c = {}) {
   const newOrg = (v.new_org || '').trim(); delete v.new_org;
   if (newOrg) { v.company = newOrg; delete v.organization_id; } else v.organization_id = v.organization_id ? +v.organization_id : null;
   if (!v.first_name.trim() && !v.last_name.trim()) { const fallback = newOrg || orgs.find(o => o.id == v.organization_id)?.name; if (!fallback) return toast('Add a name or an organization', true); v.first_name = fallback; }
+  if (!c.id) {          // someone with the same email, phone or name already here? say so before adding a second copy
+    const pts = Array.isArray(v.points) ? v.points : [], em = v.email || pts.find(p => p.kind === 'email')?.value || '', ph = v.phone || pts.find(p => p.kind === 'phone')?.value || '';
+    const same = await get(`/contacts/similar?name=${encodeURIComponent([v.first_name, v.last_name].filter(Boolean).join(' '))}&company=${encodeURIComponent(newOrg || orgs.find(o => o.id == v.organization_id)?.name || '')}&email=${encodeURIComponent(em)}&phone=${encodeURIComponent(ph)}`).catch(() => []);
+    if (same.length) {
+      const pending = modal('This person may already be here', [{ type: 'note', html: `<ul class="simlist">${same.map(x => `<li><a href="#/contact/${x.id}" data-sim="${x.id}"><b>${esc(x.name)}</b></a>${x.company ? ' · ' + esc(x.company) : ''}${x.email ? ' · ' + esc(x.email) : ''}${x.archived ? ' <span class="badge">archived</span>' : ''}<br><small class="muted">${esc(x.why.join(', '))}</small></li>`).join('')}</ul><p class="muted">Open the existing person, or add this one anyway.</p>` }], {}, { submit: 'Add anyway', page: false });
+      $('#modalRoot').querySelectorAll('[data-sim]').forEach(el => el.onclick = e => { e.preventDefault(); $('#modalRoot [data-x]').click(); location.hash = el.getAttribute('href'); });
+      if (!await pending) return null;
+    }
+  }
   if (c.id) await put('/contacts/' + c.id, v); else c.id = (await post('/contacts', v)).id;
   learnList('job_titles', v.job_title);
   return c.id;
@@ -609,15 +618,17 @@ async function contactsView() {
   const [rows, orgs] = await Promise.all([get('/contacts'), get('/organizations')]);
   const q = qs().get('q') || '', st = qs().get('status') || '', tg = qs().get('tag') || '', tab = qs().get('tab') || getPref('contactsTab2', 'people'), has = (...t) => t.join(' ').toLowerCase().includes(q.toLowerCase());
   setPref('contactsTab2', tab);
-  const f = rows.filter(c => (!st || c.status === st) && hasTag(c, tg) && has(c.name, c.company, c.email, c.job_title, c.tags, cfText(c))), fo = orgs.filter(o => has(o.name, o.people_names, o.phone, o.website));
+  const showArch = qs().get('archived') === '1', nArch = rows.filter(c => +c.archived).length;
+  const f = rows.filter(c => (showArch ? +c.archived : !+c.archived) && (!st || c.status === st) && hasTag(c, tg) && has(c.name, c.company, c.email, c.job_title, c.tags, cfText(c))), fo = orgs.filter(o => has(o.name, o.people_names, o.phone, o.website));
   const seg = `<div class="seg" role="group" aria-label="Show">${[['people', 'People'], ['orgs', 'Organizations']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}" aria-pressed="${k === tab}">${l}</button>`).join('')}</div>`;
   const body = tab === 'orgs'
     ? (fo.length ? `<table><thead><tr><th>Organization</th><th>People</th><th>Phone</th><th>Country</th><th class="r">Open projects</th></tr></thead><tbody>${fo.map(o => `<tr data-href="#/organization/${o.id}"><td><div class="nmc">${avatar(o.name, 'sq')}<span><b>${esc(o.name)}</b></span></div></td><td>${o.people ? `${o.people} · <span class="muted">${esc(o.people_names)}${o.people > 3 ? '…' : ''}</span>` : '<span class="muted">nobody yet</span>'}</td><td>${telA(o.phone)}</td><td>${esc(cname(o.country))}</td><td class="r">${o.open_projects}</td></tr>`).join('')}</tbody></table>`
       : `<div class="empty">${q ? 'No matches' : 'No organizations yet. Add the companies you work for, then the people at each.'}</div>`)
     : (f.length ? `<table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Country</th>${COS.length > 1 ? '<th>Billed by</th>' : ''}<th>Status</th><th class="r">Open projects</th></tr></thead><tbody>${f.sort(byLastName).map(c => `<tr data-href="#/contact/${c.id}" data-letter="${personLetter(c)}"><td data-sort="${esc(lastFirst(c))}"><div class="nmc">${avatar(c.name)}<span><b>${esc(c.name)}</b>${c.company || c.job_title ? `<br><span class="muted">${esc([c.job_title, c.company].filter(Boolean).join(' · '))}</span>` : ''}${tagList(c).length ? `<br>${tagChips(c)}` : ''}</span></div></td><td>${esc(c.email)}</td><td>${telA(c.phone)}</td><td>${esc([c.country && c.country !== 'other' ? cname(c.country) : '', c.currency].filter(Boolean).join(' · '))}</td>${COS.length > 1 ? `<td>${esc(coOf(c.company_id).name)}</td>` : ''}<td>${badge(c.status)}</td><td class="r">${c.open_projects}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${q || st ? 'No matches' : 'No people yet'}</div>`);
   view(`<div class="bar"><h1 class="grow">Contacts</h1>${seg}<input id="q" placeholder="Search…" value="${esc(q)}">${tab === 'people' ? `<select id="st"><option value="">All</option>${[...new Set([...(LISTS.contact_statuses || ['lead', 'client', 'inactive']), ...rows.map(c => c.status).filter(Boolean)])].map(s => `<option ${s === st ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>${tagSelect(rows).replace(`<option>${esc(tg)}</option>`, `<option selected>${esc(tg)}</option>`)}<a class="btn" href="#/duplicates">Find duplicates</a><a class="btn" href="/api/export/contacts.csv">Export CSV</a><a class="btn" href="/api/contacts/vcards.vcf${st ? '?status=' + encodeURIComponent(st) : ''}" title="Contact cards for your phone or address book">Export vCard</a>` : ''}<span class="mkbtns"><button class="btn ${tab === 'orgs' ? '' : 'primary'}" id="new">+ New person</button><button class="btn ${tab === 'orgs' ? 'primary' : ''}" id="newOrg">+ New organization</button></span></div>${body}`);
-  subline([plural(orgs.length, 'organization'), plural(rows.length, 'person', 'people'), rows.filter(c => c.status === 'lead').length && plural(rows.filter(c => c.status === 'lead').length, 'lead')]);
-  const go = (t = tab) => location.hash = `#/contacts?tab=${t}&q=${encodeURIComponent($('#q').value)}&status=${$('#st')?.value || ''}&tag=${encodeURIComponent($('#tagf')?.value || '')}`;
+  subline([plural(orgs.length, 'organization'), plural(rows.length - nArch, 'person', 'people'), nArch && (showArch ? 'showing ' + plural(nArch, 'archived person', 'archived people') : plural(nArch, 'archived')), rows.filter(c => c.status === 'lead').length && plural(rows.filter(c => c.status === 'lead').length, 'lead')]);
+  const go = (t = tab, arch = showArch) => location.hash = `#/contacts?tab=${t}&q=${encodeURIComponent($('#q').value)}&status=${$('#st')?.value || ''}&tag=${encodeURIComponent($('#tagf')?.value || '')}${arch ? '&archived=1' : ''}`;
+  if (tab === 'people' && (nArch || showArch)) { const b = document.createElement('button'); b.className = 'btn sm' + (showArch ? ' on' : ''); b.id = 'archT'; b.textContent = showArch ? 'Back to current people' : `Archived (${nArch})`; b.dataset.keep = '1'; b.onclick = () => go(tab, !showArch); $('#main .bar').append(b); }
   $('#q').onchange = () => go(); $('#st') && ($('#st').onchange = () => go()); $('#tagf') && ($('#tagf').onchange = () => go());
   document.querySelectorAll('#main .seg button').forEach(b => b.onclick = () => { setPref('contactsTab2', b.dataset.tab); go(b.dataset.tab); });
   if (tab === 'people' && f.length > 12) azBar(f.map(personLetter));
@@ -664,12 +675,31 @@ const uaName = ua => {
   const os = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac OS X|Macintosh/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : /CrOS/.test(u) ? 'Chromebook' : /Linux/.test(u) ? 'Linux' : '';
   return os ? `${b} on ${os}` : b;
 };
+// the client at a glance: billed, received, owed, how fast they pay, last contact, next follow-up, credit
+function clientGlance(c) {
+  const g = c.summary || {}, L = c.locale, tiles = [], main = (g.money || [])[0];
+  if (main) {
+    const other = (k) => (g.money || []).slice(1).filter(m => m[k]).map(m => money(m[k], m.currency, L)).join(' · ');
+    tiles.push(['Billed', money(main.billed, main.currency, L), other('billed')]);
+    tiles.push(['Received', money(main.received, main.currency, L), other('received')]);
+    tiles.push(['Owed now', main.outstanding ? money(main.outstanding, main.currency, L) : '—', main.overdue ? `<span class="bad">${money(main.overdue, main.currency, L)} overdue</span>` : other('outstanding'), main.overdue ? 'warn' : '']);
+  }
+  if (g.avg_days_to_pay !== null && g.avg_days_to_pay !== undefined) tiles.push(['Pays in', `${g.avg_days_to_pay} day${g.avg_days_to_pay === 1 ? '' : 's'}`, `average of ${plural(g.paid_invoices, 'invoice')}`]);
+  if ((g.credit || []).length) tiles.push(['Credit', g.credit.map(k => money(k.amount, k.currency, L)).join(' · '), 'used on their next invoice']);
+  if (g.last_contact) tiles.push(['Last contact', esc(agoDay(g.last_contact.date)), esc(g.last_contact.type)]);
+  if (g.next_follow_up) tiles.push(['Next follow-up', esc(fdate(g.next_follow_up.due_date, L)), esc(g.next_follow_up.text), g.next_follow_up.due_date < today() ? 'warn' : '']);
+  if (!tiles.length) return '';
+  return `<div class="sumstrip glance">${tiles.map(([k, v, sub, cls]) => `<div class="${cls || ''}"><span>${k}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`).join('')}</div>`;
+}
+const agoDay = d => { const n = Math.round((Date.parse(today()) - Date.parse(String(d).slice(0, 10))) / 864e5); return n <= 0 ? 'Today' : n === 1 ? 'Yesterday' : n < 30 ? `${n} days ago` : fdate(String(d).slice(0, 10)); };
 async function contactView(id) {
   const c = await get('/contacts/' + id), L = c.locale, blocks = can('projects') || can('time') || can('invoices') ? await get('/hour-blocks?contact_id=' + id).catch(() => []) : [];
   crumbMore = c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : '';
-  view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1><button class="btn" id="edit">Edit</button>${can('invoices') ? `<a class="btn" href="#/statement/${c.id}">Statement</a>` : ''}<button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}<button class="btn" id="quickC">Quick invoice</button><button class="btn" id="newDeal">+ Lead</button><a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a></div>
+  view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1><button class="btn" id="edit">Edit</button>${can('invoices') ? `<a class="btn" href="#/statement/${c.id}">Statement</a>` : ''}<button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}<button class="btn" id="quickC">Quick invoice</button>${can('invoices', 'edit') ? '<button class="btn" id="recvPay">Receive payment</button>' : ''}<button class="btn" id="newDeal">+ Lead</button>${can('contacts', 'edit') ? `<button class="btn" id="arch">${+c.archived ? 'Unarchive' : 'Archive'}</button>` : ''}<a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a></div>
+  ${+c.archived ? '<div class="archnote">Archived: hidden from your contact lists. Invoices and history are kept. <button class="btn sm" id="unarch">Unarchive</button></div>' : ''}
   ${recSub([c.job_title && esc(c.job_title), c.organization_id && `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>`], [c.phone && ['tel', c.phone], c.email && ['mail', c.email]])}
   ${meetingsStrip(c.meetings)}
+  ${clientGlance(c)}
   <div class="two"><div class="card"><div class="kv"><div>Person</div><div>${esc(c.name)}${c.job_title ? ' · ' + esc(c.job_title) : ''}</div><div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div>${methodRows([{ kind: 'phone', value: c.phone, label: c.phone_label }, { kind: 'email', value: c.email, label: c.email_label }, { kind: 'address', value: c.address, label: 'Billing' }], c.points, undefined, c.country)}${detailRows(c)}
   <div>Billing</div><div>${esc(c.currency)} · dates ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}${c.rate ? ' · ' + money(c.rate, c.currency, L) + '/h' : ''} · terms ${termsFor(c)} days</div><div>Tax ID</div><div>${esc(c.tax_id)}</div><div>Notes</div><div style="white-space:pre-line">${esc(c.notes)}</div></div></div>
   ${notesCard({ contact_id: c.id }, c.activities, { showAbout: true, locale: L, money: c.money })}${filesCard('contact', c.id)}</div>
@@ -681,6 +711,10 @@ async function contactView(id) {
   ${c.recurring.length ? `<h2>Recurring billing</h2><table><tbody>${c.recurring.map(r => `<tr><td>${esc(r.description)}</td><td>${money(r.amount, c.currency, L)} ${esc(r.interval)}</td><td>next ${esc(fdate(r.next_date, L))}</td><td>${r.active ? badge('active') : badge('inactive')}</td></tr>`).join('')}</tbody></table>` : ''}
   <p><button class="btn danger sm" id="delc">Delete person</button></p>`);
   $('#quickC').onclick = guard(() => quickInvoice(c.id));
+  $('#recvPay') && ($('#recvPay').onclick = guard(async () => { if (await receivePayment(c.id, { currency: c.currency, email: c.email || '', receiptsOn: !!+(coOf(c.company_id)?.receipts_on ?? 1) })) contactView(id); }));
+  const archive = guard(async () => { const on = !+c.archived; if (on && !await confirmBox(`Archive ${c.name}? They'll be hidden from your contact lists. Invoices, projects and history are kept, and you can unarchive any time.`, 'Archive')) return;
+    await put('/contacts/' + c.id, { archived: on ? 1 : 0 }); toast(on ? 'Archived' : 'Back in your contacts'); contactView(id); });
+  $('#arch') && ($('#arch').onclick = archive); $('#unarch') && ($('#unarch').onclick = archive);
   $('#edit').onclick = guard(async () => { if (await editContact(c)) contactView(id); });
   $('#addProj').onclick = guard(async () => { await newProject(c); contactView(id); });
   wireBlocks(c, c.projects, () => contactView(id));
@@ -906,8 +940,8 @@ async function invoicesView() {
   const fp = new URLSearchParams(); if (st) fp.set('status', st); for (const k of FK) if (Q.get(k)) fp.set(k, Q.get(k));
   const rows = await get('/invoices' + (fp.toString() ? '?' + fp : ''));
   const filtered = FK.some(k => Q.get(k)), tot = {};
-  for (const i of rows) if (i.status !== 'void') { const t = tot[i.currency] ??= { total: 0, paid: 0, balance: 0, loc: i.locale }; t.total += i.total; t.paid += i.paid; t.balance += i.balance; }
-  const sums = Object.entries(tot).map(([c, t]) => `<div class="stat"><span>${c}</span><b>${money(t.total, c, t.loc)}</b> <span class="muted">billed · ${money(t.paid, c, t.loc)} paid · ${money(t.balance, c, t.loc)} owing</span></div>`).join('');
+  for (const i of rows) if (i.status === 'sent' || i.status === 'paid') { const t = tot[i.currency] ??= { total: 0, paid: 0, balance: 0, wo: 0, loc: i.locale }; t.total += i.total - (i.credited || 0); t.paid += i.paid - (i.written_off || 0); t.wo += i.written_off || 0; t.balance += i.balance; }   // drafts aren't billed yet; a write-off isn't money received
+  const sums = Object.entries(tot).map(([c, t]) => `<div class="stat"><span>${c}</span><b>${money(t.total, c, t.loc)}</b> <span class="muted">billed · ${money(t.paid, c, t.loc)} paid${t.wo ? ` · ${money(t.wo, c, t.loc)} written off` : ''} · ${money(t.balance, c, t.loc)} owing</span></div>`).join('');
   view(`<div class="bar"><h1 class="grow">Invoices</h1><div class="seg" id="stSeg" role="group" aria-label="Show invoices">${[['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button data-st="${k}" class="${k === st ? 'on' : ''}" aria-pressed="${k === st}">${l}</button>`).join('')}</div>${invFiltHtml(Q)}${can('time') && can('invoices', 'edit') ? '<a class="btn" data-keep href="#/month-end">Month-end billing</a>' : ''}<button class="btn" data-keep id="quickInv">Quick invoice</button><details class="menu"><summary class="btn">More</summary><div class="pop"><a href="#/credits">Credit notes</a><a href="/api/export/invoices.csv${fp.toString() ? '?' + fp : ''}">${filtered || st ? 'Export what is shown (CSV)' : 'Export every invoice (CSV)'}</a><button type="button" id="acctExp">Export for your accountant…</button></div></details><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>
   ${invFiltTags(Q)}
   ${rows.length ? `<div class="invsum">${sums}</div>` : ''}<div class="bulk hidden" id="bulk"><b id="bulkN"></b><button class="btn sm" id="bulkMail">Email selected</button><button class="btn sm" id="bulkSent">Mark as sent</button><button class="btn sm" id="bulkClr">Clear</button></div>${invTable(rows, filtered || st ? 'No invoices match. Try clearing a filter.' : 'No invoices yet', can('invoices', 'edit'))}`);
@@ -966,7 +1000,7 @@ const numField = (doc, kind, co, editable) => editable
   : '';
 async function pickClient(kind, contacts) {
   const what = kind === 'quote' ? 'quote' : 'invoice', rank = c => c.status === 'client' ? 0 : c.status === 'lead' ? 1 : 2;
-  const all = [...contacts].sort((a, b) => rank(a) - rank(b) || clientLabel(a).localeCompare(clientLabel(b)));
+  const all = contacts.filter(c => !+c.archived).sort((a, b) => rank(a) - rank(b) || clientLabel(a).localeCompare(clientLabel(b)));
   let recent = [];
   try { const docs = await get(`/${what}s?company=0`, true), seen = new Set(); for (const d of docs.sort((x, y) => String(y.issue_date).localeCompare(String(x.issue_date)) || y.id - x.id)) { if (seen.size >= 5) break; if (!seen.has(d.contact_id)) { const c = contacts.find(x => x.id === d.contact_id); if (c) { seen.add(c.id); recent.push(c); } } } } catch { recent = []; }
   const item = (c, grp) => `<a role="option" data-g="${grp}" href="#/${what}/new?contact=${c.id}" data-s="${esc((clientLabel(c) + ' ' + (c.email || '')).toLowerCase())}"><b>${esc(clientLabel(c))}</b><span class="muted">${esc([c.email, c.currency, c.status].filter(Boolean).join(' · '))}</span></a>`;
@@ -1043,6 +1077,60 @@ function livePreview(getBody) {
   window.addEventListener('hashchange', () => { box.remove(); document.body.classList.remove('withlpv', 'lpvdrag'); }, { once: true });
   draw();
 }
+
+/* ---------- Receive payment: one payment split across a client's open invoices (oldest first), anything left kept as credit ---------- */
+async function receivePayment(contactId, { invoiceId = 0, currency = '', email = '', receiptsOn = true } = {}) {
+  let d = await get(`/payments/open/${contactId}${currency ? '?currency=' + currency : ''}`);
+  const root = $('#modalRoot'), cur = () => d.currency;
+  return new Promise(resolve => {
+    const order = () => invoiceId ? [...d.invoices.filter(i => i.id === invoiceId), ...d.invoices.filter(i => i.id !== invoiceId)] : d.invoices;
+    const draw = (amt = '') => {
+      const L = appLocale(), m = v => money(v, cur(), L);
+      root.innerHTML = `<div class="back"><form class="modal recv" novalidate><h3>Receive payment</h3>
+        <div class="two"><div class="field"><label>Amount received</label><div class="curin"><input name="amount" inputmode="decimal" value="${esc(amt)}" placeholder="0.00" autocomplete="off">${d.currencies.length > 1 ? `<select name="currency" aria-label="Currency">${d.currencies.map(c => `<option ${c === cur() ? 'selected' : ''}>${c}</option>`).join('')}</select>` : `<span class="muted">${cur()}</span>`}</div></div>
+          <div class="field"><label>Date received</label><input name="date" type="date" value="${today()}"></div>
+          <div class="field"><label>How it was paid</label><select name="method" data-managed="payment_methods">${managedOptions('payment_methods', 'bank')}</select></div>
+          <div class="field"><label>Reference <span class="muted">(optional)</span></label><input name="reference" placeholder="e.g. bank ref or check no." autocomplete="off"></div></div>
+        ${d.invoices.length ? `<table class="alloc"><thead><tr><th>Invoice</th><th>Due</th><th class="r">Owed</th><th class="r">Pay</th></tr></thead><tbody>${order().map(i => `<tr data-id="${i.id}"><td><b>${esc(i.number)}</b>${i.overdue ? ' <span class="badge overdue">overdue</span>' : ''}</td><td class="muted">${esc(fdate(i.due_date))}</td><td class="r">${m(i.balance)}</td><td class="r"><input class="al" inputmode="decimal" data-max="${i.balance}" aria-label="Amount for ${esc(i.number)}"></td></tr>`).join('')}</tbody></table>`
+          : `<p class="muted">Nothing is owed in ${cur()} right now, so the whole payment will be kept as credit.</p>`}
+        <div class="recvsum" aria-live="polite"></div>
+        <div class="field cb hidden" id="keepRow"><label><input type="checkbox" name="keep" checked> Keep the rest as credit on the client's account</label></div>
+        ${email ? `<div class="field cb"><label><input type="checkbox" name="receipt" ${receiptsOn ? 'checked' : ''}> Email a receipt to ${esc(email)}</label></div>` : ''}
+        ${d.credit > 0 ? `<p class="muted">The client already has ${m(d.credit)} of credit.</p>` : ''}
+        <div class="actions"><button type="button" class="btn" data-x>Cancel</button><button class="btn primary">Record payment</button></div></form></div>`;
+      const f = root.querySelector('form'), als = [...f.querySelectorAll('.al')];
+      let touched = false;
+      const total = () => toMinor(f.elements.amount.value) || 0;
+      const spread = () => { if (touched) return; let left = total(); for (const a of als) { const v = Math.min(left, +a.dataset.max); a.value = v > 0 ? major(v) : ''; left -= Math.max(0, v); } };
+      const sum = () => { const used = als.reduce((n, a) => n + (toMinor(a.value) || 0), 0), t = total(), left = t - used, box = f.querySelector('.recvsum');
+        $('#keepRow').classList.toggle('hidden', !(left > 0));
+        box.className = 'recvsum' + (left < 0 ? ' bad' : '');
+        box.innerHTML = !t ? '' : left < 0 ? `The invoice amounts add up to ${m(used)}, more than the ${m(t)} received.` : `<span>On invoices <b>${m(used)}</b></span>${left > 0 ? `<span>Left over <b>${m(left)}</b></span>` : '<span>All of it is on invoices</span>'}`; return { used, t, left }; };
+      f.elements.amount.oninput = () => { spread(); sum(); };
+      als.forEach(a => a.oninput = () => { touched = true; sum(); });
+      if (f.elements.currency) f.elements.currency.onchange = async e => { d = await get(`/payments/open/${contactId}?currency=${e.target.value}`); draw(f.elements.amount.value); };
+      wireManaged(f);
+      f.querySelector('[data-x]').onclick = () => { root.innerHTML = ''; resolve(null); };
+      root.querySelector('.back').onmousedown = e => { if (e.target.classList.contains('back')) { root.innerHTML = ''; resolve(null); } };
+      f.onsubmit = guard(async e => {
+        e.preventDefault(); const { t, left } = sum();
+        if (!(t > 0)) { toast('Enter the amount received', true); return f.elements.amount.focus(); }
+        if (left < 0) return toast('The invoice amounts add up to more than the payment', true);
+        if (left > 0 && !f.elements.keep.checked) return toast('Put the rest on an invoice, or tick "Keep the rest as credit"', true);
+        for (const a of als) if ((toMinor(a.value) || 0) > +a.dataset.max) { a.focus(); return toast('That is more than is owed on the invoice', true); }
+        const body = { contact_id: contactId, currency: cur(), amount: t, date: f.elements.date.value, method: f.elements.method.value === '__add__' ? 'bank' : f.elements.method.value, reference: f.elements.reference.value.trim(),
+          allocations: als.map(a => ({ invoice_id: +a.closest('tr').dataset.id, amount: toMinor(a.value) || 0 })).filter(a => a.amount > 0), keep_credit: left > 0, receipt: !!f.elements.receipt?.checked };
+        const r = await post('/payments/receive', body);
+        root.innerHTML = '';
+        toast(`Payment recorded${r.credit_added ? `. ${m(r.credit_added)} kept as credit` : ''}${r.receipt ? '. Receipt sent' : r.receipt_error ? '. The receipt could not be sent: ' + r.receipt_error : ''}`, !!r.receipt_error);
+        resolve(r);
+      });
+      (f.elements.amount).focus();
+    };
+    draw(invoiceId ? major(d.invoices.find(i => i.id === invoiceId)?.balance || 0) : '');
+    if (invoiceId) root.querySelector('[name=amount]').dispatchEvent(new Event('input'));
+  });
+}
 async function invoiceEditor(id) {
   const isNew = id === 'new';
   const [contacts, projects] = await Promise.all([get('/contacts?company=0'), get('/projects?company=0')]);   // all companies, so any invoice can be opened
@@ -1061,17 +1149,18 @@ async function invoiceEditor(id) {
     const st = inv.display_status, draft = isNew || inv.status === 'draft', voided = inv.status === 'void', paidUp = st === 'paid', late = st === 'overdue', open = !isNew && !draft && !voided && inv.balance > 0;
     const daysLate = late ? Math.max(1, Math.round((Date.parse(today()) - Date.parse(inv.due_date)) / 864e5)) : 0;
     const sched = draft && inv.send_on ? inv.send_on : '';
-    const hint = isNew ? 'Fill in the lines, then save. You can send it from the next screen.' : voided ? 'This invoice is void and no longer counts as owed.' : sched ? `Scheduled to email on ${fdate(sched, L)}. It will be dated that day. Changes you save before then go out with it.` : draft ? 'Check the lines, then send it to your client.' : paidUp ? 'Paid in full. Nothing more to do.' : late ? `Overdue by ${daysLate} day${daysLate === 1 ? '' : 's'}. Send a reminder or record a payment.` : inv.paid > 0 ? 'Part paid. Record the rest when it arrives.' : 'Sent. Record the payment when it arrives.';
+    const hint = isNew ? 'Fill in the lines, then save. You can send it from the next screen.' : voided ? 'This invoice is void and no longer counts as owed.' : sched ? `Scheduled to email on ${fdate(sched, L)}. It will be dated that day. Changes you save before then go out with it.` : draft ? 'Check the lines, then send it to your client.' : st === 'written_off' ? `Closed. ${money(inv.written_off, inv.currency, L)} was written off as not going to be paid.` : paidUp ? 'Paid in full. Nothing more to do.' : late ? `Overdue by ${daysLate} day${daysLate === 1 ? '' : 's'}. Send a reminder or record a payment.` : inv.paid > 0 ? 'Part paid. Record the rest when it arrives.' : 'Sent. Record the payment when it arrives.';
     const payBtn = primary => `<button class="btn ${primary ? 'primary' : ''}" id="pay">Record payment</button>`;
     const emailed = (inv.events || []).some(e => e.type === 'emailed');
     const main = isNew ? '' : draft ? '<button class="btn" id="preview">Preview</button><button class="btn primary" id="sendNow">Send invoice</button>' : voided ? '' : late && open ? '<button class="btn primary" id="remind">Send reminder</button>' + payBtn(false) : open ? payBtn(true) + `<button class="btn" id="mailInv">${emailed ? 'Email again' : 'Email invoice'}</button>` : `<button class="btn" id="mailInv">Email invoice</button>`;
     const share = isNew ? '' : `<details class="menu"><summary class="btn">Share</summary><div class="pop"><a href="/pay/${inv.token}" target="_blank">View as your client sees it</a><button type="button" id="copy">Copy pay link</button><a href="/api/invoices/${inv.id}/pdf" target="_blank">Download PDF</a></div></details>`;
-    const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop"><button type="button" id="dup">Duplicate as new draft</button>${['sent', 'paid'].includes(inv.status) ? '<button type="button" id="credit">Issue credit note</button>' : ''}${inv.status !== 'draft' && !voided ? '<button type="button" id="unsend">Move back to draft</button>' : ''}${draft ? '<button type="button" class="dangerItem" id="delinv">Delete draft</button>' : ''}${!draft && !voided ? '<button type="button" class="dangerItem" id="void">Void invoice</button>' : ''}</div></details>`;
+    const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop"><button type="button" id="dup">Duplicate as new draft</button>${['sent', 'paid'].includes(inv.status) ? '<button type="button" id="credit">Issue credit note</button>' : ''}${inv.status === 'sent' && inv.balance > 0 ? '<button type="button" id="writeOff">Write off the balance…</button>' : ''}${inv.status !== 'draft' && !voided ? '<button type="button" id="unsend">Move back to draft</button>' : ''}${draft ? '<button type="button" class="dangerItem" id="delinv">Delete draft</button>' : ''}${!draft && !voided ? '<button type="button" class="dangerItem" id="void">Void invoice</button>' : ''}</div></details>`;
+    const revEvents = (inv.events || []).filter(e => e.type === 'revised'), revOf = e => (inv.revisions || [])[revEvents.indexOf(e)];
     view(`<div class="bar"><h1 class="grow">${isNew ? 'New invoice' : esc(inv.number)} ${isNew ? '' : badge(inv.display_status)}</h1>${main}${share}${more}</div>
     <div class="flowrow"><span class="muted">${esc(hint)}</span>${sched ? ' <button class="btn sm" id="unsched">Cancel scheduled send</button>' : ''}</div>
-    ${isNew || voided || draft ? '' : `<div class="sumstrip slim"><div><span>Total</span><b>${money(inv.total, inv.currency, L)}</b></div><div><span>Paid</span><b>${money(inv.paid, inv.currency, L)}</b></div>${inv.credited ? `<div><span>Credited</span><b>${money(inv.credited, inv.currency, L)}</b></div>` : ''}<div class="${open || inv.balance < 0 ? 'due' : ''}"><span>${inv.balance < 0 ? 'Refund due to client' : 'Balance due'}</span><b>${money(inv.balance, inv.currency, L)}</b></div><div class="${late ? 'late' : ''}"><span>${paidUp ? 'Was due' : 'Due'}</span><b>${esc(fdate(inv.due_date, L))}${late ? ' · ' + daysLate + ' days late' : ''}</b></div></div>`}
+    ${isNew || voided || draft ? '' : `<div class="sumstrip slim"><div><span>Total</span><b>${money(inv.total, inv.currency, L)}</b></div><div><span>Paid</span><b>${money(inv.paid - (inv.written_off || 0), inv.currency, L)}</b></div>${inv.written_off ? `<div><span>Written off</span><b>${money(inv.written_off, inv.currency, L)}</b></div>` : ''}${inv.credited ? `<div><span>Credited</span><b>${money(inv.credited, inv.currency, L)}</b></div>` : ''}<div class="${open || inv.balance < 0 ? 'due' : ''}"><span>${inv.balance < 0 ? 'Refund due to client' : 'Balance due'}</span><b>${money(inv.balance, inv.currency, L)}</b></div><div class="${late ? 'late' : ''}"><span>${paidUp ? 'Was due' : 'Due'}</span><b>${esc(fdate(inv.due_date, L))}${late ? ' · ' + daysLate + ' days late' : ''}</b></div></div>`}
     <div class="card invhead"><div class="invgrid">
-      ${COS.length > 1 ? `<div class="field"><label>From (your company)</label><select id="f_company" ${isNew ? '' : 'disabled'}>${COS.map(x => `<option value="${x.id}" ${x.id == inv.company_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}<div class="field"><label>Client</label><select id="f_contact" ${isNew ? '' : 'disabled'}>${contacts.map(x => `<option value="${x.id}" ${x.id == inv.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
+      ${COS.length > 1 ? `<div class="field"><label>From (your company)</label><select id="f_company" ${isNew ? '' : 'disabled'}>${COS.map(x => `<option value="${x.id}" ${x.id == inv.company_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}<div class="field"><label>Client</label><select id="f_contact" ${isNew ? '' : 'disabled'}>${contacts.filter(x => !+x.archived || x.id == inv.contact_id).map(x => `<option value="${x.id}" ${x.id == inv.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
       ${numField(inv, 'Invoice', COS.find(x => x.id == inv.company_id) || COS[0] || {}, isNew || inv.status === 'draft')}
       <div class="field"><label>Issue date <small class="muted">(client sees ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'})</small></label><input id="f_issue" type="date" value="${inv.issue_date}"></div>
       <div class="field"><label>Due date</label><input id="f_due" type="date" value="${inv.due_date}"></div>
@@ -1089,12 +1178,12 @@ async function invoiceEditor(id) {
     <div class="two"><div class="field"><label>Notes (shown on invoice)</label><textarea id="f_notes">${esc(inv.notes)}</textarea></div><div>${discField(inv, 'invoice')}<div class="totals" id="totals"></div></div></div>
     <div class="field internal"><label>Private notes <span class="muted">(only you see these — never shown to the client)</span></label><textarea id="f_inotes" placeholder="e.g. client disputes line 3, waiting on PO">${esc(inv.internal_notes || '')}</textarea></div>
     ${locked ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}<span class="muted">${draft ? '' : 'Changes to a sent invoice update what the client sees.'}</span></div>`}
-    ${!isNew ? `<h2>Payments</h2>${inv.payments.length ? `<table><tbody>${inv.payments.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc(p.method)}</td><td>${esc(p.method === 'stripe' ? 'card/bank via Stripe' : p.reference.startsWith('manual-') ? '' : p.reference)}</td><td class="r">${money(p.amount, inv.currency, L)}</td><td class="r"><span class="link" data-delpay="${p.id}">✕</span></td></tr>`).join('')}</tbody></table>` : '<div class="muted">No payments yet</div>'}
-      ${inv.balance > 0 && inv.status !== 'draft' ? '<p><button class="btn" id="pay2">Record payment</button></p>' : ''}
-      ${inv.status === 'sent' ? `<p><label><input type="checkbox" id="pauseRem" ${inv.reminders_paused ? 'checked' : ''}> Pause automatic reminders for this invoice</label></p>` : ''}
+    ${!isNew ? `<h2>Payments</h2>${inv.payments.length ? `<table><tbody>${inv.payments.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc({ credit: 'Credit applied', writeoff: 'Written off', stripe: 'card/bank' }[p.method] || p.method)}</td><td>${esc(p.method === 'stripe' ? 'via Stripe' : /^(manual|credit|writeoff|pay)-/.test(p.reference) ? '' : p.reference)}</td><td class="r">${money(p.amount, inv.currency, L)}</td><td class="r"><span class="link" data-delpay="${p.id}">✕</span></td></tr>`).join('')}</tbody></table>` : '<div class="muted">No payments yet</div>'}
+      ${inv.balance > 0 && inv.status !== 'draft' ? `<p class="payacts"><button class="btn" id="pay2">Record payment</button>${inv.client_credit > 0 && inv.status === 'sent' ? `<button class="btn" id="useCredit">Use ${money(Math.min(inv.client_credit, inv.balance), inv.currency, L)} of credit</button><span class="muted">The client has ${money(inv.client_credit, inv.currency, L)} of credit.</span>` : ''}</p>` : ''}
+      ${inv.status === 'sent' ? `<p class="field cb"><label><input type="checkbox" id="pauseRem" ${inv.reminders_paused ? 'checked' : ''}> Pause automatic reminders for this invoice</label></p>` : ''}
       ${(inv.plan || []).length > 1 ? `<h2>Payment plan</h2><div class="card">${inv.plan.map(p => `<div class="frow"><a href="#/invoice/${p.id}"><b>${esc(p.number)}</b></a><span class="muted">Part ${p.plan_part} of ${p.plan_parts} · dated ${esc(fdate(p.issue_date, L))}${p.id === inv.id ? ' · this invoice' : ''}</span><span class="grow"></span>${badge(p.status)} <b>${money(p.total, inv.currency, L)}</b></div>`).join('')}</div>` : ''}
       ${(inv.credit_notes || []).length ? `<h2>Credit notes</h2><div class="card">${inv.credit_notes.map(c => `<div class="frow"><a href="#/credit/${c.id}"><b>${esc(c.number)}</b></a><span class="muted">${esc(fdate(c.date, L))}${c.reason ? ' · ' + esc(c.reason) : ''}</span><span class="grow"></span><b>${money(c.total, inv.currency, L)}</b></div>`).join('')}${inv.balance < 0 ? `<p>The client has paid ${money(-inv.balance, inv.currency, L)} more than is now owed. <button class="btn sm" id="refund" data-cn="${inv.credit_notes.at(-1).id}">Record a refund</button></p>` : ''}</div>` : ''}
-      ${isNew ? '' : filesCard('invoice', +id, { mail: true })}<h2>Activity</h2>${isNew ? '' : `<p class="muted"><a href="#/emails?contact_id=${inv.contact_id}">See every email sent to this client</a></p>`}<ul class="timeline">${(inv.events || []).map(e => `<li>${esc({ created: 'Created', sent: 'Marked as sent', draft: 'Moved back to draft', emailed: 'Emailed', viewed: 'Viewed by client', payment: 'Payment', payment_removed: 'Payment removed', paid: 'Fully paid', reopened: 'Reopened (balance due again)', auto_reminder: 'Automatic reminder', scheduled: 'Scheduled to send', unscheduled: 'Scheduled send cancelled', auto_sent: 'Sent on schedule', late_fee: 'Late fee added', expenses: 'Expenses added', terms: 'Client agreed to the terms', warning: '⚠ Warning', void: 'Voided' }[e.type] || e.type)}${e.detail ? ' — ' + esc(e.detail) : ''}<br><small>${esc(new Date(e.at.replace(' ', 'T') + 'Z').toLocaleString())}${e.by ? ' · ' + esc(e.by) : ''}</small></li>`).join('') || '<li class="muted">No activity</li>'}</ul>
+      ${isNew ? '' : filesCard('invoice', +id, { mail: true })}<h2>Activity</h2>${isNew ? '' : `<p class="muted"><a href="#/emails?contact_id=${inv.contact_id}">See every email sent to this client</a></p>`}<ul class="timeline">${(inv.events || []).map(e => `<li>${esc({ created: 'Created', sent: 'Marked as sent', draft: 'Moved back to draft', emailed: 'Emailed', viewed: 'Viewed by client', payment: 'Payment', payment_removed: 'Payment removed', paid: 'Fully paid', closed: 'Closed (nothing left owed)', reopened: 'Reopened (balance due again)', auto_reminder: 'Automatic reminder', scheduled: 'Scheduled to send', unscheduled: 'Scheduled send cancelled', auto_sent: 'Sent on schedule', late_fee: 'Late fee added', expenses: 'Expenses added', terms: 'Client agreed to the terms', warning: '⚠ Warning', void: 'Voided', revised: 'Changed after sending', credit_applied: 'Client credit used', credit_removed: 'Client credit given back', written_off: 'Balance written off', writeoff_undone: 'Write-off undone', receipt: 'Receipt emailed', note: 'Note', edited_after_payment: 'Total changed after a payment', number_changed: 'Number changed' }[e.type] || e.type)}${e.detail ? ' — ' + esc(e.detail) : ''}${e.type === 'revised' && revOf(e) ? ` · <span class="link" data-rev="${revOf(e).id}">See the version before</span>` : ''}<br><small>${esc(new Date(e.at.replace(' ', 'T') + 'Z').toLocaleString())}${e.by ? ' · ' + esc(e.by) : ''}</small></li>`).join('') || '<li class="muted">No activity</li>'}</ul>
       <p class="muted">Client pay link: <a href="${inv.pay_url}" target="_blank">${esc(inv.pay_url)}</a>${S.stripe_enabled ? '' : ' — card payment is off, so the page shows bank transfer details and any payment link set on the company.'}</p>` : ''}`);
     wire(); recalc();
     if (!voided) livePreview(() => ({ ...readForm(), id: isNew ? 0 : +id, contact_id: isNew ? +$('#f_contact').value : inv.contact_id, company_id: isNew ? +($('#f_company')?.value || inv.company_id) : inv.company_id }));
@@ -1113,8 +1202,11 @@ async function invoiceEditor(id) {
     const body = readForm();
     if (!body.items.some(i => i.description || i.unit_price)) { toast('Add at least one line', true); return false; }
     let iid = id;
-    if (isNew) { iid = (await post('/invoices', body)).id; } else await put('/invoices/' + id, body);
+    let r = {};
+    if (!isNew && !quiet && ['sent', 'paid'].includes(inv.status) && !await confirmBox(`${inv.number} has already gone to the client. Save these changes? The earlier version is kept in the invoice's activity, and you can email the updated invoice next.`, 'Save changes')) return false;
+    if (isNew) { iid = (await post('/invoices', body)).id; } else r = await put('/invoices/' + id, body);
     if (quiet) return true;
+    if (r.revised) { toast('Saved. The earlier version is in the activity'); if (await confirmBox('Email the updated invoice to the client now?', 'Email it')) { location.hash = '#/invoice/' + id + '?resend=1'; return true; } invoiceEditor(id); return true; }
     toast('Saved');
     if (isNew) location.hash = '#/invoice/' + iid + (send === 'preview' ? '?preview=1' : send ? '?send=1' : ''); else invoiceEditor(id);
     return true;
@@ -1171,10 +1263,17 @@ async function invoiceEditor(id) {
     $('#dup') && ($('#dup').onclick = guard(async () => { const r = await post(`/invoices/${id}/duplicate`); toast('Duplicated as a new draft'); location.hash = '#/invoice/' + r.id; }));
     $('#pauseRem') && ($('#pauseRem').onchange = guard(async e => { await put('/invoices/' + id, { reminders_paused: e.target.checked ? 1 : 0 }); toast(e.target.checked ? 'Automatic reminders paused' : 'Automatic reminders resumed'); }));
     $('#copy') && ($('#copy').onclick = () => navigator.clipboard.writeText(inv.pay_url).then(() => toast('Pay link copied')));
-    const recordPay = guard(async () => {
-      const v = await modal('Record payment', [{ name: 'amount', label: `Amount (${inv.currency})`, type: 'money' }, { name: 'date', label: 'Date received', type: 'date' }, { name: 'method', label: 'Method', type: 'select', managed: 'payment_methods' }, { name: 'reference', label: 'Reference' }], { amount: inv.balance, date: today(), method: 'bank' });
-      if (v && v.amount > 0) { await post(`/invoices/${id}/payments`, v); toast(v.amount >= inv.balance ? 'Paid in full' : 'Payment recorded'); invoiceEditor(id); }
-    });
+    const recordPay = guard(async () => { if (await receivePayment(inv.contact_id, { invoiceId: inv.id, currency: inv.currency, email: cOf(inv.contact_id)?.email || '', receiptsOn: inv.receipts_on })) invoiceEditor(id); });
+    $('#useCredit') && ($('#useCredit').onclick = guard(async () => { const r = await post(`/invoices/${id}/apply-credit`); toast(`${money(r.applied, inv.currency, inv.locale)} of credit applied`); invoiceEditor(id); }));
+    $('#main').querySelectorAll('[data-rev]').forEach(el => el.onclick = guard(async () => {
+      const r = await get(`/invoices/${id}/revisions/${el.dataset.rev}`), v = r.snapshot, L = cOf(inv.contact_id)?.locale, m = x => money(x, v.currency, L);
+      await modal('Before the change on ' + new Date(r.at.replace(' ', 'T') + 'Z').toLocaleString(), [{ type: 'note', html: `<table class="revtab"><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Price</th></tr></thead><tbody>${v.items.map(it => `<tr><td>${esc(it.description)}${it.details ? `<br><small class="muted">${esc(it.details)}</small>` : ''}</td><td class="r">${+it.qty}</td><td class="r">${m(it.unit_price)}</td></tr>`).join('')}</tbody></table>
+        <p>Total <b>${m(r.total_before)}</b> → now <b>${m(r.total_after)}</b>${v.due_date ? ` · due ${esc(fdate(v.due_date, L))}` : ''}${+v.tax_rate ? ` · ${esc(v.tax_label)} ${+v.tax_rate}%` : ''}</p>${r.by ? `<p class="muted">Changed by ${esc(r.by)}</p>` : ''}` }], {}, { submit: 'Close' });
+    }));
+    $('#writeOff') && ($('#writeOff').onclick = guard(async () => { document.querySelector('details.menu[open]')?.removeAttribute('open');
+      const v = await modal('Write off the balance', [{ type: 'note', html: `<p>Mark the <b>${money(inv.balance, inv.currency, inv.locale)}</b> still owed on ${esc(inv.number)} as not going to be paid. The invoice stays on record as billed, stops counting as owed, and no more reminders go out.</p><p class="muted">You can undo this from the invoice's payments.</p>` },
+        { name: 'note', label: 'Why (only you see this, optional)' }, { name: 'date', label: 'Date', type: 'date' }], { date: today() }, { submit: 'Write off' });
+      if (v) { await post(`/invoices/${id}/write-off`, v); toast('Balance written off'); invoiceEditor(id); } }));
     $('#credit') && ($('#credit').onclick = guard(async () => { document.querySelector('details.menu[open]')?.removeAttribute('open');
       const v = await modal('Issue a credit note', [{ type: 'note', html: `Against ${esc(inv.number)} (total ${money(inv.total, inv.currency, inv.locale)}). Credit notes reduce what the client owes. If they have already paid, you can record a refund afterwards.` },
         { name: 'mode', label: 'Credit', type: 'select', options: [['full', 'Everything on the invoice'], ['amount', 'Just one amount']] },
@@ -1198,6 +1297,7 @@ async function invoiceEditor(id) {
   let mailFlowRef = () => { };
   render();
   if (!isNew && inv.status === 'draft' && qs().get('send') === '1') { history.replaceState(null, '', '#/invoice/' + id); guard(sendFlow)(); }
+  if (!isNew && inv.status !== 'draft' && qs().get('resend') === '1') { history.replaceState(null, '', '#/invoice/' + id); guard(() => mailFlowRef('invoice'))(); }
   if (!isNew && qs().get('preview') === '1') { history.replaceState(null, '', '#/invoice/' + id); previewDoc('invoice', id, inv.token, inv.status === 'draft' ? guard(sendFlow) : null); }
 }
 
@@ -1237,7 +1337,7 @@ async function quoteEditor(id) {
     ${!isNew && q.response_name ? `<div class="card">${q.status === 'accepted' ? 'Accepted' : 'Declined'} by <b>${esc(q.response_name)}</b>${q.response_note ? ` — “${esc(q.response_note)}”` : ''}</div>` : ''}
     ${!isNew && q.viewed_at && q.status === 'sent' ? `<p class="muted">Viewed by the client on ${esc(new Date(q.viewed_at.replace(' ', 'T') + 'Z').toLocaleString())}.</p>` : ''}
     <div class="card"><div class="two"><div>
-      <div class="field"><label>Client</label><select id="f_contact" ${isNew ? '' : 'disabled'}>${contacts.map(x => `<option value="${x.id}" ${x.id == q.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
+      <div class="field"><label>Client</label><select id="f_contact" ${isNew ? '' : 'disabled'}>${contacts.filter(x => !+x.archived || x.id == q.contact_id).map(x => `<option value="${x.id}" ${x.id == q.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
       <div class="field"><label>Project (optional)</label><select id="f_project"><option value="">—</option>${projects.filter(p => p.contact_id == q.contact_id).map(p => `<option value="${p.id}" ${p.id == q.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
       <div class="field"><label>Currency</label><select id="f_cur">${CURRENCIES.map(x => `<option ${x === q.currency ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
       <div>${numField(q, 'Quote', COS.find(x => x.id == q.company_id) || COS[0] || {}, isNew || q.status === 'draft')}<div class="field"><label>Issue date</label><input id="f_issue" type="date" value="${q.issue_date}"></div><div class="field"><label>Valid until</label><input id="f_until" type="date" value="${q.valid_until}"></div>
@@ -2093,6 +2193,7 @@ async function companyView(id, tab) {
     <div class="card"><h3>Email templates</h3><p class="muted">Used by "Email invoice" and "Send reminder". Placeholders: {number} {first_name} {amount} {due} {link} {company}. Leave blank for the defaults.</p>${F('email_subject', 'Invoice email subject')}${F('email_body', 'Invoice email message', 'textarea')}${F('reminder_subject', 'Reminder subject')}${F('reminder_body', 'Reminder message', 'textarea')}</div>
     <div class="card"><h3>Email style</h3><p class="muted">Invoices, reminders and quotes go out as a clean branded email with a button to view and pay, and your logo when this site has a public https:// address. A plain-text copy is always included for mail apps that need it.</p><div class="field"><label><input type="checkbox" data-k="email_html" ${c.email_html == null || +c.email_html ? 'checked' : ''}> Send styled HTML emails</label></div></div>
     <div class="card"><h3>Automatic overdue reminders</h3><p class="muted">Emails the client (with the PDF attached) when an invoice is overdue by each number of days below. Sent during business hours only, at most one reminder every 3 days. Needs email (SMTP) set up on the server.</p><div class="field"><label><input type="checkbox" data-k="reminders_on" ${+c.reminders_on ? 'checked' : ''}> Send reminders automatically</label></div>${F('reminder_days', 'Days overdue (comma-separated)')}</div>
+    <div class="card"><h3>Payment receipts</h3><div class="field"><label><input type="checkbox" data-k="receipts_on" ${+c.receipts_on ? 'checked' : ''}> Email the client a thank-you receipt when they pay</label></div><p class="muted">Sent automatically for online payments. When you record a payment yourself, you can choose each time.</p></div>
     <div class="card"><h3>Email me when…</h3><p class="muted">Alerts go to this company's email address above. Needs email set up in Settings.</p><div class="field"><label><input type="checkbox" data-k="notify_paid" ${+c.notify_paid ? 'checked' : ''}> A client pays online</label></div><div class="field"><label><input type="checkbox" data-k="notify_viewed" ${+c.notify_viewed ? 'checked' : ''}> A client first opens an invoice</label></div></div>
   </section>
   </div>

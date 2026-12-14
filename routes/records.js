@@ -9,7 +9,7 @@ const {
 const SCHEMAS = {
   contacts: { company_id: S.fk('companies'), name: S.str(200, true), company: S.str(200), email: S.email, phone: S.str(60), email_label: S.str(30), phone_label: S.str(30), address: S.str(1000), country: v => countryCode(v), currency: S.enm(...CURRENCIES), locale: S.enm(...LOCALES),
     tax_id: S.str(60), rate: S.int(0, 1e9), terms_days: S.int(0, 365, true), status: v => { if (blank(v)) return undefined; const ok = ctx.contactStatuses().find(x => x.toLowerCase() === String(v).trim().toLowerCase()); if (!ok) throw bad(`"${v}" is not one of your contact statuses`); return ok; }, notes: S.str(10000),
-    organization_id: S.fk('organizations', true), job_title: S.str(120), first_name: S.str(100), last_name: S.str(100), street: S.str(300), address2: S.str(300), city: S.str(100), region: S.str(100), postcode: S.str(20), tags: S.tags, custom: S.custom },
+    organization_id: S.fk('organizations', true), archived: S.bool, job_title: S.str(120), first_name: S.str(100), last_name: S.str(100), street: S.str(300), address2: S.str(300), city: S.str(100), region: S.str(100), postcode: S.str(20), tags: S.tags, custom: S.custom },
   projects: { contact_id: S.fk('contacts'), name: S.str(200, true), status: S.enm('proposed', 'active', 'on_hold', 'done'), rate: S.int(0, 1e9), budget: S.int(0, 1e12), start_date: S.date(true), due_date: S.date(true), notes: S.str(10000),
     billing: S.enm('hourly', 'fixed'), fixed_fee: S.int(0, 1e12), budget_hours: S.num(0, 100000) },
   time_entries: { project_id: S.fk('projects'), date: S.date(), hours: S.num(0, 1000), description: S.str(1000), rate: S.int(0, 1e9), task_id: S.fk('project_tasks', true) },
@@ -206,6 +206,17 @@ api.get('/phone/format', wrap((req, res) => {     // used by the forms to tidy a
   const raw = String(req.query.number || '').slice(0, 60), p = raw.trim() ? parsePhoneNumberFromString(raw, phoneCountry(req.query.country)) : null;
   res.json({ value: fmtPhone(raw, req.query.country), valid: !!(p && p.isValid()), type: p && p.isValid() ? (p.getType() || '').toLowerCase() : '', country: p && p.country || '' });
 }));
+// before adding someone: anyone already here with the same email, phone, or name (and company)?
+api.get('/contacts/similar', wrap((req, res) => {
+  const em = String(req.query.email || '').trim().toLowerCase(), ph = digits(req.query.phone), nm = normName(req.query.name), co = normName(req.query.company);
+  if (!em && ph.length < 7 && !nm) return res.json([]);
+  const found = new Map(), add = (r, why) => { const x = found.get(r.id) || { id: r.id, name: r.name, company: r.company || '', email: r.email || '', archived: !!r.archived, why: [] }; if (!x.why.includes(why)) x.why.push(why); found.set(r.id, x); };
+  if (em) for (const r of db.prepare(`SELECT c.* FROM contacts c WHERE lower(trim(c.email))=? OR c.id IN (SELECT contact_id FROM contact_points WHERE kind='email' AND lower(trim(value))=?)`).all(em, em)) add(r, 'same email');
+  if (ph.length >= 7) for (const r of db.prepare(`SELECT c.*, c.phone AS p1, (SELECT GROUP_CONCAT(value,'|') FROM contact_points WHERE contact_id=c.id AND kind='phone') AS p2 FROM contacts c`).all())
+    if ([r.p1, ...String(r.p2 || '').split('|')].some(v => digits(v).length >= 7 && digits(v).slice(-9) === ph.slice(-9))) add(r, 'same phone');
+  if (nm) for (const r of db.prepare('SELECT * FROM contacts').all()) if (normName(r.name) === nm && (!co || !normName(r.company) || normName(r.company) === co)) add(r, 'same name');
+  res.json([...found.values()].slice(0, 5));
+}));
 api.get('/duplicates', wrap((req, res) => {
   const co = scope(req);
   const rows = db.prepare(`SELECT c.id,c.name,c.company,c.email,c.phone,c.status,c.company_id,
@@ -336,6 +347,28 @@ function moneyTimeline(contactId, u) {
   }
   return out.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 300);
 }
+// the client at a glance: what they've been billed and paid, how quickly they pay, when you last spoke, what's next
+function clientSummary(c, u) {
+  const out = { money: [], credit: [], avg_days_to_pay: null, paid_invoices: 0, last_contact: null, next_follow_up: null };
+  if (can(u, 'invoices')) {
+    const invs = listInvoices('WHERE i.contact_id=?', c.id).filter(i => i.status === 'sent' || i.status === 'paid'), cur = {};
+    for (const i of invs) { const m = cur[i.currency] ??= { currency: i.currency, billed: 0, received: 0, outstanding: 0, overdue: 0, written_off: 0 };
+      m.billed += i.total - i.credited; m.written_off += i.written_off || 0; m.received += i.paid - (i.written_off || 0); if (i.status === 'sent') { m.outstanding += i.balance; if (i.display_status === 'overdue') m.overdue += i.balance; } }
+    out.money = Object.values(cur).sort((a, b) => b.billed - a.billed);
+    out.credit = ctx.creditBalances ? ctx.creditBalances(c.id) : [];
+    // days from issue to the payment that cleared it, for invoices paid in full by real payments (not credit or write-off), last 2 years
+    const days = db.prepare(`SELECT julianday(MAX(p.date)) - julianday(i.issue_date) d FROM invoices i JOIN payments p ON p.invoice_id=i.id
+      WHERE i.contact_id=? AND i.status='paid' AND i.issue_date>=date('now','-2 years') AND NOT EXISTS (SELECT 1 FROM payments w WHERE w.invoice_id=i.id AND w.method IN ('writeoff','credit')) GROUP BY i.id`).all(c.id).map(r => Math.max(0, r.d));
+    if (days.length) { out.avg_days_to_pay = Math.round(days.reduce((a, b) => a + b, 0) / days.length); out.paid_invoices = days.length; }
+  }
+  if (can(u, 'contacts')) {
+    const last = db.prepare(`SELECT date, type FROM activities WHERE contact_id=? AND type IN ('call','email','meeting') AND date<=date('now','+1 day') ORDER BY date DESC, id DESC LIMIT 1`).get(c.id);
+    if (last) out.last_contact = last;
+    const next = db.prepare("SELECT id, due_date, text FROM activities WHERE contact_id=? AND done=0 AND due_date<>'' ORDER BY due_date LIMIT 1").get(c.id);
+    if (next) out.next_follow_up = { ...next, text: String(next.text || '').split('\n')[0].slice(0, 120) };
+  }
+  return out;
+}
 api.get('/contacts/:id', wrap((req, res) => {
   const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(req.params.id);
   if (!c) throw bad('Not found', 404);
@@ -348,6 +381,7 @@ api.get('/contacts/:id', wrap((req, res) => {
   c.recurring = can(u, 'recurring') ? db.prepare('SELECT * FROM recurring WHERE contact_id=?').all(c.id) : [];
   c.meetings = can(u, 'contacts') && ctx.calUpcoming ? ctx.calUpcoming(c.id) : [];
   c.money = moneyTimeline(c.id, u);
+  c.summary = clientSummary(c, u);
   if (!can(u, 'contacts')) { c.notes = ''; }
   res.json(c);
 }));

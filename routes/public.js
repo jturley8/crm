@@ -59,7 +59,7 @@ ${items.map(i => `<tr><td>${esc(i.description)}${ctx.lineNote(i, inv, cur, L) ? 
 ${inv.discount ? `<div><span>${esc(ctx.discountLabel(inv))}</span><span>−${money(inv.discount, cur, L)}</span></div>` : ''}
 ${inv.tax_rate ? `<div><span>${esc(inv.tax_label)} (${+inv.tax_rate}%)</span><span>${money(inv.tax, cur, L)}</span></div>` : ''}
 <div><span>${esc(LO.labels.total)}</span><span>${money(inv.total, cur, L)}</span></div>
-${pays.map(p => `<div class="muted"><span>Paid ${esc(fdate(p.date, L))}</span><span>−${money(p.amount, cur, L)}</span></div>`).join('')}${inv.credited > 0 ? `<div class="muted"><span>Credited</span><span>−${money(inv.credited, cur, L)}</span></div>` : ''}
+${pays.map(p => `<div class="muted"><span>${p.method === 'credit' ? 'Credit applied' : p.method === 'writeoff' ? 'Written off' : 'Paid'} ${esc(fdate(p.date, L))}</span><span>−${money(p.amount, cur, L)}</span></div>`).join('')}${inv.credited > 0 ? `<div class="muted"><span>Credited</span><span>−${money(inv.credited, cur, L)}</span></div>` : ''}
 <div class="big"><span>${esc(LO.labels.balance_due)}</span><span>${money(inv.balance, cur, L)}</span></div>${depositDue(inv) ? `<div class="muted"><span>Deposit requested</span><span>${money(depositDue(inv), cur, L)}</span></div>` : ''}</div>
 ${inv.notes && LO.show_notes ? `<div class="box">${esc(inv.notes)}</div>` : ''}
 ${(LO.show_terms || +co.require_terms) && co.terms_text && inv.balance > 0 ? `<div class="terms"><b>Terms</b>\n${esc(co.terms_text)}</div>` : ''}
@@ -101,7 +101,7 @@ ${open.length ? `<table><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><t
 <p><a href="/portal/${tk}/statement.pdf" target="_blank">Download statement (PDF)</a></p>` : ''}
 ${quotes.length ? `<h2>Quotes</h2><table><tbody>${quotes.map(q => `<tr><td><b>${esc(q.number)}</b></td><td class="muted">${esc(q.display_status)}</td><td class="r">${money(q.total, q.currency, L)}</td><td class="r"><a href="/quote/${esc(q.token)}">Open</a></td></tr>`).join('')}</tbody></table>` : ''}
 ${done.length ? `<h2>Paid invoices</h2><table><tbody>${done.map(i => `<tr><td><b>${esc(i.number)}</b></td><td>${esc(fdate(i.issue_date, L))}</td><td class="r">${money(i.total, i.currency, L)}</td><td class="r"><a href="/pay/${esc(i.token)}">View</a></td></tr>`).join('')}</tbody></table>` : ''}
-${pays.length ? `<h2>Payments received</h2><table><tbody>${pays.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc(p.number)}</td><td class="muted">${esc(p.method)}</td><td class="r">${money(p.amount, p.currency, L)}</td></tr>`).join('')}</tbody></table>` : ''}
+${pays.length ? `<h2>Payments received</h2><table><tbody>${pays.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc(p.number)}</td><td class="muted">${esc(p.method === 'credit' ? 'credit applied' : p.method === 'writeoff' ? 'written off' : p.method)}</td><td class="r">${money(p.amount, p.currency, L)}</td></tr>`).join('')}</tbody></table>` : ''}
 <p class="muted" style="margin-top:34px">Questions? ${co.email ? `Email <a href="mailto:${esc(co.email)}">${esc(co.email)}</a>.` : `Contact ${esc(co.name)}.`}</p>${ctx.poweredBy()}</div></body></html>`;
 }
 const portalContact = t => /^[\w-]{16,64}$/.test(t || '') ? db.prepare('SELECT * FROM contacts WHERE portal_token=?').get(t) : null;
