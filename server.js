@@ -43,6 +43,8 @@ require('./routes/data')(ctx);
 require('./routes/documents')(ctx);
 require('./routes/accounting')(ctx);
 require('./routes/email')(ctx);
+require('./lib/mailsync')(ctx);
+require('./lib/calsync')(ctx);
 require('./routes/prospects')(ctx);
 require('./routes/quotes')(ctx);
 require('./routes/projects')(ctx);
@@ -51,7 +53,7 @@ require('./routes/assistant')(ctx);
 require('./routes/tools')(ctx);
 
 const {
-  RULES, api, cfg, dailyBackup, driveDaily, explainMailError, fmtPhone, runLateFees, runRecurring, runReminders, runReportSchedules, runScheduledSends, runMonthlyStatements
+  RULES, api, cfg, dailyBackup, driveDaily, explainMailError, fmtPhone, runLateFees, runRecurring, runReminders, runReportSchedules, runScheduledSends, runMonthlyStatements, runMailSync
 } = ctx;
 app.use('/api', api);
 // the app page links every script and stylesheet with a fingerprint of its contents, so phones and browsers pick up
@@ -92,9 +94,11 @@ if (require.main === module) {            // background jobs only run in the rea
   safely(runLateFees)(); setInterval(safely(runLateFees), 3600e3);
   safely(runScheduledSends)(); setInterval(safely(runScheduledSends), 15 * 60e3);
   safely(runMonthlyStatements)(); setInterval(safely(runMonthlyStatements), 3600e3);
+  setTimeout(safely(runMailSync), 60e3); setInterval(safely(runMailSync), 15 * 60e3);
+  setTimeout(safely(ctx.runCalSync), 90e3); setInterval(safely(ctx.runCalSync), 60 * 60e3);
 }
 if (require.main === module) app.listen(PORT, () => console.log(`CRM v${VERSION.version} (build ${VERSION.build}) running at ${cfg.BASE_URL}  (Stripe ${cfg.stripe ? 'enabled' : 'not configured'}, email ${cfg.mailer ? 'enabled' : 'not configured'})`));
-app.runLateFees = runLateFees; app.runScheduledSends = runScheduledSends; app.runMonthlyStatements = runMonthlyStatements; app.explainMailError = explainMailError;
+app.runLateFees = runLateFees; app.runScheduledSends = runScheduledSends; app.runMonthlyStatements = runMonthlyStatements; app.runMailSync = runMailSync; app.runCalSync = ctx.runCalSync; app.parseIcs = ctx.parseIcs; app.calToUtc = ctx.calToUtc; app.mailSyncLog = ctx.mailSyncLog; app.mailSnippet = ctx.mailSnippet; app.explainMailError = explainMailError;
 app.driveDaily = driveDaily;           // exposed so tests can run the scheduler's once-a-day check
 app.runReportSchedules = runReportSchedules;   // exposed so tests can run the scheduler
 app.ruleFor = p => RULES.find(r => r[0].test(p));   // exposed so tests can check which permission rule a path gets

@@ -1274,3 +1274,7 @@ body.withlpv #main{margin-right:min(46vw,640px)}
 #livepv iframe{flex:1;width:100%;border:0;background:#fff}
 #lpvToggle.on{background:color-mix(in srgb,var(--area-now,var(--accent)) 12%,var(--surface));border-color:color-mix(in srgb,var(--area-now,var(--accent)) 45%,var(--border))}
 body.withlpv .savebar{right:min(46vw,640px)}
+/* person page: next meetings from the synced calendars */
+.meetstrip{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:-4px 0 14px;font-size:14px}
+.meetstrip .meet{background:var(--surface2);border:1px solid var(--border);border-radius:var(--r-ctl);padding:3px 10px}
+.calfeeds td{vertical-align:middle}.calfeeds .mailstat{display:inline-block;margin:4px 0 0;padding:2px 8px;font-size:13px}
