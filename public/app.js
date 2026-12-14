@@ -1405,7 +1405,24 @@ const SMTP_PRESETS = { '': ['Choose a provider…', '', '', ''],
   sendgrid: ['SendGrid', 'smtp.sendgrid.net', '587', 'Username is the word apikey; the password is your API key.'],
   postmark: ['Postmark', 'smtp.postmarkapp.com', '587', 'Use your server token as both username and password.'],
   resend: ['Resend', 'smtp.resend.com', '587', 'Username is the word resend; the password is your API key.'],
-  mailgun: ['Mailgun', 'smtp.mailgun.org', '587', 'Use the SMTP credentials from your Mailgun domain settings.'] };
+  mailgun: ['Mailgun', 'smtp.mailgun.org', '587', 'Use the SMTP credentials from your Mailgun domain settings.'],
+  brevo: ['Brevo', 'smtp-relay.brevo.com', '587', 'Use the SMTP login and the SMTP key from Brevo (SMTP & API page).'],
+  ses: ['Amazon SES', 'email-smtp.us-east-1.amazonaws.com', '587', 'Change us-east-1 to your SES region. Use SMTP credentials created in the SES console, not your AWS keys.'],
+  zoho: ['Zoho Mail', 'smtp.zoho.com', '587', 'Use smtp.zoho.eu for EU accounts. With two-factor sign-in, create an app-specific password.'],
+  fastmail: ['Fastmail', 'smtp.fastmail.com', '465', 'Create an app password in Fastmail (Settings → Privacy & Security) and use it as the password.'],
+  icloud: ['iCloud Mail', 'smtp.mail.me.com', '587', 'Username is your full iCloud email address; the password is an app-specific password from your Apple Account.'],
+  outlook: ['Outlook.com / Hotmail', 'smtp-mail.outlook.com', '587', 'For personal Outlook.com accounts. With two-step verification, create an app password.'],
+  custom: ['Custom (enter your own server)', '', '', 'Enter your provider\'s mail server and port. 587 (STARTTLS) is the most common; 465 uses SSL.'] };
+// the provider dropdown: the saved server picks its preset, or Custom when it matches none
+const smtpPresetKey = host => { const h = String(host || '').trim().toLowerCase(); return !h ? '' : Object.keys(SMTP_PRESETS).find(k => k !== 'm365' && k !== 'google' && SMTP_PRESETS[k][1] === h) || 'custom'; };
+const smtpPresetTip = host => SMTP_PRESETS[smtpPresetKey(host)][3];
+const smtpPresetOptions = host => { const cur = smtpPresetKey(host);
+  return Object.entries(SMTP_PRESETS).filter(([k]) => k !== 'google' && k !== 'm365').map(([k, x]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(x[0])}</option>`).join(''); };
+const smtpPresetPick = (key, host, port, tip) => {      // fills the server for a known provider; Custom clears a preset's server so you can type yours
+  const p = SMTP_PRESETS[key] || SMTP_PRESETS['']; tip.textContent = p[3];
+  if (p[1]) { host.value = p[1]; port.value = p[2]; }
+  else if (key === 'custom') { if (Object.values(SMTP_PRESETS).some(x => x[1] && x[1] === host.value.trim())) host.value = ''; if (!port.value) port.value = '587'; host.focus(); }
+};
 const MAIL_STEPS = {
     google: ['In <b>Google Cloud Console</b>, create a project. Under <b>APIs & Services → OAuth consent screen</b> choose <b>Internal</b> (Workspace only). Otherwise the sign-in expires after 7 days.', 'Open <b>Credentials → Create credentials → OAuth client ID → Web application</b> and add the redirect address below.', 'Paste the client ID and secret, then press <b>Sign in with Google</b>.'],
     microsoft: ['In the <b>Entra admin center → App registrations → New registration</b>, add the redirect address below as a <b>Web</b> redirect.', 'Open <b>API permissions → Add → Office 365 Exchange Online → Delegated → SMTP.Send</b>. Then <b>Certificates & secrets → New client secret</b>.', 'Paste the application (client) ID, secret <i>Value</i> and directory (tenant) ID, then press <b>Sign in with Microsoft</b>. The mailbox must have <b>Authenticated SMTP</b> turned on.'] };
@@ -1430,7 +1447,7 @@ async function integrationsUi() {
       <div class="actions-row"><button class="btn primary" id="oConnect"></button><button class="btn" id="oTest">Send a test email</button><span class="link" id="oOff">Disconnect</span></div>
     </div>
     <div id="mSmtp" class="hidden">
-      <div class="field"><label>Provider</label><select id="iPreset">${Object.entries(SMTP_PRESETS).filter(([k]) => k !== 'google' && k !== 'm365').map(([k, x]) => `<option value="${k}">${esc(x[0])}</option>`).join('')}</select><div class="muted" id="iTip"></div></div>
+      <div class="field"><label>Provider</label><select id="iPreset">${smtpPresetOptions(v.smtp_host)}</select><div class="muted" id="iTip">${esc(smtpPresetTip(v.smtp_host))}</div></div>
       <div class="two"><div class="field"><label>Mail server${from('smtp_host')}</label><input id="iHost" value="${esc(v.smtp_host)}" placeholder="smtp.example.com"></div><div class="field"><label>Port</label><input id="iPort" value="${esc(v.smtp_port || '587')}" inputmode="numeric"></div></div>
       <div class="two"><div class="field"><label>Username${from('smtp_user')}</label><input id="iUser" value="${esc(v.smtp_user)}" autocomplete="off"></div><div class="field"><label>Password${from('smtp_pass')}</label>${secretIn('iPass', v.smtp_pass_set)}</div></div>
       <div class="field"><label>Send from</label><input id="iFrom" value="${esc(v.smtp_from)}" placeholder="billing@yourdomain.com"></div>
@@ -1497,7 +1514,8 @@ async function integrationsUi() {
   });
   $('#sGoff') && ($('#sGoff').onclick = guard(async () => { if (await confirmBox('Turn off Google sign-in?')) { await put('/integrations', { sso_google_id: '', clear: ['sso_google_secret'] }); toast('Google sign-in is off'); await reload(); } }));
   $('#sMoff') && ($('#sMoff').onclick = guard(async () => { if (await confirmBox('Turn off Microsoft sign-in?')) { await put('/integrations', { sso_ms_id: '', clear: ['sso_ms_secret'] }); toast('Microsoft sign-in is off'); await reload(); } }));
-  $('#iPreset').onchange = e => { const p = SMTP_PRESETS[e.target.value]; if (p[1]) { $('#iHost').value = p[1]; $('#iPort').value = p[2]; } $('#iTip').textContent = p[3]; };
+  $('#iPreset').onchange = e => smtpPresetPick(e.target.value, $('#iHost'), $('#iPort'), $('#iTip'));
+  $('#iHost').oninput = () => { $('#iPreset').value = smtpPresetKey($('#iHost').value); $('#iTip').textContent = smtpPresetTip($('#iHost').value); };
   $('#iBaseSave').onclick = () => save({ base_url: val('iBase') }, 'Address saved');
   $('#iMailSave').onclick = guard(async () => {
     if (!val('iHost')) return toast('Enter the mail server first', true);
