@@ -15,7 +15,7 @@ FAIL=0
 step() {  # name, script, [fail-pattern]
   local n="$1" s="$2"; echo "== $n"
   (cd "$OUT" && timeout 600 python3 -I "$OLDPWD/qa/$s" 2>&1) | tee "$OUT/$n.log" | tail -6
-  [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "FAILED: $n"; FAIL=1; }
+  [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "FAILED: $n"; grep -vE "retrying|waiting for|attempting|element is not|scrolling into|done scrolling|- " "$OUT/$n.log" | tail -40; FAIL=1; }
   grep -E "^ERRS|PAGEERR" "$OUT/$n.log" | grep -vE "ERRS:? \[\]$|ERRS \[\]$" | grep -q . && { echo "FAILED (browser errors): $n"; FAIL=1; }
 }
 python3 qa/seed.py > "$OUT/seed.log" 2>&1 || { cat "$OUT/seed.log"; exit 1; }
@@ -58,5 +58,6 @@ step contacts-sort contacts_sort.py
 step money-screens money_ui.py
 step edit-in-place inline_edit.py
 step contacts-everything contacts_all.py
+step invoice-reports invoice_reports.py
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
 exit $FAIL

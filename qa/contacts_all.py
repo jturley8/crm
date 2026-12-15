@@ -17,10 +17,14 @@ def run(W, mob):
       const o=(await j('/organizations',{name:'All Org '+t})).id; const c=(await j('/contacts',{first_name:'Al',last_name:'Test'+t,email:'al'+t+'@x.test',organization_id:o,currency:'USD',country:'US'})).id;
       await j('/invoices',{contact_id:c,status:'sent',items:[{description:'W',qty:1,unit_price:5000}]}); return {o,c}}""", tag)
     def more(item):
-        s=pg.locator('#main .recmore > summary')
-        if s.count() and s.is_visible():
-            if not pg.evaluate("document.querySelector('#main .recmore').open"): s.click(); pg.wait_for_timeout(200)
-        pg.locator(f'#main .recmore .pop >> text="{item}"').first.click(); pg.wait_for_timeout(700)
+        print(W,'action:',item, flush=True)
+        direct=pg.locator(f'#main .rechead > :is(button,a):text-is("{item}")')       # on the bar itself when there's room
+        if direct.count() and direct.first.is_visible(): direct.first.click(); pg.wait_for_timeout(700); return
+        s=pg.locator('#main .recmore > summary'); s.wait_for(state='visible')
+        if not pg.evaluate("document.querySelector('#main .recmore').open"): s.click(); pg.wait_for_timeout(300)
+        it=pg.locator(f'#main .recmore .pop > :text-is("{item}")').first
+        if not it.is_visible(): print(W,'menu state', pg.evaluate("(()=>{const d=document.querySelector('#main .recmore');const p=d.querySelector('.pop');const r=p.getBoundingClientRect();return [d.open,Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height),getComputedStyle(p).display,innerWidth,innerHeight]})()"), flush=True)
+        it.click(); pg.wait_for_timeout(700)
     def close():
         for sel in ['#modalRoot [data-x]','#main form.formpage [data-x]']:
             if pg.locator(sel).count(): pg.locator(sel).first.click(); pg.wait_for_timeout(400); return
@@ -30,10 +34,11 @@ def run(W, mob):
     f=pg.locator('form.formpage, #modalRoot form').first; f.locator('[name=first_name]').fill('Alan'); f.locator('.btn.primary').last.click(); pg.wait_for_timeout(900)
     assert api(f"/contacts/{ids['c']}")['name']=='Alan Test'+tag, api(f"/contacts/{ids['c']}")['name']; assert 'Alan Test' in pg.inner_text('#main h1')
     # name in place
+    print(W,'step:name in place', flush=True)
     pg.click('.ie[data-ie=last_name]'); pg.fill('.ie[data-ie=last_name] input','Edited'+tag); pg.keyboard.press('Enter'); pg.wait_for_timeout(1200)
     assert api(f"/contacts/{ids['c']}")['name']=='Alan Edited'+tag; assert 'Alan Edited' in pg.inner_text('#main h1'), pg.inner_text('#main h1')
     # every More item opens something
-    items=pg.evaluate("[...document.querySelectorAll('#main .recmore .pop > *')].map(e=>e.textContent.trim())"); print(W,'More:',items)
+    items=pg.evaluate("[...document.querySelectorAll('#main .recmore .pop > *, #main .rechead > button, #main .rechead > a')].map(e=>e.textContent.trim())"); print(W,'Actions:',items, flush=True)
     assert set(['Statement','Share contact','Client portal','Quick invoice','Receive payment','+ Lead','Archive'])<=set(items), items
     for it in ['Share contact','Client portal','Quick invoice','Receive payment','+ Lead']:
         pg.goto(B+C); pg.wait_for_selector('#main #edit'); more(it)
@@ -42,22 +47,27 @@ def run(W, mob):
         close()
     pg.goto(B+C); pg.wait_for_selector('#main #edit'); more('Statement'); pg.wait_for_timeout(500); assert '/statement/' in pg.url, pg.url
     # notes and follow-ups
+    print(W,'step:notes and follow-ups', flush=True)
     pg.goto(B+C); pg.wait_for_selector('#main #edit')
     comp=pg.locator('#main .composer textarea, #main .composer input[type=text], #main textarea[name=text]').first; comp.click(); comp.fill('Rang about renewal '+tag)
     pg.locator('#main .composer .btn.primary, #main .composer button[type=submit]').first.click(); pg.wait_for_timeout(900)
     assert any(('Rang about renewal '+tag) in (n.get('text') or '') for n in api(f"/activities?contact_id={ids['c']}")), 'note saved'
     # archive and back
+    print(W,'step:archive and back', flush=True)
     more('Archive'); pg.locator('#modalRoot .btn.primary, form.formpage .btn.primary').last.click(); pg.wait_for_timeout(800)
     assert api(f"/contacts/{ids['c']}")['archived']==1; pg.click('#unarch'); pg.wait_for_timeout(800); assert api(f"/contacts/{ids['c']}")['archived']==0
     # organization page
+    print(W,'step:organization page', flush=True)
     pg.goto(B+f"#/organization/{ids['o']}"); pg.wait_for_selector('#main #edit'); pg.click('#main #edit'); pg.wait_for_selector('form.formpage, #modalRoot form'); close()
     pg.goto(B+f"#/organization/{ids['o']}"); pg.wait_for_selector('#addPerson'); pg.click('#addPerson'); pg.wait_for_selector('form.formpage, #modalRoot form')
     f=pg.locator('form.formpage, #modalRoot form').first; f.locator('[name=first_name]').fill('Bea'); f.locator('[name=last_name]').fill('Org'+tag); f.locator('.btn.primary').last.click(); pg.wait_for_timeout(1200)
     assert any(c['name']=='Bea Org'+tag for c in api('/contacts')), 'added person'
     # list: search and A–Z
+    print(W,'step:list: search and A–Z', flush=True)
     pg.goto(B+'#/contacts'); pg.wait_for_selector('#main #q'); pg.fill('#main #q','Edited'+tag); pg.keyboard.press('Enter'); pg.wait_for_timeout(900)
     assert ('Alan Edited'+tag) in pg.inner_text('#main'), 'search finds the person'
     # new person with the same email: warned
+    print(W,'step:new person with the same email: warned', flush=True)
     pg.goto(B+'#/contacts'); pg.wait_for_timeout(600)
     newb=pg.locator('#main .btn.primary:has-text("Person")').first; newb.click(); pg.wait_for_selector('form.formpage, #modalRoot form')
     f=pg.locator('form.formpage, #modalRoot form').first; f.locator('[name=first_name]').fill('Dupe'); f.locator('[name=last_name]').fill('Check')
@@ -69,6 +79,7 @@ def run(W, mob):
     assert 'may already be here' in pg.inner_text('body'), 'duplicate warning'
     close(); pg.wait_for_timeout(300); close()
     # delete
+    print(W,'step:delete', flush=True)
     pg.goto(B+C); pg.wait_for_selector('#delc'); pg.click('#delc'); pg.locator('#modalRoot .btn.primary').last.click(); pg.wait_for_timeout(800)
     assert "Archive them instead" in pg.inner_text('body'); errs[:]=[e for e in errs if "can't be deleted" not in e and 'status of 400' not in e]   # has an invoice: explained, not deleted
     bea=[c for c in api('/contacts') if c['name']=='Bea Org'+tag][0]
