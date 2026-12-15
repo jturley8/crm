@@ -158,9 +158,25 @@ function filterInvoices(rows, qy) {
   const min = num(qy.min), max = num(qy.max);
   if (min !== null) rows = rows.filter(r => r.total >= min);
   if (max !== null) rows = rows.filter(r => r.total <= max);
-  if (q) {
-    const hit = new Set(db.prepare('SELECT DISTINCT invoice_id FROM invoice_items WHERE lower(description) LIKE ?').all(`%${q.replace(/[%_]/g, '')}%`).map(r => r.invoice_id));
-    rows = rows.filter(r => hit.has(r.id) || [r.number, r.contact_name, r.contact_company, r.notes, r.po_number].some(v => String(v || '').toLowerCase().includes(q)));
+  if (/^\d+$/.test(qy.client || '')) rows = rows.filter(r => r.contact_id == qy.client);
+  if (+qy.late > 0) { const cut = new Date(Date.parse(today()) - +qy.late * 864e5).toISOString().slice(0, 10); rows = rows.filter(r => r.status === 'sent' && r.balance > 0 && r.due_date < cut); }   // overdue by more than N days
+  if (isoDate(qy.paid_from) || isoDate(qy.paid_to)) {          // invoices with money received between two dates (credit used and write-offs are not money received)
+    const ids = new Set(db.prepare(`SELECT DISTINCT invoice_id FROM payments WHERE method NOT IN ('credit','writeoff') AND amount>0 AND date>=? AND date<=?`).all(isoDate(qy.paid_from) ? qy.paid_from : '0000', isoDate(qy.paid_to) ? qy.paid_to : '9999').map(r => r.invoice_id));
+    rows = rows.filter(r => ids.has(r.id));
+  }
+  if (q) {                                                       // number, client, line descriptions and details, notes (both kinds), PO, payment references: each hit says where it matched
+    const like = `%${q.replace(/[%_\\]/g, '')}%`, why = new Map(), note = (id, w) => { if (!why.has(id)) why.set(id, w); };
+    for (const r of db.prepare('SELECT invoice_id, description, details FROM invoice_items WHERE lower(description) LIKE ? OR lower(details) LIKE ?').all(like, like)) note(r.invoice_id, 'Line: ' + (String(r.description).toLowerCase().includes(q) ? r.description : r.details));
+    for (const r of db.prepare("SELECT invoice_id, reference FROM payments WHERE lower(reference) LIKE ? AND method NOT IN ('credit','writeoff')").all(like)) note(r.invoice_id, 'Payment reference: ' + r.reference);
+    const snip = (t) => { t = String(t || ''); const i = t.toLowerCase().indexOf(q); return (i > 30 ? '…' : '') + t.slice(Math.max(0, i - 30), i + q.length + 50).replace(/\s+/g, ' ') + (i + q.length + 50 < t.length ? '…' : ''); };
+    rows = rows.filter(r => {
+      const own = [r.number, r.contact_name, r.contact_company, r.po_number].some(v => String(v || '').toLowerCase().includes(q));
+      if (own) return true;
+      if (String(r.notes || '').toLowerCase().includes(q)) { r.match = 'Notes: ' + snip(r.notes); return true; }
+      if (String(r.internal_notes || '').toLowerCase().includes(q)) { r.match = 'Private notes: ' + snip(r.internal_notes); return true; }
+      if (why.has(r.id)) { r.match = String(why.get(r.id)).slice(0, 140); return true; }
+      return false;
+    });
   }
   return rows;
 }

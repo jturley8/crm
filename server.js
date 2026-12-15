@@ -36,6 +36,7 @@ require('./routes/notes')(ctx);
 require('./routes/leads')(ctx);
 require('./routes/lists')(ctx);
 require('./routes/reports')(ctx);
+require('./routes/moneyreports')(ctx);
 require('./routes/companies')(ctx);
 require('./routes/admin')(ctx);
 require('./routes/passwords')(ctx);
