@@ -12,7 +12,7 @@ const addDays = (iso, d) => { const t = new Date(iso + 'T00:00:00Z'); t.setUTCDa
 const toMinor = v => Math.round(parseFloat(String(v).replace(/[^0-9.\-]/g, '')) * 100) || 0;
 const major = m => ((m || 0) / 100).toFixed(2);
 const name = c => c.contact_company || c.company || c.contact_name || c.name || '';
-const badge = s => `<span class="badge ${esc(s)}">${esc(String(s).replace('_', ' '))}</span>`;
+const badge = s => s === null || s === undefined || s === '' ? '' : `<span class="badge ${esc(s)}">${esc(String(s).replace(/_/g, ' '))}</span>`;
 const curMap = (o, loc) => Object.entries(o || {}).map(([c, v]) => money(v, c, loc)).join(' · ') || '—';
 const CURRENCIES = ['USD', 'GBP', 'EUR'];
 const ACCENTS = [['#0a7f55', 'Green'], ['#2f62e8', 'Blue'], ['#5b4de0', 'Indigo'], ['#0a7f72', 'Teal'], ['#b85208', 'Orange'], ['#c2255c', 'Rose'], ['#475569', 'Slate']];
@@ -48,12 +48,12 @@ function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.classNa
 let routeSeq = 0;
 async function api(method, url, body, keepAlive) {
   if (method === 'GET' && scopeId() && !/[?&]company=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'company=' + scopeId();
-  const seq = routeSeq;
+  const seq = routeSeq, startHash = location.hash;
   const r = await fetch('/api' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401) { showLogin(); throw new Error('Signed out'); }
   const j = await r.json().catch(() => ({}));
-  if (method === 'GET' && !keepAlive && seq !== routeSeq) throw Object.assign(new Error(''), { stale: true });   // the user has navigated elsewhere: drop this stale response silently
-  if (!r.ok) { toast(j.error || r.statusText, true); throw new Error(j.error); }
+  if (method === 'GET' && !keepAlive && seq !== routeSeq && location.hash !== startHash) throw Object.assign(new Error(''), { stale: true });   // the user has gone to another page: drop this stale response silently (the same page being redrawn, say after a form closes, is not a reason)
+  if (!r.ok) { toast(j.error || r.statusText, true); throw Object.assign(new Error(j.error || r.statusText), { shown: true }); }
   return j;
 }
 const get = (u, keepAlive) => api('GET', u, undefined, keepAlive), post = (u, b) => api('POST', u, b || {}), put = (u, b) => api('PUT', u, b), del = u => api('DELETE', u);
@@ -62,7 +62,7 @@ const guard = fn => {                    // swallow expected errors; a button or
   return async (...a) => {
     const t = a[0] && a[0].type, once = t === 'click' || t === 'submit';
     if (once) { if (busy && Date.now() - busy < 20000) return; busy = Date.now(); }
-    try { await fn(...a); } catch (e) { if (e.message) console.error(e); } finally { if (once) busy = 0; }
+    try { await fn(...a); } catch (e) { if (e.message) console.error(e); if (e.message && !e.shown && !e.stale && e.message !== 'Signed out') toast('Something went wrong: ' + e.message + '. Reload the page and try again; if it keeps happening, tell your administrator.', true); } finally { if (once) busy = 0; }   // never fail silently
   };
 };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { const x = document.querySelector('#modalRoot [data-x]') || document.querySelector('#main form.formpage [data-x]'); if (x) x.click(); } });   // Esc closes any dialog or the setup guide
@@ -649,22 +649,22 @@ async function organizationView(id) {
   const o = await get('/organizations/' + id);
   o.activities = can('contacts') ? await get('/activities?organization_id=' + id) : [];
   const byCur = {}; for (const i of o.invoices) if (i.balance > 0 && i.status === 'sent') byCur[i.currency] = (byCur[i.currency] || 0) + i.balance;
-  view(`<div class="bar"><h1 class="grow">${esc(o.name)}</h1><button class="btn" id="edit">Edit</button><button class="btn" id="share">Share contact</button><button class="btn" id="newDeal">+ Lead</button><button class="btn primary" id="addPerson">+ Person</button></div>
+  view(`<div class="bar"><h1 class="grow">${esc(o.name)}</h1>${can('contacts', 'edit') ? '<button class="btn" id="edit">Edit</button>' : ''}<button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="newDeal">+ Lead</button>' : ''}${can('contacts', 'edit') ? '<button class="btn primary" id="addPerson">+ Person</button>' : ''}</div>
   ${recSub([], [o.phone && ['tel', o.phone], o.website && ['web', o.website]])}
-  <div class="two"><div class="card"><div class="kv" data-ie-url="/organizations/${o.id}"><div>Website</div>${ie('website', o.website, { show: o.website ? `<a href="${/^https?:\/\//i.test(o.website) ? esc(o.website) : 'https://' + esc(o.website)}" target="_blank" rel="noopener">${esc(o.website)}</a>` : '', reload: true })}${methodRows([{ kind: 'phone', value: o.phone, label: o.phone_label }, { kind: 'address', value: o.address, label: 'Main' }], o.points, undefined, o.country)}<div>Country</div><div>${esc(cname(o.country))}</div><div>Tax ID</div>${ie('tax_id', o.tax_id, { show: esc(o.tax_id || ''), label: 'tax ID' })}<div>Notes</div>${ie('notes', o.notes, { type: 'textarea', show: esc(o.notes || ''), label: 'notes' })}</div></div>
+  <div class="two"><div class="card"><div class="kv"${can('contacts', 'edit') ? ` data-ie-url="/organizations/${o.id}"` : ''}><div>Website</div>${ie('website', o.website, { show: o.website ? `<a href="${/^https?:\/\//i.test(o.website) ? esc(o.website) : 'https://' + esc(o.website)}" target="_blank" rel="noopener">${esc(o.website)}</a>` : '', reload: true })}${methodRows([{ kind: 'phone', value: o.phone, label: o.phone_label }, { kind: 'address', value: o.address, label: 'Main' }], o.points, undefined, o.country)}<div>Country</div><div>${esc(cname(o.country))}</div><div>Tax ID</div>${ie('tax_id', o.tax_id, { show: esc(o.tax_id || ''), label: 'tax ID' })}<div>Notes</div>${ie('notes', o.notes, { type: 'textarea', show: esc(o.notes || ''), label: 'notes' })}</div></div>
   <div class="card"><b>Owes you</b><p style="font-size:1.4em;margin:.3em 0">${Object.keys(byCur).length ? Object.entries(byCur).map(([c, v]) => money(v, c)).join(' · ') : '<span class="muted">Nothing outstanding</span>'}</p><span class="muted">${o.people.length} ${o.people.length === 1 ? 'person' : 'people'} · ${o.projects.length} project${o.projects.length === 1 ? '' : 's'} · ${o.invoices.length} invoice${o.invoices.length === 1 ? '' : 's'}</span></div></div>
   ${notesCard({ organization_id: o.id }, o.activities, { showAbout: true })}${filesCard('organization', o.id)}
   ${dealsBlock(o.deals, { organization_id: o.id })}
   <h2>People</h2>${o.people.length ? `<table><thead><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Status</th></tr></thead><tbody>${o.people.map(p => `<tr data-href="#/contact/${p.id}"><td><div class="nmc">${avatar(p.name)}<span><b>${esc(p.name)}</b></span></div></td><td>${esc(p.job_title)}</td><td>${esc(p.email)}</td><td>${telA(p.phone)}</td><td>${badge(p.status)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No people yet. Add the first one with “+ Person”.</div>'}
   ${can('projects') ? `<h2>Projects</h2>${o.projects.length ? `<table><thead><tr><th>Project</th><th>Person</th><th>Status</th></tr></thead><tbody>${o.projects.map(p => `<tr data-href="#/project/${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(p.contact_name)}</td><td>${badge(p.status)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No projects</div>'}` : ''}
   ${can('invoices') ? `<h2>Invoices</h2>${invTable(o.invoices)}` : ''}
-  <p><button class="btn danger sm" id="delo">Delete organization</button></p>`);
+  ${can('contacts', 'edit') ? '<p><button class="btn danger sm" id="delo">Delete organization</button></p>' : ''}`);
   wireNotes(() => organizationView(id)); wireDeals(() => organizationView(id));
-  $('#newDeal').onclick = guard(async () => { const d = await editDeal({ organization_id: o.id, lead_company: o.name }); if (d) location.hash = '#/deal/' + d; });
-  $('#edit').onclick = guard(async () => { if (await editOrg(o)) organizationView(id); });
+  $('#newDeal') && ($('#newDeal').onclick = guard(async () => { const d = await editDeal({ organization_id: o.id, lead_company: o.name }); if (d) location.hash = '#/deal/' + d; }));
+  $('#edit') && ($('#edit').onclick = guard(async () => { if (await editOrg(o)) organizationView(id); }));
   $('#share').onclick = guard(() => shareCard('organizations', o.id, o.name));
-  $('#addPerson').onclick = guard(async () => { const cid = await editContact({ organization_id: o.id, company: o.name, ...Object.fromEntries(ADDR_KEYS.map(k => [k, o[k] || ''])), tax_id: o.tax_id, phone: o.phone, ...(o.country && o.country !== 'other' ? { country: o.country, ...countryFor(o.country) } : {}) }); if (cid) organizationView(id); });
-  $('#delo').onclick = guard(async () => { if (await confirmBox('Delete this organization? (Only possible when it has no people.)')) { await del('/organizations/' + id); location.hash = '#/contacts?tab=orgs'; } });
+  $('#addPerson') && ($('#addPerson').onclick = guard(async () => { const cid = await editContact({ organization_id: o.id, company: o.name, ...Object.fromEntries(ADDR_KEYS.map(k => [k, o[k] || ''])), tax_id: o.tax_id, phone: o.phone, ...(o.country && o.country !== 'other' ? { country: o.country, ...countryFor(o.country) } : {}) }); if (cid) organizationView(id); }));
+  $('#delo') && ($('#delo').onclick = guard(async () => { if (await confirmBox('Delete this organization? (Only possible when it has no people.)')) { await del('/organizations/' + id); location.hash = '#/contacts?tab=orgs'; } }));
 }
 async function shareCard(kind, id, name) {       // kind: 'contacts' | 'organizations'
   const v = await modal('Share ' + name, [{ type: 'note', html: 'Sends or saves a contact card (.vcf) that opens in Apple Contacts, Google Contacts and Outlook.' }, { name: 'act', label: 'What next?', type: 'select', options: [['email', 'Email it to someone'], ['download', 'Download the card']] }, { name: 'to', label: 'Send to (email)', placeholder: 'only for “Email it”' }, { name: 'message', label: 'Message (optional)', type: 'textarea' }], { act: 'email' }, { submit: 'Continue' });
@@ -705,12 +705,12 @@ const agoDay = d => { const n = Math.round((Date.parse(today()) - Date.parse(Str
 async function contactView(id) {
   const c = await get('/contacts/' + id), L = c.locale, blocks = can('projects') || can('time') || can('invoices') ? await get('/hour-blocks?contact_id=' + id).catch(() => []) : [];
   crumbMore = c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : '';
-  view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1><button class="btn" id="edit">Edit</button>${can('invoices') ? `<a class="btn" href="#/statement/${c.id}">Statement</a>` : ''}<button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}<button class="btn" id="quickC">Quick invoice</button>${can('invoices', 'edit') ? '<button class="btn" id="recvPay">Receive payment</button>' : ''}<button class="btn" id="newDeal">+ Lead</button>${can('contacts', 'edit') ? `<button class="btn" id="arch">${+c.archived ? 'Unarchive' : 'Archive'}</button>` : ''}<a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a></div>
-  ${+c.archived ? '<div class="archnote">Archived: hidden from your contact lists. Invoices and history are kept. <button class="btn sm" id="unarch">Unarchive</button></div>' : ''}
+  view(`<div class="bar"><h1 class="grow">${esc(c.name)} ${badge(c.status)}</h1>${can('contacts', 'edit') ? '<button class="btn" id="edit">Edit</button>' : ''}${can('invoices') ? `<a class="btn" href="#/statement/${c.id}">Statement</a>` : ''}<button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="portal">Client portal</button>' : ''}${can('invoices', 'edit') ? '<button class="btn" id="quickC">Quick invoice</button><button class="btn" id="recvPay">Receive payment</button>' : ''}${can('contacts', 'edit') ? '<button class="btn" id="newDeal">+ Lead</button>' : ''}${can('contacts', 'edit') ? `<button class="btn" id="arch">${+c.archived ? 'Unarchive' : 'Archive'}</button>` : ''}${can('invoices', 'edit') ? `<a class="btn primary" href="#/invoice/new?contact=${c.id}">+ Invoice</a>` : ''}</div>
+  ${+c.archived ? `<div class="archnote">Archived: hidden from your contact lists. Invoices and history are kept.${can('contacts', 'edit') ? ' <button class="btn sm" id="unarch">Unarchive</button>' : ''}</div>` : ''}
   ${recSub([c.job_title && esc(c.job_title), c.organization_id && `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>`], [c.phone && ['tel', c.phone], c.email && ['mail', c.email]])}
   ${meetingsStrip(c.meetings)}
   ${clientGlance(c)}
-  <div class="two"><div class="card"><div class="kv" data-ie-url="/contacts/${c.id}"><div>Person</div><div>${esc(c.name)}</div><div>Job title</div>${ie('job_title', c.job_title, { show: esc(c.job_title || ''), label: 'job title' })}<div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div>${methodRows([{ kind: 'phone', value: c.phone, label: c.phone_label }, { kind: 'email', value: c.email, label: c.email_label }, { kind: 'address', value: c.address, label: 'Billing' }], c.points, undefined, c.country)}${detailRows(c)}
+  <div class="two"><div class="card"><div class="kv"${can('contacts', 'edit') ? ` data-ie-url="/contacts/${c.id}"` : ''}><div>First name</div>${ie('first_name', c.first_name || (c.last_name ? '' : c.name), { show: esc(c.first_name || (c.last_name ? '' : c.name) || ''), label: 'first name', reload: true })}<div>Last name</div>${ie('last_name', c.last_name, { show: esc(c.last_name || ''), label: 'last name', reload: true })}<div>Job title</div>${ie('job_title', c.job_title, { show: esc(c.job_title || ''), label: 'job title' })}<div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div>${methodRows([{ kind: 'phone', value: c.phone, label: c.phone_label }, { kind: 'email', value: c.email, label: c.email_label }, { kind: 'address', value: c.address, label: 'Billing' }], c.points, undefined, c.country)}${detailRows(c)}
   <div>Currency</div>${ie('currency', c.currency, { type: 'select', opts: CURRENCIES.map(x => [x, x]), show: esc(c.currency), reload: true })}
   <div>Hourly rate</div>${ie('rate', c.rate || '', { type: 'money', cur: c.currency, show: c.rate ? money(c.rate, c.currency, L) + '/h' : '', label: 'hourly rate' })}
   <div>Payment terms</div>${ie('terms_days', c.terms_days ?? '', { type: 'days', show: `${termsFor(c)} days${c.terms_days ? '' : ' <span class="muted">(company default)</span>'}`, label: 'payment terms in days', reload: true })}
@@ -723,13 +723,13 @@ async function contactView(id) {
   ${blocksCard(blocks, L, can('invoices', 'edit'))}
   <h2>Invoices</h2>${invTable(c.invoices)}
   ${c.recurring.length ? `<h2>Recurring billing</h2><table><tbody>${c.recurring.map(r => `<tr><td>${esc(r.description)}</td><td>${money(r.amount, c.currency, L)} ${esc(r.interval)}</td><td>next ${esc(fdate(r.next_date, L))}</td><td>${r.active ? badge('active') : badge('inactive')}</td></tr>`).join('')}</tbody></table>` : ''}
-  <p><button class="btn danger sm" id="delc">Delete person</button></p>`);
-  $('#quickC').onclick = guard(() => quickInvoice(c.id));
+  ${can('contacts', 'edit') ? '<p><button class="btn danger sm" id="delc">Delete person</button></p>' : ''}`);
+  $('#quickC') && ($('#quickC').onclick = guard(() => quickInvoice(c.id)));
   $('#recvPay') && ($('#recvPay').onclick = guard(async () => { if (await receivePayment(c.id, { currency: c.currency, email: c.email || '', receiptsOn: !!+(coOf(c.company_id)?.receipts_on ?? 1) })) contactView(id); }));
   const archive = guard(async () => { const on = !+c.archived; if (on && !await confirmBox(`Archive ${c.name}? They'll be hidden from your contact lists. Invoices, projects and history are kept, and you can unarchive any time.`, 'Archive')) return;
     await put('/contacts/' + c.id, { archived: on ? 1 : 0 }); toast(on ? 'Archived' : 'Back in your contacts'); contactView(id); });
   $('#arch') && ($('#arch').onclick = archive); $('#unarch') && ($('#unarch').onclick = archive);
-  $('#edit').onclick = guard(async () => { if (await editContact(c)) contactView(id); });
+  $('#edit') && ($('#edit').onclick = guard(async () => { if (await editContact(c)) contactView(id); }));
   $('#addProj').onclick = guard(async () => { await newProject(c); contactView(id); });
   wireBlocks(c, c.projects, () => contactView(id));
   $('#share').onclick = guard(() => shareCard('contacts', id, c.name));
@@ -743,8 +743,8 @@ async function contactView(id) {
     else { await del(`/contacts/${id}/portal`); toast('Portal turned off'); }
   }));
   wireNotes(() => contactView(id)); wireDeals(() => contactView(id));
-  $('#newDeal').onclick = guard(async () => { const d = await editDeal({ contact_id: c.id }); if (d) location.hash = '#/deal/' + d; });
-  $('#delc').onclick = guard(async () => { if (await confirmBox('Delete this person and all their projects, time and notes?')) { await del('/contacts/' + id); location.hash = '#/contacts'; } });
+  $('#newDeal') && ($('#newDeal').onclick = guard(async () => { const d = await editDeal({ contact_id: c.id }); if (d) location.hash = '#/deal/' + d; }));
+  $('#delc') && ($('#delc').onclick = guard(async () => { if (await confirmBox('Delete this person and all their projects, time and notes?')) { await del('/contacts/' + id); location.hash = '#/contacts'; } }));
 }
 
 /* ---------- projects & time ---------- */
@@ -1654,7 +1654,7 @@ async function settingsView(tab) {
     const send = async (dry, pw) => {
       const h = { 'Content-Type': 'application/octet-stream', 'x-crm-import': '1' }; if (secret) h['x-old-secret'] = secret; if (pw) h['x-confirm-password'] = pw;
       const r = await fetch('/api/data/import?' + (dry ? 'dry=1&' : '') + (backup ? 'backup=' + encodeURIComponent(backup) : ''), { method: 'POST', headers: h, body: backup ? undefined : file });
-      const j = await r.json().catch(() => ({})); if (!r.ok) { toast(j.error || 'Import failed', true); throw new Error(j.error); } return j;
+      const j = await r.json().catch(() => ({})); if (!r.ok) { toast(j.error || 'Import failed', true); throw Object.assign(new Error(j.error || 'Import failed'), { shown: true }); } return j;
     };
     const p = await send(true);
     const rows = Object.keys(IMP_LABEL).filter(k => p.old[k] !== null).map(k => `<tr><td>${IMP_LABEL[k]}</td><td class="r">${p.old[k]}</td><td class="r muted">${p.current[k] ?? 0}</td></tr>`).join('');

@@ -30,3 +30,15 @@ test('archive hides nothing on the server and keeps history; the summary adds up
   const all = (await api.get('/contacts')).data; assert.equal(all.find(x => x.id === c).archived, 1, 'still listed with the flag, so old invoices can show the client');
   assert.equal((await api.get('/contacts/' + c)).data.invoices.length, 2);
 });
+
+test('a person whose saved data predates today\'s rules can still be edited', async () => {
+  const id = (await api.post('/contacts', { name: 'Legacy Person', email: 'legacy@x.test' })).data.id;
+  require('../db.js').db.prepare("UPDATE contacts SET status='Customer', notes=? WHERE id=?").run('n'.repeat(15000), id);   // as an older import could have left it
+  const c = (await api.get('/contacts/' + id)).data;
+  const r = await api.put('/contacts/' + id, { ...c, first_name: 'Renamed', last_name: 'Person' });   // the form sends everything back, old values included
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const after = (await api.get('/contacts/' + id)).data;
+  assert.equal(after.name, 'Renamed Person'); assert.equal(after.status, 'Customer'); assert.equal(after.notes.length, 15000);
+  assert.equal((await api.put('/contacts/' + id, { status: 'Nonsense' })).status, 400, 'a new value still has to be valid');
+  assert.match((await api.del('/contacts/' + id)).data.error || 'deleted', /deleted|Archive/);
+});

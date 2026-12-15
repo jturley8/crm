@@ -50,6 +50,8 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
     const row = db.prepare(`SELECT * FROM ${t} WHERE id=?`).get(req.params.id);
     if (!row) throw bad('Not found', 404);
     if (t === 'time_entries' && row.billed_invoice_id && !row.block_id) throw bad('This time has been billed — void the invoice to edit it');
+    // a value sent back unchanged is left alone, so an older record whose data predates today's rules (a status no longer in the list, an imported note) can still be edited
+    for (const k of Object.keys(req.body || {})) if (k in row && k !== 'id' && req.body[k] !== null && typeof req.body[k] !== 'object' && String(req.body[k]) === String(row[k] ?? '')) delete req.body[k];
     const d = clean(req.body, schema), pts = t === 'contacts' && req.body.points !== undefined ? ctx.cleanPoints(req.body.points, d.country ?? row.country) : null;
     if (t === 'contacts') { contactParts(d, row); linkOrganization(d, true); }
     if (t === 'expenses') mileageAmount(d, row);
@@ -70,7 +72,7 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
   api.delete('/' + t + '/:id', wrap((req, res) => {
     const row = db.prepare(`SELECT * FROM ${t} WHERE id=?`).get(req.params.id);
     if (!row) throw bad('Not found', 404);
-    if (t === 'contacts' && db.prepare('SELECT 1 FROM invoices WHERE contact_id=?').get(row.id)) throw bad('This client has invoices — mark them inactive instead of deleting');
+    if (t === 'contacts' && db.prepare('SELECT 1 FROM invoices WHERE contact_id=?').get(row.id)) throw bad("This person has invoices, so they can't be deleted (the invoices must keep their client). Archive them instead: More, then Archive.");
     if (t === 'time_entries' && row.billed_invoice_id && !row.block_id) throw bad('This time has been billed — void the invoice first');
     if (t === 'projects' && db.prepare('SELECT 1 FROM invoices WHERE project_id=?').get(row.id)) throw bad('This project has invoices — mark it done instead of deleting');
     db.transaction(() => {

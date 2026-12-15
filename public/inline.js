@@ -15,7 +15,7 @@ const ie = (field, raw, { type = 'text', show = '', opts = null, cur = '', label
     return esc(v);
   };
   function open(el) {
-    if (el.classList.contains('editing')) return;
+    if (el.classList.contains('editing') || !el.closest('[data-ie-url]')) return;      // read-only for people who can't edit
     const t = el.dataset.type, raw = el.dataset.raw, before = el.innerHTML;
     let inp;
     if (t === 'select') { inp = document.createElement('select'); for (const [v, l] of JSON.parse(el.dataset.opts || '[]')) { const o = document.createElement('option'); o.value = v; o.textContent = l; o.selected = String(v) === raw; inp.append(o); } }

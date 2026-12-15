@@ -57,5 +57,6 @@ step contact-methods contact_methods.py
 step contacts-sort contacts_sort.py
 step money-screens money_ui.py
 step edit-in-place inline_edit.py
+step contacts-everything contacts_all.py
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
 exit $FAIL
