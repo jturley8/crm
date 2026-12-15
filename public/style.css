@@ -1471,3 +1471,7 @@ details.menu .pop,.tbmenu .pop{border-radius:var(--radius);border:1px solid var(
   #main h2,#main .bar:has(>h2),.dashcols>div>h2:first-child,.dashtop>div>h2:first-child,.dashcols .bar:has(>h2){margin-top:22px}
   .two{row-gap:0!important}
 }
+/* details panel: long values wrap inside their column instead of spilling into the next panel; read-only values don't look clickable */
+.kv>*{min-width:0;overflow-wrap:anywhere}
+.two>*{min-width:0}
+.kv:not([data-ie-url]) .ie{cursor:auto}.kv:not([data-ie-url]) .ie:hover{background:none}.kv:not([data-ie-url]) .ie::after{display:none}
