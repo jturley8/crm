@@ -94,6 +94,6 @@ app.get('/api/me', (req, res) => {
 });
 
 Object.assign(ctx, {
-  GUID
+  GUID, startSession
 });
 };

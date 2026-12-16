@@ -28,6 +28,7 @@ api.get('/dashboard', wrap((req, res) => {
     low_blocks: !(can(u, 'projects') || can(u, 'invoices')) ? [] : ctx.lowBlocks(co),
     project_tasks_due: !can(u, 'projects') ? 0 : ctx.dueTasks(co, 0).length,
     pipeline: can(u, 'contacts') ? dealSummary(co) : null,
+    secure_signin: !!db.prepare('SELECT totp_enabled FROM users WHERE id=?').get(u.id)?.totp_enabled || (ctx.passkeyCount ? ctx.passkeyCount(u.id) > 0 : false),
     recent: inv.slice(0, 6),
   });
 }));
