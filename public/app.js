@@ -524,6 +524,7 @@ function attentionStrip(d) {
     (d.project_tasks_due || 0) > 0 && ['warn', plural(d.project_tasks_due, 'project task') + ' due', '#/tasks', 'Open tasks'],
     (d.low_blocks || []).length > 0 && [d.low_blocks.some(b => b.used_up) ? 'bad' : 'warn', d.low_blocks.length === 1 ? `${d.low_blocks[0].client}: prepaid hours ${d.low_blocks[0].used_up ? 'used up' : 'running low'}` : plural(d.low_blocks.length, 'block') + ' of prepaid hours running low', '#/contact/' + d.low_blocks[0].contact_id, 'Top up'],
     (d.over_budget || []).length > 0 && [d.over_budget.some(b => b.budget_state === 'over') ? 'bad' : 'warn', plural(d.over_budget.length, 'project') + ' near or over budget', '#/projects?budget=1', 'Review'],
+    d.secure_signin === false && ['warn', 'Your sign-in has no second step', '#/account', 'Add a passkey'],
     (d.domain_problems || 0) > 0 && ['bad', plural(d.domain_problems, 'client domain') + ' with a serious problem', '#/domains', 'Review'],
     dr && ['mute', plural(dr, 'draft invoice', 'draft invoices'), '#/invoices?status=draft', 'Review and send']
   ].filter(Boolean);
@@ -1710,9 +1711,11 @@ async function accountView() {      // password, two-factor and signed-in device
     <h4>Two-factor sign-in</h4>
     ${a.totp_enabled ? `<p>✅ On. You need a code from your authenticator app each time you sign in. <span class="muted">${a.recovery_left} recovery code${a.recovery_left === 1 ? '' : 's'} left.</span></p><button class="btn" id="tfaOff">Turn off</button>`
       : `<p class="muted">Add a second step at sign-in using an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy…).</p><button class="btn primary" id="tfaOn">Set up two-factor</button>`}
+    <h4>Passkeys</h4><div id="pkBox"></div>
     <h4>Signed-in devices</h4>
     <table><tbody>${a.sessions.map(x => `<tr><td>${esc(uaName(x.ua))}${x.current ? ' <span class="badge">this device</span>' : ''}</td><td class="muted">${esc(x.ip || '')}</td><td class="muted">${esc(ago(x.created))}</td></tr>`).join('')}</tbody></table>
     ${a.sessions.length > 1 ? '<p><button class="btn sm" id="revoke">Sign out other devices</button></p>' : ''}`;
+    if (window.drawPasskeys) window.drawPasskeys($('#pkBox')).catch(() => { });
     $('#verEmail') && ($('#verEmail').onclick = guard(async () => { const r = await post('/account/verify-email'); toast(r.already ? 'Already confirmed' : `Sent. Open the link in the email to ${r.to}`); $('#verEmail').disabled = true; $('#verEmail').textContent = 'Sent'; }));
     const pf = $('#prof');
     pf.phone.onchange = async () => {      // tidy and check the number as soon as it's typed, like contacts

@@ -38,6 +38,7 @@ require('./routes/lists')(ctx);
 require('./routes/reports')(ctx);
 require('./routes/moneyreports')(ctx);
 require('./routes/find')(ctx);
+require('./routes/passkeys')(ctx);
 require('./routes/domains')(ctx);
 require('./routes/timecapture')(ctx);
 require('./routes/companies')(ctx);
