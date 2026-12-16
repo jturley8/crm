@@ -519,6 +519,7 @@ function attentionStrip(d) {
   const items = [
     od && ['bad', plural(od, 'overdue invoice', 'overdue invoices'), '#/invoices?status=overdue', 'Chase payment'],
     fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due', '#/tasks', 'Open tasks'],
+    (d.time_to_log || 0) > 0 && ['info', plural(d.time_to_log, 'meeting or email', 'meetings and emails') + ' to log as time', '#/time/capture', 'Review'],
     ub > 0 && ['info', ub + ' unbilled hours', can('invoices', 'edit') ? '#/month-end' : '#/projects?unbilled=1', 'Bill them'],
     (d.project_tasks_due || 0) > 0 && ['warn', plural(d.project_tasks_due, 'project task') + ' due', '#/tasks', 'Open tasks'],
     (d.low_blocks || []).length > 0 && [d.low_blocks.some(b => b.used_up) ? 'bad' : 'warn', d.low_blocks.length === 1 ? `${d.low_blocks[0].client}: prepaid hours ${d.low_blocks[0].used_up ? 'used up' : 'running low'}` : plural(d.low_blocks.length, 'block') + ' of prepaid hours running low', '#/contact/' + d.low_blocks[0].contact_id, 'Top up'],
@@ -847,7 +848,7 @@ async function timeView() {
   const tq = qs().get('q') || '', tp = qs().get('project') || '', tb = qs().get('billed') || '', tf = qs().get('from') || '', tt = qs().get('to') || '';
   const rows = all.filter(t => (!tp || t.project_id == tp) && (!tb || (tb === 'yes') === !!t.billed_invoice_id) && (!tf || t.date >= tf) && (!tt || t.date <= tt) && [t.description, t.project_name, name(t)].join(' ').toLowerCase().includes(tq.toLowerCase()));
   const hrs = rows.reduce((n, t) => n + t.hours, 0);
-  view(`<div class="bar"><h1 class="grow">Time</h1><a class="btn" href="/api/export/time.csv">Export CSV</a><button class="btn primary" id="log">+ Log time</button></div>
+  view(`<div class="bar"><h1 class="grow">Time</h1><a class="btn" href="#/time/capture" id="toLog" data-keep>Time to log</a><a class="btn" href="/api/export/time.csv">Export CSV</a><button class="btn primary" id="log">+ Log time</button></div>
   <form class="filt" id="timeFilt"><input name="q" placeholder="Search description, client, project…" aria-label="Search time" value="${esc(tq)}"><select name="project" aria-label="Project"><option value="">All projects</option>${projects.map(p => `<option value="${p.id}" ${p.id == tp ? 'selected' : ''}>${esc(name(p))} — ${esc(p.name)}</option>`).join('')}</select><select name="billed" aria-label="Billed"><option value="">Billed and unbilled</option><option value="no" ${tb === 'no' ? 'selected' : ''}>Unbilled only</option><option value="yes" ${tb === 'yes' ? 'selected' : ''}>Billed only</option></select><input type="date" name="from" aria-label="From date" value="${esc(tf)}"><input type="date" name="to" aria-label="To date" value="${esc(tt)}"><button class="btn sm" type="button" id="timeClear">Clear</button></form>
   ${rows.length ? `<p class="muted">${plural(rows.length, 'entry', 'entries')} · ${Math.round(hrs * 100) / 100} hours${rows.length !== all.length ? ' (filtered)' : ''}</p><table><thead><tr><th>Date</th><th>Client / project</th><th>Description</th><th class="r">Hours</th><th>Billed</th></tr></thead><tbody>${rows.map(t => `<tr><td>${fdate(t.date, S.default_locale)}</td><td>${esc(name(t))} / <a href="#/project/${t.project_id}">${esc(t.project_name)}</a></td><td>${esc(t.description)}</td><td class="r">${t.hours}</td><td>${t.billed_invoice_id ? 'yes' : '—'}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${all.length ? 'No time entries match' : 'No time logged yet'}</div>`}`);
   { const mk = today().slice(0, 7), mh = rows.filter(t => t.date.startsWith(mk)).reduce((n, t) => n + t.hours, 0), ub = rows.filter(t => !t.billed_invoice_id).reduce((n, t) => n + t.hours, 0), r1 = n => Math.round(n * 10) / 10; subline([rows.length && r1(mh) + ' hours this month', ub > 0 && r1(ub) + ' not yet billed']); }
@@ -857,6 +858,7 @@ async function timeView() {
     const v = await modal('Choose project', [{ name: 'p', label: 'Project', type: 'select', options: act.map(p => [p.id, `${name(p)} — ${p.name}`]) }], {}, { submit: 'Next' });
     if (v && await logTime(projects.find(p => p.id == v.p))) timeView();
   });
+  get('/time/suggestions').then(r => { const b = $('#toLog'); if (b && r.items.length) b.textContent = `Time to log (${r.items.length})`; }).catch(() => { });   // meetings and emails waiting to be logged
 }
 
 /* ---------- preview a draft before it goes out ---------- */
