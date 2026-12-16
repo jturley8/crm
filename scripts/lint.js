@@ -9,4 +9,9 @@ for (const [cfg, files] of [['qa/eslint-browser.json', [tmp]], ['qa/eslint-node.
   catch { bad = true; }
 }
 fs.rmSync(tmp, { force: true });
+// the stylesheet: every { has its }, so one missing brace can't swallow every rule after it (strings and comments skipped)
+{ const css = fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""');
+  let depth = 0, line = 1, open = [];
+  for (const ch of css) { if (ch === '\n') line++; else if (ch === '{') { depth++; open.push(line); } else if (ch === '}') { depth--; open.pop(); if (depth < 0) { console.error(`style.css: an extra } near line ${line}`); bad = true; break; } } }
+  if (depth > 0) { console.error(`style.css: a { opened near line ${open[0]} is never closed`); bad = true; } }
 console.log(bad ? 'lint FAILED' : 'lint ok'); process.exit(bad ? 1 : 0);
