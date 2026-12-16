@@ -27,6 +27,7 @@ api.get('/dashboard', wrap((req, res) => {
     over_budget: !can(u, 'projects') ? [] : ctx.overBudget(co),
     low_blocks: !(can(u, 'projects') || can(u, 'invoices')) ? [] : ctx.lowBlocks(co),
     project_tasks_due: !can(u, 'projects') ? 0 : ctx.dueTasks(co, 0).length,
+    domain_problems: can(u, 'contacts') && ctx.domainProblems ? ctx.domainProblems() : 0,
     pipeline: can(u, 'contacts') ? dealSummary(co) : null,
     recent: inv.slice(0, 6),
   });
