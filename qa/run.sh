@@ -61,5 +61,7 @@ step contacts-everything contacts_all.py
 step invoice-reports invoice_reports.py
 step find find.py
 step passkeys passkeys.py
+step domain-health domains.py
+step time-to-log timecapture.py
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
 exit $FAIL

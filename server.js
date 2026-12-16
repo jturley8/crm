@@ -39,6 +39,8 @@ require('./routes/reports')(ctx);
 require('./routes/moneyreports')(ctx);
 require('./routes/find')(ctx);
 require('./routes/passkeys')(ctx);
+require('./routes/domains')(ctx);
+require('./routes/timecapture')(ctx);
 require('./routes/companies')(ctx);
 require('./routes/admin')(ctx);
 require('./routes/passwords')(ctx);
@@ -101,11 +103,13 @@ if (require.main === module) {            // background jobs only run in the rea
   safely(runMonthlyStatements)(); setInterval(safely(runMonthlyStatements), 3600e3);
   setTimeout(safely(runMailSync), 60e3); setInterval(safely(runMailSync), 15 * 60e3);
   setTimeout(safely(ctx.runCalSync), 90e3); setInterval(safely(ctx.runCalSync), 60 * 60e3);
+  setTimeout(safely(ctx.runDomainChecks), 120e3); setInterval(safely(ctx.runDomainChecks), 60 * 60e3);   // each domain about once a day
 }
 if (require.main === module) app.listen(PORT, () => console.log(`CRM v${VERSION.version} (build ${VERSION.build}) running at ${cfg.BASE_URL}  (Stripe ${cfg.stripe ? 'enabled' : 'not configured'}, email ${cfg.mailer ? 'enabled' : 'not configured'})`));
 app.runLateFees = runLateFees; app.runScheduledSends = runScheduledSends; app.runMonthlyStatements = runMonthlyStatements; app.runMailSync = runMailSync; app.runCalSync = ctx.runCalSync; app.parseIcs = ctx.parseIcs; app.calToUtc = ctx.calToUtc; app.mailSyncLog = ctx.mailSyncLog; app.mailSnippet = ctx.mailSnippet; app.explainMailError = explainMailError;
 app.recordPayment = ctx.recordPayment;   // exposed so tests can play a Stripe payment arriving
 app.driveDaily = driveDaily;           // exposed so tests can run the scheduler's once-a-day check
 app.runReportSchedules = runReportSchedules;   // exposed so tests can run the scheduler
+app.runDomainChecks = ctx.runDomainChecks; app.setDomainDeps = ctx.setDomainDeps;   // exposed so tests can check domains without the internet
 app.ruleFor = p => RULES.find(r => r[0].test(p));   // exposed so tests can check which permission rule a path gets
 module.exports = app;
