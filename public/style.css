@@ -1501,3 +1501,52 @@ details.menu .pop,.tbmenu .pop{border-radius:var(--radius);border:1px solid var(
 .rptab tfoot th,.rptab tfoot td{background:var(--surface2)!important}
 .rpgrid .rptab+.rptab{margin-top:12px}
 .filtmenu .factions .btn{display:inline-flex;width:auto;justify-content:center;padding:8px 16px;border:1px solid var(--border2);border-radius:var(--r-ctl);background:var(--surface);color:var(--text)}.filtmenu .factions .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}.filtmenu .factions{display:flex;gap:8px;justify-content:flex-end;padding-top:6px}
+
+/* Find: conditions, groups and results */
+#nav a[href="#/find"]::before,#tabbar a[href="#/find"]::before{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6'/%3E%3Cpath d='m20 20-5-5M8 10.5h5M10.5 8v5'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6'/%3E%3Cpath d='m20 20-5-5M8 10.5h5M10.5 8v5'/%3E%3C/svg%3E")}
+#nav a[href="#/find"]{--c:#6366f1;--lk:#6366f1}
+#results a.srfind{border-top:1px solid var(--border);color:var(--accent-ink)}
+.fdhead{gap:8px}
+.fdents{margin:0 0 14px;flex-wrap:wrap}
+.fdbuild{padding:16px 18px;margin-bottom:22px}
+.fdgroup{display:flex;flex-direction:column;gap:10px}
+.fdgroup:not(.top){border:1px solid var(--border2);border-left:3px solid var(--accent);border-radius:var(--r-ctl);padding:12px 14px;background:var(--surface2)}
+.fdghead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600}
+.fdghead select{width:auto;font-weight:600}
+.fdgroup:not(.top)>.fdghead{font-weight:500;color:var(--muted)}.fdgroup:not(.top)>.fdghead .fdx{margin-left:auto}
+.fdrules{display:flex;flex-direction:column;gap:8px}
+.fdrule{display:grid;grid-template-columns:minmax(150px,1.1fr) minmax(130px,.9fr) minmax(180px,1.6fr) auto;gap:8px;align-items:center}
+.fdrule select,.fdrule input{width:100%;min-width:0}
+.fdval{display:flex;align-items:center;gap:8px;min-width:0}
+.fdval input.fdnum{max-width:110px}
+.fdword{color:var(--muted);white-space:nowrap}
+.fdx{font-size:20px;line-height:1;width:32px;height:32px;border-radius:8px;border:0;background:none;color:var(--muted);cursor:pointer}
+.fdx:hover{background:var(--hover);color:var(--text)}
+.fdadd{display:flex;gap:8px;flex-wrap:wrap}
+.fdnone{margin:2px 0;padding:4px 2px}
+.fdpick{min-width:0;flex:1}.fdpick>summary{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;width:100%}
+.fdpick .pop{left:0;right:auto;max-height:320px;overflow:auto}
+.fdchk{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;cursor:pointer;font-weight:400}.fdchk:hover{background:var(--hover)}
+.fdchk input{width:auto;margin:0}
+.fdcolpop{max-height:420px;overflow:auto;min-width:260px}
+.fdcolg{padding:4px 0 6px}.fdcolg>b{display:block;font-size:12px;color:var(--muted);font-weight:600;padding:6px 10px 2px}
+.fdresbar{gap:8px;margin-bottom:10px}.fdresbar h2{margin:0;font-size:17px}
+.fdtablewrap{overflow-x:auto}
+.fdtab th[data-sort]{cursor:pointer;user-select:none;white-space:nowrap}.fdtab th[data-sort]:hover{color:var(--text)}
+.fdtab tbody tr{cursor:pointer}
+#fdSaved .pop a[aria-current]{background:var(--accent-soft);color:var(--accent-ink)}
+@media (max-width:760px){
+  .fdrule{grid-template-columns:1fr 1fr auto;grid-template-areas:"f o x" "v v v"}
+  .fdrule>select[data-k=field]{grid-area:f}.fdrule>select[data-k=op]{grid-area:o}.fdrule>.fdval{grid-area:v}.fdrule>.fdx{grid-area:x}
+  .fdrule{padding-bottom:10px;border-bottom:1px solid var(--border)}
+  .fdhead,.fdresbar{flex-wrap:wrap}
+}
+@media (max-width:600px){ .fdents{display:flex}.fdents button{padding:6px 12px} .fdbuild{padding:12px} .fdresbar h2{flex-basis:100%} }
+.fdhead>details,.fdresbar>details{flex:none;width:auto}
+@media (max-width:600px){
+  #main .fdresbar>h2{flex:1 1 100%}
+  .fdents{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.fdents::-webkit-scrollbar{display:none}.fdents button{flex:0 0 auto}
+  #main table.stack.fdtab tfoot tr{display:flex;justify-content:space-between;align-items:baseline;background:var(--surface2)}
+  #main table.stack.fdtab tfoot th,#main table.stack.fdtab tfoot td{background:none!important;border:0!important;padding:0!important}
+  #main table.stack.fdtab tfoot td:empty{display:none}#main table.stack.fdtab tfoot td::before{display:none}
+}
