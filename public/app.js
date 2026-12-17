@@ -338,6 +338,7 @@ function route() {
   $('#main').innerHTML = '<div class="empty">Not found</div>';
 }
 const qs = () => new URLSearchParams(location.hash.split('?')[1] || '');
+const listFilter = (entity, rows) => (window.LF ? window.LF.apply(entity, rows) : rows);   // listfilter.js narrows a list to its Filter conditions
 let ITEMS = [], viewAbort = null, ME = null, setTab = 'general', VERSION = null;
 const SET_TABS = () => [['general', 'General'], ['business', 'Business defaults'], ['email', 'Email & payments'], ...(ME.is_admin ? [['website', 'Website form']] : []), ['data', 'Data & backups'], ...(can('users') ? [['users', 'Users & groups']] : [])];
 const tabsHtml = (list, active, label) => `<div class="setnav" role="tablist" aria-label="${label}">${list.map(([k, l]) => `<button type="button" role="tab" id="t-${k}" aria-controls="s-${k}" data-tab="${k}" aria-selected="${k === active}" tabindex="${k === active ? 0 : -1}">${l}<i class="tdot" hidden></i></button>`).join('')}</div>`;
@@ -346,7 +347,7 @@ const settingsTabs = active => tabsHtml(SET_TABS(), active, 'Settings sections')
 const wireTabNav = show => { const nav = $('#main').querySelector('.setnav'); nav.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); }; nav.onkeydown = e => { const bs = [...nav.querySelectorAll('[data-tab]')], i = bs.indexOf(document.activeElement); if (i < 0 || !/^Arrow(Left|Right)$|^(Home|End)$/.test(e.key)) return; e.preventDefault(); const n = e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + bs.length) % bs.length; bs[n].focus(); show(bs[n].dataset.tab); }; };
 const showCoTab = (id, k) => { coTab = k; history.replaceState(null, '', '#/company/' + id + '/' + k); $('#main').querySelectorAll('.setnav [data-tab]').forEach(b => { const on = b.dataset.tab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }); $('#main').querySelectorAll('.sset').forEach(x => x.hidden = x.id !== 'c-' + k); };
 const can = (area, level = 'view') => !!ME && area.split('|').some(a => ({ none: 0, view: 1, edit: 2 })[ME.perms[a] || 'none'] >= ({ view: 1, edit: 2 })[level]);
-const NAV_AREA = { '#/': 'invoices|reports|projects|expenses', '#/domains': 'contacts', '#/find': 'contacts|invoices|projects|time', '#/contacts': 'contacts', '#/leads': 'contacts', '#/prospects': 'contacts', '#/tasks': 'contacts', '#/emails': 'contacts', '#/projects': 'projects', '#/time': 'time', '#/quotes': 'quotes', '#/invoices': 'invoices', '#/expenses': 'expenses', '#/products': 'invoices|quotes', '#/credits': 'invoices', '#/recurring': 'recurring', '#/reports': 'reports', '#/users': 'users' };
+const NAV_AREA = { '#/': 'invoices|reports|projects|expenses', '#/domains': 'contacts', '#/contacts': 'contacts', '#/leads': 'contacts', '#/prospects': 'contacts', '#/tasks': 'contacts', '#/emails': 'contacts', '#/projects': 'projects', '#/time': 'time', '#/quotes': 'quotes', '#/invoices': 'invoices', '#/expenses': 'expenses', '#/products': 'invoices|quotes', '#/credits': 'invoices', '#/recurring': 'recurring', '#/reports': 'reports', '#/users': 'users' };
 const PATH_AREA = { domains: 'contacts', find: 'contacts|invoices|projects|time', leads: 'contacts', prospects: 'contacts', prospect: 'contacts', deal: 'contacts', tasks: 'contacts', emails: 'contacts', organization: 'contacts', contact: 'contacts', contacts: 'contacts', project: 'projects', projects: 'projects', time: 'time', quote: 'quotes', quotes: 'quotes', invoice: 'invoices', invoices: 'invoices', expenses: 'expenses', products: 'invoices|quotes', credit: 'invoices', credits: 'invoices', 'month-end': 'time', statement: 'invoices', duplicates: 'contacts', recurring: 'recurring', reports: 'reports', company: 'companies', companies: 'companies', settings: 'settings', users: 'users', '': 'invoices|reports|projects|expenses' };
 const loadItems = async cid => { try { ITEMS = await get('/item-suggestions?contact_id=' + (cid || 0), true); } catch { ITEMS = []; } };
 // a screen still loading when you move on gets its late answer dropped (see api); that is expected, not an error
@@ -628,7 +629,8 @@ function azBar(letters) {
   document.addEventListener('crm:sorted', sync); setTimeout(sync, 0);
 }
 async function contactsView() {
-  const [rows, orgs] = await Promise.all([get('/contacts'), get('/organizations')]);
+  const [rows0, orgs0] = await Promise.all([get('/contacts'), get('/organizations')]);
+  const [rows, orgs] = await Promise.all([listFilter('people', rows0), listFilter('organizations', orgs0)]);   // the Filter button's conditions, if any
   const q = qs().get('q') || '', st = qs().get('status') || '', tg = qs().get('tag') || '', tab = qs().get('tab') || getPref('contactsTab2', 'people'), has = (...t) => t.join(' ').toLowerCase().includes(q.toLowerCase());
   setPref('contactsTab2', tab);
   const showArch = qs().get('archived') === '1', nArch = rows.filter(c => +c.archived).length;
@@ -771,7 +773,7 @@ const PM_BILLING_FIELDS = rateLabel => [
   { name: 'rate', label: rateLabel, type: 'money' }, { name: 'fixed_fee', label: 'Fixed fee (if fixed)', type: 'money' },
   { name: 'budget', label: 'Budget in money (optional)', type: 'money' }, { name: 'budget_hours', label: 'Budget in hours (optional)', type: 'number', step: '0.5' }];
 async function projectsView() {
-  const all = await get('/projects'), pq = qs().get('q') || '', pst = qs().get('status') || '', pub = qs().get('unbilled') === '1', pbu = qs().get('budget') === '1';
+  const all = await listFilter('projects', await get('/projects')), pq = qs().get('q') || '', pst = qs().get('status') || '', pub = qs().get('unbilled') === '1', pbu = qs().get('budget') === '1';
   const rows = all.filter(p => (!pst || p.status === pst) && (!pub || p.unbilled_hours > 0) && (!pbu || ['warn', 'over'].includes(p.budget_state)) && [p.name, name(p), p.notes].join(' ').toLowerCase().includes(pq.toLowerCase()));
   view(`<div class="bar"><h1 class="grow">Projects</h1><input id="pq" placeholder="Search…" aria-label="Search projects" value="${esc(pq)}"><select id="pst" aria-label="Status"><option value="">All statuses</option>${COLS.map(([k, l]) => `<option value="${k}" ${k === pst ? 'selected' : ''}>${l}</option>`).join('')}</select><label class="chk"><input type="checkbox" id="pub" ${pub ? 'checked' : ''}> Has unbilled time</label><label class="chk"><input type="checkbox" id="pbu" ${pbu ? 'checked' : ''}> Near or over budget</label><a class="btn" href="#/project-templates">Templates</a><a class="btn" href="/api/export/projects.csv">Export CSV</a><button class="btn primary" id="new">+ New project</button></div>
   ${rows.length ? `<table><thead><tr><th>Project</th><th>Client</th><th>Status</th><th>Tasks</th><th>Budget</th><th class="r">Hours</th><th class="r">Unbilled</th><th>Due</th></tr></thead><tbody>${rows.map(p => `<tr data-href="#/project/${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(name(p))}</td><td>${badge(p.status)}</td><td>${p.tasks_total ? `${p.tasks_done}/${p.tasks_total}` : '<span class="muted">—</span>'}</td><td>${p.used_pct != null ? `<span class="pmmini">${pmBar(p.used_pct, pmState(p.used_pct))}<span class="${p.budget_state === 'over' ? 'neg' : ''}">${p.used_pct}%</span></span>` : '<span class="muted">—</span>'}</td><td class="r">${+p.hours.toFixed(2)}</td><td class="r">${p.billing === 'fixed' ? '<span class="muted" title="Fixed fee">fixed</span>' : +p.unbilled_hours.toFixed(2)}</td><td>${p.due_date ? esc(fdate(p.due_date, p.locale)) : ''}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${all.length ? 'No projects match' : 'No projects yet'}</div>`}`);
@@ -845,7 +847,7 @@ async function projectView(id) {
   $('#delp').onclick = guard(async () => { if (await confirmBox('Delete this project, its tasks and its time entries?')) { await del('/projects/' + id); location.hash = '#/projects'; } });
 }
 async function timeView() {
-  const [all, projects] = await Promise.all([get('/time'), get('/projects')]);
+  const [all0, projects] = await Promise.all([get('/time'), get('/projects')]), all = await listFilter('time', all0);
   const tq = qs().get('q') || '', tp = qs().get('project') || '', tb = qs().get('billed') || '', tf = qs().get('from') || '', tt = qs().get('to') || '';
   const rows = all.filter(t => (!tp || t.project_id == tp) && (!tb || (tb === 'yes') === !!t.billed_invoice_id) && (!tf || t.date >= tf) && (!tt || t.date <= tt) && [t.description, t.project_name, name(t)].join(' ').toLowerCase().includes(tq.toLowerCase()));
   const hrs = rows.reduce((n, t) => n + t.hours, 0);
@@ -962,7 +964,8 @@ function wireInvFilt(st) {
 async function invoicesView() {
   const Q = qs(), st = Q.get('status') || '', FK = ['q', 'from', 'to', 'min', 'max', 'company_id', 'currency', 'client', 'paid_from', 'paid_to', 'late'];
   const fp = new URLSearchParams(); if (st) fp.set('status', st); for (const k of FK) if (Q.get(k)) fp.set(k, Q.get(k));
-  const [rows, people] = await Promise.all([get('/invoices' + (fp.toString() ? '?' + fp : '')), can('contacts') ? get('/contacts').catch(() => []) : []]);
+  const [rows0, people] = await Promise.all([get('/invoices' + (fp.toString() ? '?' + fp : '')), can('contacts') ? get('/contacts').catch(() => []) : []]);
+  const rows = await listFilter('invoices', rows0);
   window.CONTACTS = people;   // for the Client filter
   const filtered = FK.some(k => Q.get(k)), tot = {};
   for (const i of rows) if (i.status === 'sent' || i.status === 'paid') { const t = tot[i.currency] ??= { total: 0, paid: 0, balance: 0, wo: 0, loc: i.locale }; t.total += i.total - (i.credited || 0); t.paid += i.paid - (i.written_off || 0); t.wo += i.written_off || 0; t.balance += i.balance; }   // drafts aren't billed yet; a write-off isn't money received
@@ -2137,7 +2140,7 @@ async function emailsView() {
   const hide = () => out.classList.add('hidden');
   box.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
     const q = box.value.trim(); if (q.length < 3) return hide();
-    try { const r = await get('/search?q=' + encodeURIComponent(q), true); out.innerHTML = r.length ? r.map(x => `<a href="${x.href}"><b class="t">${x.type}</b>${esc(x.label)}<small>${esc(x.sub)}</small></a>`).join('') : '<div class="empty" style="border:0">No matches</div>'; if (can('contacts|invoices|projects|time')) out.insertAdjacentHTML('beforeend', `<a class="srfind" href="#/find">Search by field…<small>Build a search with conditions</small></a>`); out.classList.remove('hidden'); } catch { }
+    try { const r = await get('/search?q=' + encodeURIComponent(q), true); out.innerHTML = r.length ? r.map(x => `<a href="${x.href}"><b class="t">${x.type}</b>${esc(x.label)}<small>${esc(x.sub)}</small></a>`).join('') : '<div class="empty" style="border:0">No matches</div>'; out.classList.remove('hidden'); } catch { }
   }, 200); };
   out.onclick = () => { hide(); box.value = ''; };
   box.onkeydown = e => { if (e.key === 'Escape') { hide(); box.blur(); } };

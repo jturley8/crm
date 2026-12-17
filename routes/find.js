@@ -213,6 +213,7 @@ function parse(req) {
 const go = (req, limit) => { const p = parse(req); return { ...p, out: FIND.run({ def: p.search, rows: p.E.load(req), fields: p.fields, today: today(), columns: p.columns, sort: p.sort, limit }) }; };
 
 api.get('/find/fields', wrap((req, res) => res.json({ ops: FIND.OPS, entities: Object.keys(ENTITIES).filter(k => can(authUser(req), ENTITIES[k].area)).map(k => describe(req, k)) })));
+api.get('/find/ids', wrap((req, res) => { const p = parse(req); res.json({ ids: p.E.load(req).filter(r => FIND.matches(p.search, p.fields, r, today())).map(r => r.id) }); }));   // a list page narrows its own rows to these
 api.get('/find/count', wrap((req, res) => { const p = parse(req); res.json({ count: p.E.load(req).filter(r => FIND.matches(p.search, p.fields, r, today())).length }); }));
 api.get('/find/run', wrap((req, res) => { const { out, columns, sort, search, fields } = go(req, 1000); res.json({ ...out, columns: columns.map(k => ({ key: k, label: fields[k].label, type: fields[k].type })), sort, search }); }));
 api.get('/find/export', wrap((req, res) => {
@@ -248,5 +249,24 @@ api.put('/find/saved/:id', wrap((req, res) => {
 }));
 api.delete('/find/saved/:id', wrap((req, res) => { const r = mine(req, req.params.id); db.prepare('DELETE FROM saved_finds WHERE id=?').run(r.id); res.json({ ok: true }); }));
 
-Object.assign(ctx, { FIND_ENTITIES: ENTITIES });
+// Find moved into each list: searches saved on the old Find page become saved views of their list for every user, once
+function savedToViews() {
+  const rows = db.prepare('SELECT * FROM saved_finds').all(); if (!rows.length) return;
+  const PAGE = { people: ['contacts', '#/contacts', 'tab=people&'], organizations: ['contacts', '#/contacts', 'tab=organizations&'], invoices: ['invoices', '#/invoices', ''], projects: ['projects', '#/projects', ''], time: ['time', '#/time', ''] };
+  db.transaction(() => {
+    for (const u of db.prepare('SELECT id, saved_views FROM users').all()) {
+      let v = {}; try { v = JSON.parse(u.saved_views || '{}') || {}; } catch { /* start again */ }
+      for (const r of rows) {
+        const P = PAGE[r.entity]; if (!P) continue; let d = {}; try { d = JSON.parse(r.def); } catch { continue; }
+        const f = d.search && d.search.rules && d.search.rules.length ? 'f=' + encodeURIComponent(JSON.stringify({ e: r.entity, match: d.search.match, rules: d.search.rules })) : '';
+        const hash = P[1] + (P[2] || f ? '?' + P[2] + f : '').replace(/&$/, '');
+        v[P[0]] = [...(v[P[0]] || []).filter(x => String(x.name).toLowerCase() !== r.name.toLowerCase()), { name: r.name, hash, density: 'standard' }].slice(-30);
+      }
+      db.prepare('UPDATE users SET saved_views=? WHERE id=?').run(JSON.stringify(v), u.id);
+    }
+    db.prepare('DELETE FROM saved_finds').run();
+  })();
+}
+savedToViews();
+Object.assign(ctx, { FIND_ENTITIES: ENTITIES, savedFindsToViews: savedToViews });
 };

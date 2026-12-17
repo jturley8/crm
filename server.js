@@ -111,5 +111,6 @@ app.recordPayment = ctx.recordPayment;   // exposed so tests can play a Stripe p
 app.driveDaily = driveDaily;           // exposed so tests can run the scheduler's once-a-day check
 app.runReportSchedules = runReportSchedules;   // exposed so tests can run the scheduler
 app.runDomainChecks = ctx.runDomainChecks; app.setDomainDeps = ctx.setDomainDeps;   // exposed so tests can check domains without the internet
+app.savedFindsToViews = ctx.savedFindsToViews;   // exposed so tests can run the move of old saved searches
 app.ruleFor = p => RULES.find(r => r[0].test(p));   // exposed so tests can check which permission rule a path gets
 module.exports = app;

@@ -66,7 +66,7 @@ function cleanViews(v) {
   for (const [page, list] of Object.entries(v)) {
     if (!VIEW_PAGES.includes(page) || !Array.isArray(list)) continue;
     out[page] = list.slice(-30).filter(x => x && typeof x === 'object' && str(x.name, 60).trim() && /^#\/[\w-]+(\?[^\s]*)?$/.test(String(x.hash || ''))).map(x => ({
-      name: str(x.name, 60).trim(), hash: str(x.hash, 1000), mode: str(x.mode, 20), modePref: str(x.modePref, 80), colsPref: str(x.colsPref, 80), cols: str(x.cols, 2000), density: ['compact', 'standard', 'cozy'].includes(x.density) ? x.density : 'standard',
+      name: str(x.name, 60).trim(), hash: str(x.hash, 4000), mode: str(x.mode, 20), modePref: str(x.modePref, 80), colsPref: str(x.colsPref, 80), cols: str(x.cols, 2000), density: ['compact', 'standard', 'cozy'].includes(x.density) ? x.density : 'standard',
       sort: x.sort && typeof x.sort === 'object' ? { col: str(x.sort.col, 80), dir: x.sort.dir === 'descending' ? 'descending' : 'ascending' } : null,
     }));
   }
