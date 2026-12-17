@@ -1831,7 +1831,7 @@ async function integrationsUi() {
   const v = await get('/integrations', true), from = k => v.src[k] === 'env' ? ' <small class="muted">(set by the server environment)</small>' : '';
   const secretIn = (id, isSet, ph) => `<input id="${id}" type="password" autocomplete="new-password" placeholder="${isSet ? '•••••••• saved — leave blank to keep' : esc(ph || '')}">`;
   box.innerHTML = `${v.lost.length ? '<div class="card" style="border-color:#d97706"><b>⚠️ A saved secret could not be read</b><p class="muted">The encryption key for this server changed (or the <code>.secret</code> file in the data folder was lost), so saved passwords or keys need to be entered again.</p></div>' : ''}
-  <div class="card"><h3>Public web address</h3><p class="muted">The address your clients use to reach this app, e.g. <code>https://crm.boxtobox.tech</code>. It is used in emailed links, payment pages and the Stripe webhook.${from('base_url')}</p>
+  <div class="card"><h3>Public web address</h3><p class="muted">The address your clients use to reach this app, e.g. <code>https://app.boxtobox.tech</code>. It is used in emailed links, payment pages and the Stripe webhook.${from('base_url')}</p>
     <div class="field"><input id="iBase" value="${esc(v.base_url)}" placeholder="https://crm.example.com"></div><button class="btn" id="iBaseSave">Save address</button></div>
   <div class="card" id="mailCard"><h3>Email (shared connection)</h3>
     <div class="mailstat ${v.mail_mode ? (v.mail_status && !v.mail_status.ok ? 'bad' : 'ok') : ''}" id="mailStat" role="status">${v.mail_mode
