@@ -1,0 +1,47 @@
+name: Custom domain
+# Run by hand (Actions › Custom domain › Run workflow): asks Fly.io for an HTTPS certificate for your own address
+# (e.g. app.boxtobox.tech) on production or staging, then shows the DNS record to add and waits for the certificate.
+# Safe to run again: it only reports when the domain is already added.
+on:
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: 'Your address, e.g. app.boxtobox.tech'
+        required: true
+        default: app.boxtobox.tech
+      target:
+        description: 'Which copy of the CRM'
+        type: choice
+        options: [production, staging]
+        default: production
+permissions:
+  contents: read
+jobs:
+  cert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FLY_API_TOKEN: ${{ inputs.target == 'production' && secrets.FLY_API_TOKEN_PROD || secrets.FLY_API_TOKEN }}
+      APP: ${{ inputs.target == 'production' && 'jturley8-crm' || 'jturley8-crm-staging' }}
+      DOMAIN: ${{ inputs.domain }}
+    steps:
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Ask Fly.io for the certificate
+        run: |
+          [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || { echo "Not a domain: $DOMAIN"; exit 1; }
+          flyctl certs add "$DOMAIN" -a "$APP" 2>&1 | tee add.txt || grep -qi "already" add.txt
+      - name: The DNS record to add
+        run: |
+          echo "Add this at your DNS provider (for Namecheap: Domain List › Manage › Advanced DNS › Add new record):"
+          echo "  Type: CNAME   Host: ${DOMAIN%%.*}   Value: $APP.fly.dev   TTL: Automatic"
+          echo
+          flyctl certs show "$DOMAIN" -a "$APP" || true
+      - name: Wait for the certificate (up to 15 minutes; run again later if DNS is slower)
+        run: |
+          for i in $(seq 1 30); do
+            s=$(flyctl certs show "$DOMAIN" -a "$APP" --json 2>/dev/null | grep -o '"ClientStatus": *"[^"]*"' | head -1)
+            echo "$(date -u +%H:%M) $s"
+            echo "$s" | grep -qi '"Ready"' && { echo "Certificate issued: https://$DOMAIN is ready."; exit 0; }
+            sleep 30
+          done
+          echo "Not issued yet: usually the DNS record isn't visible yet. Run this again in a while."
