@@ -39,9 +39,11 @@ jobs:
       - name: Wait for the certificate (up to 15 minutes; run again later if DNS is slower)
         run: |
           for i in $(seq 1 30); do
-            s=$(flyctl certs show "$DOMAIN" -a "$APP" --json 2>/dev/null | grep -o '"ClientStatus": *"[^"]*"' | head -1)
-            echo "$(date -u +%H:%M) $s"
-            echo "$s" | grep -qi '"Ready"' && { echo "Certificate issued: https://$DOMAIN is ready."; exit 0; }
+            j=$(flyctl certs show "$DOMAIN" -a "$APP" --json 2>/dev/null || true)
+            # Field names differ between flyctl versions, so try each spelling.
+            s=$(echo "$j" | jq -r '.ClientStatus // .clientStatus // .Status // .status // empty' 2>/dev/null | head -1)
+            echo "$(date -u +%H:%M) status: ${s:-unknown}"
+            echo "$s" | grep -qiE '^(ready|issued)$' && { echo "Certificate issued: https://$DOMAIN is ready."; exit 0; }
             sleep 30
           done
           echo "Not issued yet: usually the DNS record isn't visible yet. Run this again in a while."
