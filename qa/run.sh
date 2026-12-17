@@ -63,5 +63,12 @@ step list-filters listfilter.py
 step passkeys passkeys.py
 step domain-health domains.py
 step time-to-log timecapture.py
+step full-sweep sweep.py
+step script-injection xss.py
+# the server's own log: a program error (a crash in a route, a bad query) fails the run even if every screen looked fine
+cp "$DIR/server.log" "${QA_SERVER_LOG:-/tmp/qa-server.log}" 2>/dev/null
+if grep -nE "TypeError|ReferenceError|SyntaxError|RangeError|SqliteError|Unhandled|uncaught" "$DIR/server.log" | grep -q .; then
+  echo "FAILED: program errors in the server log"; grep -nE -B2 -A6 "TypeError|ReferenceError|SyntaxError|RangeError|SqliteError|Unhandled|uncaught" "$DIR/server.log" | head -60; FAIL=1
+fi
 [ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
 exit $FAIL
