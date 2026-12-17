@@ -114,17 +114,20 @@ function taskRows(co, f, limit = 300) {
   for (const r of rows) r.bucket = !r.due_date ? 'nodate' : r.due_date < t ? 'overdue' : r.due_date === t ? 'today' : r.due_date <= addDays(t, 7) ? 'week' : 'later';
   return f === 'soon' ? rows.filter(r => ['overdue', 'today', 'week'].includes(r.bucket)) : rows;
 }
+// follow-ups due today or late: the one count the sidebar badge and the dashboard both use
+const followupsDue = co => taskRows(co, 'open', 100000).filter(r => r.bucket === 'overdue' || r.bucket === 'today').length;
 api.get('/tasks', wrap((req, res) => res.json({ today: today(), rows: taskRows(scope(req), req.query.f === 'done' ? 'done' : 'open') })));
 // small counts for the sidebar badges: follow-ups due or late, and overdue invoices (only for areas this person can see)
 api.get('/nav/badges', wrap((req, res) => {
   const u = authUser(req), out = {};
-  if (can(u, 'contacts')) out.tasks = taskRows(scope(req), 'open').filter(r => r.bucket === 'overdue' || r.bucket === 'today').length;
+  if (can(u, 'contacts')) out.tasks = followupsDue(scope(req));
   if (can(u, 'projects') && ctx.dueTasks) out.tasks = (out.tasks || 0) + ctx.dueTasks(scope(req), 0).length;   // project tasks due today or late count too
   if (can(u, 'invoices')) out.overdue = invScoped(req).filter(i => i.display_status === 'overdue').length;
   res.json(out);
 }));
 
 Object.assign(ctx, {
+  followupsDue,
   addrOf, cleanPoints, notesFor, nowSql, pointsOf, runRecurring, savePoints, taskRows
 });
 };

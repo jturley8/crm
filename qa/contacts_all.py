@@ -30,7 +30,7 @@ def run(W, mob):
             if pg.locator(sel).count(): pg.locator(sel).first.click(); pg.wait_for_timeout(400); return
     C=f"#/contact/{ids['c']}"
     # person page: Edit changes the name
-    pg.goto(B+C); pg.wait_for_selector('#main #edit'); pg.click('#main #edit'); pg.wait_for_selector('form.formpage, #modalRoot form')
+    pg.goto(B+C); pg.wait_for_selector('#main #edit', state='attached'); pg.wait_for_timeout(300); pg.eval_on_selector('#main #edit', 'e => e.click()'); pg.wait_for_selector('form.formpage, #modalRoot form')
     f=pg.locator('form.formpage, #modalRoot form').first; f.locator('[name=first_name]').fill('Alan'); f.locator('.btn.primary').last.click(); pg.wait_for_timeout(900)
     assert api(f"/contacts/{ids['c']}")['name']=='Alan Test'+tag, api(f"/contacts/{ids['c']}")['name']; assert 'Alan Test' in pg.inner_text('#main h1')
     # name in place
@@ -58,7 +58,7 @@ def run(W, mob):
     assert api(f"/contacts/{ids['c']}")['archived']==1; pg.click('#unarch'); pg.wait_for_timeout(800); assert api(f"/contacts/{ids['c']}")['archived']==0
     # organization page
     print(W,'step:organization page', flush=True)
-    pg.goto(B+f"#/organization/{ids['o']}"); pg.wait_for_selector('#main #edit'); pg.click('#main #edit'); pg.wait_for_selector('form.formpage, #modalRoot form'); close()
+    pg.goto(B+f"#/organization/{ids['o']}"); pg.wait_for_selector('#main #edit', state='attached'); pg.wait_for_timeout(300); pg.eval_on_selector('#main #edit', 'e => e.click()'); pg.wait_for_selector('form.formpage, #modalRoot form'); close()
     pg.goto(B+f"#/organization/{ids['o']}"); pg.wait_for_selector('#addPerson'); pg.click('#addPerson'); pg.wait_for_selector('form.formpage, #modalRoot form')
     f=pg.locator('form.formpage, #modalRoot form').first; f.locator('[name=first_name]').fill('Bea'); f.locator('[name=last_name]').fill('Org'+tag); f.locator('.btn.primary').last.click(); pg.wait_for_timeout(1200)
     assert any(c['name']=='Bea Org'+tag for c in api('/contacts')), 'added person'

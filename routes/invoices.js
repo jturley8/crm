@@ -25,10 +25,15 @@ function decorate(r) {
 const getInvoiceBy = (col, val) => decorate(db.prepare(`${INV_SQL} WHERE i.${col}=?`).get(val));
 const listInvoices = (where = '', ...p) => db.prepare(`${INV_SQL} ${where} ORDER BY i.issue_date DESC, i.id DESC`).all(...p).map(decorate);
 
+// a number typed by hand must not be one another of your companies has used, so no two invoices you send share a number
+function numberFree(num, companyId, exceptId = 0) {
+  const o = db.prepare('SELECT i.id, c.name FROM invoices i JOIN companies c ON c.id=i.company_id WHERE i.number=? COLLATE NOCASE AND i.company_id<>? AND i.id<>?').get(num, companyId, exceptId);
+  if (o) throw bad(`${num} is already an invoice number at ${o.name}. Use a different number, or give each company its own prefix (Companies › Numbering).`);
+}
 function nextNumber(companyId) {
   const co = getCompany(companyId);
   let n = co.next_invoice_number || 1, num;
-  do { num = ctx.docNumber(co.invoice_prefix, n++, co.number_digits); } while (db.prepare('SELECT 1 FROM invoices WHERE company_id=? AND number=?').get(co.id, num));
+  do { num = ctx.docNumber(co.invoice_prefix, n++, co.number_digits); } while (db.prepare('SELECT 1 FROM invoices WHERE number=? COLLATE NOCASE').get(num));   // never a number another company already used
   db.prepare('UPDATE companies SET next_invoice_number=? WHERE id=?').run(n, co.id);
   return num;
 }
@@ -56,6 +61,7 @@ const createInvoice = db.transaction((d) => {
   const currency = d.currency || contact.currency;
   const issue = d.issue_date || today();
   if (d.due_date && d.due_date < issue) throw bad('Due date is before the issue date');
+  if (d.number) numberFree(String(d.number).trim(), co.id);
   const t = taxFor(contact, co);
   const info = db.prepare(`INSERT INTO invoices (company_id,number,contact_id,project_id,currency,issue_date,due_date,status,tax_rate,tax_label,fx_rate,notes,token,recurring_id)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
@@ -209,6 +215,7 @@ api.put('/invoices/:id', wrap((req, res) => {
     if (!f.number) throw bad('The invoice needs a number');
     if (f.number === inv.number) delete f.number;
     else if (inv.status !== 'draft') throw bad('The number can only be changed while the invoice is a draft. To correct a sent invoice, void it and issue a new one.');
+    else numberFree(f.number, inv.company_id, inv.id);
   }
   const items = req.body.items !== undefined ? lineItems(req.body.items) : null;
   if (f.currency && f.currency !== inv.currency && db.prepare('SELECT 1 FROM payments WHERE invoice_id=?').get(inv.id)) throw bad('The currency cannot be changed once a payment has been recorded');

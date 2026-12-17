@@ -23,7 +23,8 @@ api.get('/dashboard', wrap((req, res) => {
     drafts: inv.filter(i => i.status === 'draft').length,
     active_projects: !can(u, 'projects') ? 0 : db.prepare("SELECT COUNT(*) n FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.status='active' AND (? IS NULL OR c.company_id=?)").get(co, co).n,
     unbilled_hours: !can(u, 'time') ? 0 : db.prepare('SELECT COALESCE(SUM(t.hours),0) h FROM time_entries t JOIN projects p ON p.id=t.project_id JOIN contacts c ON c.id=p.contact_id WHERE t.billed_invoice_id IS NULL AND p.billing<>\'fixed\' AND (? IS NULL OR c.company_id=?)').get(co, co).h,
-    tasks: !can(u, 'contacts') ? [] : taskRows(co, 'soon', 400).slice(0, 8),
+    tasks: !can(u, 'contacts') ? [] : taskRows(co, 'soon', 400).slice(0, 8),                       // the panel: the next 7 days
+    followups_due: !can(u, 'contacts') ? 0 : ctx.followupsDue(co),                                 // due today or late, as the sidebar badge counts
     over_budget: !can(u, 'projects') ? [] : ctx.overBudget(co),
     low_blocks: !(can(u, 'projects') || can(u, 'invoices')) ? [] : ctx.lowBlocks(co),
     project_tasks_due: !can(u, 'projects') ? 0 : ctx.dueTasks(co, 0).length,
