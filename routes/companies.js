@@ -15,15 +15,33 @@ const hexOk = v => /^#[0-9a-fA-F]{6}$/.test(String(v));
 const publicCompany = c => { const { logo, cal_token, ...rest } = c; return { ...rest, has_logo: !!logo }; };
 api.get('/companies', wrap((req, res) => res.json(db.prepare('SELECT * FROM companies ORDER BY id').all().map(c => ({ ...publicCompany(c),
   mail: ctx.ownMail(c.id) ? 'own' : ctx.mailOk(c.id) ? 'shared' : 'none',            // for the Companies cards
-  clients: db.prepare('SELECT COUNT(*) n FROM contacts WHERE company_id=?').get(c.id).n })))));
+  clients: db.prepare('SELECT COUNT(*) n FROM contacts WHERE company_id=?').get(c.id).n,
+  prefix_clash: clashes(c) })))));        // shares an invoice or quote prefix with another company: the screen suggests one of its own
+// each company numbers its invoices and quotes with its own prefix, so two companies can't both send INV-001001
+const PREFIX = { invoice_prefix: ['invoice', 'INV-'], quote_prefix: ['quote', 'Q-'] };
+const norm = p => String(p ?? '').trim().toLowerCase();
+const prefixUser = (field, prefix, exceptId) => db.prepare(`SELECT id, name FROM companies WHERE id<>? AND lower(trim(COALESCE(NULLIF(${field},''), ?)))=?`).get(exceptId || 0, PREFIX[field][1], norm(prefix || PREFIX[field][1]));
+function suggestPrefix(name, field, exceptId) {             // the company's initials: "Box To Box" → BTB-, then BTB2-, BTB3- … until free
+  const words = String(name || '').replace(/\.[a-z]{2,}$/i, '').split(/[^A-Za-z0-9]+|(?=[A-Z][a-z])/).filter(Boolean);
+  let base = (words.length > 1 ? words.map(w => w[0]).join('') : (words[0] || 'CO').slice(0, 3)).toUpperCase().slice(0, 4) || 'CO';
+  if (field === 'quote_prefix') base = 'Q' + base;
+  for (let i = 1; i < 100; i++) { const p = base + (i > 1 ? i : '') + '-'; if (!prefixUser(field, p, exceptId)) return p; }
+  return base + Date.now().toString(36).slice(-3).toUpperCase() + '-';
+}
+const clashes = c => Object.keys(PREFIX).map(f => { const o = prefixUser(f, c[f], c.id); return o ? { field: f, kind: PREFIX[f][0], prefix: c[f] || PREFIX[f][1], with: o.name, suggest: suggestPrefix(c.name, f, c.id) } : null; }).filter(Boolean);
 api.post('/companies', wrap((req, res) => {
   if (!String(req.body.name || '').trim()) throw bad('Company name required');
-  const d = clean(req.body, COMPANY_SCHEMA), k = Object.keys(d);
-  res.json({ id: db.prepare(`INSERT INTO companies (${k.join(',')}) VALUES (${k.map(() => '?').join(',')})`).run(...Object.values(d)).lastInsertRowid });
+  const d = clean(req.body, COMPANY_SCHEMA), changed = [];
+  for (const f of Object.keys(PREFIX)) if (prefixUser(f, d[f], 0)) { const was = d[f] || PREFIX[f][1]; d[f] = suggestPrefix(d.name, f, 0); changed.push({ kind: PREFIX[f][0], was, now: d[f] }); }   // a new company never shares a prefix
+  const k = Object.keys(d);
+  res.json({ id: db.prepare(`INSERT INTO companies (${k.join(',')}) VALUES (${k.map(() => '?').join(',')})`).run(...Object.values(d)).lastInsertRowid, prefixes_changed: changed });
 }));
 api.put('/companies/:id', wrap((req, res) => {
   if (!db.prepare('SELECT 1 FROM companies WHERE id=?').get(+req.params.id)) throw bad('Not found', 404);
-  const d = clean(req.body, COMPANY_SCHEMA), k = Object.keys(d);
+  const d = clean(req.body, COMPANY_SCHEMA), k = Object.keys(d), cur = db.prepare('SELECT * FROM companies WHERE id=?').get(+req.params.id);
+  for (const f of Object.keys(PREFIX)) if (f in d && norm(d[f] || PREFIX[f][1]) !== norm(cur[f] || PREFIX[f][1])) {      // a prefix you change must be one no other company uses (a shared one you already had stays until you change it; sent invoices keep their numbers)
+    const o = prefixUser(f, d[f], cur.id); if (o) throw bad(`${o.name} already numbers its ${PREFIX[f][0]}s with ${d[f] || PREFIX[f][1]}. Try ${suggestPrefix(d.name || cur.name, f, cur.id)}`);
+  }
   if (k.length) db.prepare(`UPDATE companies SET ${k.map(x => x + '=?').join(',')} WHERE id=?`).run(...Object.values(d), req.params.id);
   res.json({ ok: true });
 }));

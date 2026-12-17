@@ -229,7 +229,7 @@ function taskRow(t, L = 'en-US', snooze = false) {
 }
 function followupsPanel(tasks) {
   if (!can('contacts')) return '';
-  return `<div class="bar"><h2 class="grow">Follow-ups</h2><a href="#/tasks">All follow-ups</a></div>${tasks.length ? `<div class="card">${tasks.map(t => taskRow(t)).join('')}</div>` : '<div class="empty">Nothing due in the next 7 days. Add a follow-up date to any note to see it here.</div>'}`;
+  return `<div class="bar"><h2 class="grow">Follow-ups <small class="muted">next 7 days</small></h2><a href="#/tasks">All follow-ups</a></div>${tasks.length ? `<div class="card">${tasks.map(t => taskRow(t)).join('')}</div>` : '<div class="empty">Nothing due in the next 7 days. Add a follow-up date to any note to see it here.</div>'}`;
 }
 async function tasksView() {
   const done = qs().get('f') === 'done', r = await get('/tasks' + (done ? '?f=done' : '')), edit = can('contacts', 'edit');

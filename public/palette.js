@@ -96,5 +96,11 @@
   window.cmdkOpen = open;
   /* a visible way in, next to the sidebar search */
   const s = document.getElementById('search');
-  if (s) s.setAttribute('placeholder', 'Search…  ( / )  ·  ⌘K commands');
+  if (s) {           // the box keeps a short hint that fits; the commands shortcut is its own small button underneath
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+    s.setAttribute('placeholder', 'Search…  ( / )');
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'cmdkHint'; b.className = 'cmdkhint';
+    b.innerHTML = `<kbd>${mac ? '⌘' : 'Ctrl'} K</kbd><span>Commands</span>`; b.setAttribute('aria-label', 'Open commands');
+    b.onclick = () => open(); s.after(b);
+  }
 })();
