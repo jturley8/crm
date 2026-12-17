@@ -80,3 +80,22 @@ test('saved searches and export', async () => {
   assert.equal(x.status, 200); assert.match(x.headers.get('content-disposition') || '', /US-people\.xlsx/);
   assert.equal((await api.del('/find/saved/' + s.id)).status, 200);
 });
+
+test('a list asks for the ids that match its filter', async () => {
+  const r = (await api.get('/find/ids' + q({ entity: 'people', search: { match: 'all', rules: [{ field: 'city', op: 'is', value: 'nashville' }] } }))).data;
+  assert.deepEqual(r.ids, [C]);
+  assert.equal((await api.get('/find/ids' + q({ entity: 'people', search: { rules: [{ field: 'zzz', op: 'is', value: 1 }] } }))).status, 400);
+});
+
+test('searches saved on the old Find page become saved views of their list', async () => {
+  const def = { entity: 'invoices', search: { match: 'all', rules: [{ field: 'status', op: 'in', value: ['overdue'] }] } };
+  await api.post('/find/saved', { name: 'Overdue', def });
+  await api.post('/find/saved', { name: 'Everyone', def: { entity: 'people', search: { match: 'all', rules: [] } } });
+  require('../server.js').savedFindsToViews();
+  const v = (await api.get('/account/views')).data;
+  const inv = v.invoices.find(x => x.name === 'Overdue');
+  const f = JSON.parse(new URLSearchParams(inv.hash.split('?')[1]).get('f'));
+  assert.deepEqual(f, { e: 'invoices', match: 'all', rules: [{ field: 'status', op: 'in', value: ['overdue'] }] });
+  assert.equal(v.contacts.find(x => x.name === 'Everyone').hash, '#/contacts?tab=people');
+  assert.deepEqual((await api.get('/find/saved')).data, [], 'moved, not copied');
+});

@@ -59,7 +59,7 @@ step money-screens money_ui.py
 step edit-in-place inline_edit.py
 step contacts-everything contacts_all.py
 step invoice-reports invoice_reports.py
-step find find.py
+step list-filters listfilter.py
 step passkeys passkeys.py
 step domain-health domains.py
 step time-to-log timecapture.py
