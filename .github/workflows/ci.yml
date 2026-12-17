@@ -1,4 +1,7 @@
 name: CI
+# On a pull request: the quick checks (security audit, lint, unit tests), a few minutes.
+# On main (after a merge, a push, or by hand) and every night: everything, including the full browser QA and the Docker
+# build; a merge only reaches staging after this full run passes.
 on:
   push:
     branches: [main]
@@ -6,6 +9,9 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '23 10 * * *'    # every night (about 2:30am Los Angeles): catches a dependency or a date-dependent test that broke while nobody was looking
+permissions:
+  contents: read
+  actions: write        # to start the staging deploy once the full run on main passes
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -20,15 +26,24 @@ jobs:
       - run: npm run lint
       - run: npm test
       - uses: actions/setup-python@v7
+        if: github.event_name != 'pull_request'
         with: { python-version: '3.12' }
       - run: pip install playwright && playwright install --with-deps chromium
+        if: github.event_name != 'pull_request'
       - run: npm run qa
+        if: github.event_name != 'pull_request'
       - name: Docker image builds and starts
+        if: github.event_name != 'pull_request'
         run: |
           docker build -t crm-ci .
           docker run -d --name crm-ci -p 3000:3000 -e CRM_PASSWORD=testpassword123 crm-ci
           for i in $(seq 1 30); do curl -sf localhost:3000/api/me && break; sleep 1; done
           curl -sf localhost:3000/api/me
+      # a merge starts this run by hand (workflow_dispatch); GitHub doesn't chain workflows started that way, so start the deploy here
+      - name: Deploy to staging after a merge passes everything
+        if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh workflow run deploy-staging.yml --ref main --repo "${{ github.repository }}"
       - name: Tell me when the nightly check fails
         if: failure() && github.event_name == 'schedule'
         continue-on-error: true
@@ -37,4 +52,13 @@ jobs:
           topic: ${{ secrets.NTFY_TOPIC }}
           title: Nightly CRM check FAILED
           message: Open GitHub, then Actions, then CI to see what broke.
+          priority: high
+      - name: Tell me when a merge fails the full check (staging is not updated)
+        if: failure() && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+        continue-on-error: true
+        uses: ./.github/actions/notify
+        with:
+          topic: ${{ secrets.NTFY_TOPIC }}
+          title: CRM change failed the full check
+          message: The change merged but did not deploy. Open GitHub, then Actions, then CI to see what broke.
           priority: high

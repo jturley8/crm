@@ -14,7 +14,8 @@
   },
   "keywords": [],
   "author": "BoxToBox.tech (https://boxtobox.tech)",
-  "license": "ISC",
+  "license": "UNLICENSED",
+  "private": true,
   "dependencies": {
     "@simplewebauthn/server": "^13.3.3",
     "bcryptjs": "^3.0.3",
