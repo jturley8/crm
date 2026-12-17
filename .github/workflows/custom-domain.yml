@@ -1,7 +1,7 @@
 name: Custom domain
 # Run by hand (Actions › Custom domain › Run workflow): asks Fly.io for an HTTPS certificate for your own address
 # (e.g. app.boxtobox.tech) on production or staging, then shows the DNS record to add and waits for the certificate.
-# Safe to run again: it only reports when the domain is already added.
+# Safe to run again: it only reports when the domain is already added. Choose action 'remove' to take an address off.
 on:
   workflow_dispatch:
     inputs:
@@ -14,6 +14,11 @@ on:
         type: choice
         options: [production, staging]
         default: production
+      action:
+        description: 'Add the address, or remove it from the CRM'
+        type: choice
+        options: [add, remove]
+        default: add
 permissions:
   contents: read
 jobs:
@@ -26,17 +31,28 @@ jobs:
       DOMAIN: ${{ inputs.domain }}
     steps:
       - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Check the address
+        run: |
+          [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || { echo "Not a domain: $DOMAIN"; exit 1; }
+      - name: Remove the address and its certificate
+        if: inputs.action == 'remove'
+        run: |
+          flyctl certs remove "$DOMAIN" -a "$APP" --yes
+          echo "Removed $DOMAIN from $APP. Delete its CNAME record at your DNS provider too."
       - name: Ask Fly.io for the certificate
+        if: inputs.action == 'add'
         run: |
           [[ "$DOMAIN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || { echo "Not a domain: $DOMAIN"; exit 1; }
           flyctl certs add "$DOMAIN" -a "$APP" 2>&1 | tee add.txt || grep -qi "already" add.txt
       - name: The DNS record to add
+        if: inputs.action == 'add'
         run: |
           echo "Add this at your DNS provider (for Namecheap: Domain List › Manage › Advanced DNS › Add new record):"
           echo "  Type: CNAME   Host: ${DOMAIN%%.*}   Value: $APP.fly.dev   TTL: Automatic"
           echo
           flyctl certs show "$DOMAIN" -a "$APP" || true
       - name: Wait for the certificate (up to 15 minutes; run again later if DNS is slower)
+        if: inputs.action == 'add'
         run: |
           for i in $(seq 1 30); do
             j=$(flyctl certs show "$DOMAIN" -a "$APP" --json 2>/dev/null || true)
