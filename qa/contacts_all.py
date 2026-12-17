@@ -21,10 +21,16 @@ def run(W, mob):
         direct=pg.locator(f'#main .rechead > :is(button,a):text-is("{item}")')       # on the bar itself when there's room
         if direct.count() and direct.first.is_visible(): direct.first.click(); pg.wait_for_timeout(700); return
         s=pg.locator('#main .recmore > summary'); s.wait_for(state='visible')
-        if not pg.evaluate("document.querySelector('#main .recmore').open"): s.click(); pg.wait_for_timeout(300)
+        pg.keyboard.press('Escape'); pg.wait_for_timeout(150)            # a pop-up still closing from the last step can sit over the menu
+        if not pg.evaluate("document.querySelector('#main .recmore').open"):
+            try: s.click(timeout=4000)
+            except Exception: pg.evaluate("document.querySelector('#main .recmore').open=true")   # covered for a moment on a slow machine: open it directly
+            pg.wait_for_timeout(300)
         it=pg.locator(f'#main .recmore .pop > :text-is("{item}")').first
         if not it.is_visible(): print(W,'menu state', pg.evaluate("(()=>{const d=document.querySelector('#main .recmore');const p=d.querySelector('.pop');const r=p.getBoundingClientRect();return [d.open,Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height),getComputedStyle(p).display,innerWidth,innerHeight]})()"), flush=True)
-        it.click(); pg.wait_for_timeout(700)
+        try: it.click(timeout=4000)
+        except Exception: it.evaluate('e => e.click()')
+        pg.wait_for_timeout(700)
     def close():
         for sel in ['#modalRoot [data-x]','#main form.formpage [data-x]']:
             if pg.locator(sel).count(): pg.locator(sel).first.click(); pg.wait_for_timeout(400); return

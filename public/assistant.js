@@ -1,6 +1,5 @@
 /* Assistant panel: ask questions about the CRM in plain English. Hidden unless the server has an Anthropic API key
    and this person is allowed to use it. It only reads; emails come back as drafts you send yourself. */
-/* global prospectAct */
 let AI = null;                 // status from the server
 const aiChat = [];             // this session's conversation: { role, content, drafts? }
 const AI_SUGGEST = ['Who owes me money right now?', 'What unbilled time do I have?', 'What follow-ups are due today?', 'Which prospects should I contact next?', 'Draft a friendly payment reminder for my oldest overdue invoice'];
