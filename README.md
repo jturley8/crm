@@ -250,3 +250,7 @@ Your name at the top right opens a menu: **Your account** (password, two-factor 
 - `routes/`: middleware, session (sign-in), public (client pages), invoices, records (people, organizations, projects, time), notes, leads, lists, reports, companies, admin (settings, users, integrations), billing, data (backups, restore, export), documents (PDFs, credit notes), email, quotes, tools (search, CSV import, files)
 
 Each module is `module.exports = ctx => { … }`: it takes the names it needs from `ctx` and adds its own at the end. A name from a module that loads later is read as `ctx.name` inside a function, never while loading.
+
+## Licence
+
+Copyright © 2026 BoxToBox.tech. All rights reserved. See [LICENSE](LICENSE): the code may be visible, but it is not licensed for use, copying or resale.
