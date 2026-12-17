@@ -1,12 +1,13 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
-const { boot, daysAgo } = require('./helpers');
-let T, api, D, A, B, C, P;
+const { boot } = require('./helpers');
+let T, api, D, A, B, C, P, TODAY;
+const daysAgo = n => { const d = new Date(TODAY + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };   // from the server's today (business time zone), not UTC's
 const act = (cid, type, text, date, ext, dir = '') => D.prepare("INSERT INTO activities (contact_id,type,text,date,by,ext_id,direction) VALUES (?,?,?,?,'sync',?,?)").run(cid, type, text, date, ext, dir);
 
 before(async () => {
-  T = await boot({ smtp: false }); api = T.api; await T.login();
+  T = await boot({ smtp: false }); api = T.api; await T.login(); TODAY = (await api.get('/tasks')).data.today;
   const f = fs.readdirSync(T.dir).find(n => /\.(db|sqlite)$/.test(n)); D = new (require('better-sqlite3'))(path.join(T.dir, f));
   A = (await api.post('/contacts', { name: 'Ann Able', company: 'Able Ltd', email: 'ann@able.test' })).data.id;
   B = (await api.post('/contacts', { name: 'Bob Able', company: 'Able Ltd', email: 'bob@able.test' })).data.id;
