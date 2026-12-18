@@ -303,7 +303,8 @@ async function refreshCompanies() {
   const sw = $('#coSwitch');
   sw.classList.toggle('hidden', COS.length < 2);
   sw.innerHTML = `<option value="0">All companies</option>` + COS.map(c => `<option value="${c.id}" ${c.id === scopeId() ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
-  { const co = scopeId() ? coOf(scopeId()) : COS[0] || {}, nm = co.name || 'CRM'; $('#brand').innerHTML = `${co.has_logo ? `<img class="mk mkimg" src="/logo/${co.id}?v=${esc(String(co.logo_v || ''))}" alt="">` : `<i class="mk">${esc((nm.trim()[0] || 'C').toUpperCase())}</i>`}<span>${esc(nm)}</span>`; }
+  { const co = scopeId() ? coOf(scopeId()) : COS[0] || {}, nm = co.name || 'CRM'; $('#brand').innerHTML = `${co.has_logo ? `<img class="mk mkimg" src="/logo/${co.id}?v=${esc(String(co.logo_v || ''))}" alt="${esc(nm)}">` : `<i class="mk">${esc((nm.trim()[0] || 'C').toUpperCase())}</i>`}<span>${esc(nm)}</span>`; }
+  { const im = $('#brand .mkimg'); if (im) { const fit = () => { const wide = im.naturalWidth > im.naturalHeight * 1.6; im.classList.toggle('wide', wide); $('#brand').classList.toggle('haswide', wide); }; im.complete && im.naturalWidth ? fit() : im.addEventListener('load', fit, { once: true }); } else $('#brand').classList.remove('haswide'); }
 }
 $('#coSwitch').onchange = async e => { try { localStorage.setItem('co', e.target.value); } catch { } await refreshCompanies(); route(); };
 window.onhashchange = () => { if (!$('#shell').classList.contains('hidden')) route(); };

@@ -1604,3 +1604,8 @@ details.menu .pop,.tbmenu .pop{border-radius:var(--radius);border:1px solid var(
 .lfpanel{padding:16px 18px 14px;margin:0 0 18px}
 .lffoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
 .lffoot .grow{flex:1}
+
+/* Company logo in the top-left: square logos sit on a white tile; wide wordmarks show at full width on their own, without the repeated name */
+#brand .mk.mkimg{background:#fff!important;box-shadow:none!important}
+#brand .mk.mkimg.wide{width:auto!important;height:32px!important;max-width:170px;padding:0;border:0;border-radius:0!important;background:transparent!important}
+#brand.haswide>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
