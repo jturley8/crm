@@ -2,6 +2,8 @@
 # One-command QA: boots a fresh server on a throwaway database, seeds it, then crawls every screen, clicks every
 # button, exercises the alternate views and the account menu in a real browser, and fails if anything breaks.
 #   npm run qa            (needs: pip install playwright && playwright install chromium)
+#   QA_SHARD=2/4 npm run qa   runs only one of four groups, on its own fresh server and database (CI runs the four at once).
+#   Groups 1-3 are named below and balanced by run time; every other step, including any new one, goes in group 4.
 set -u
 cd "$(dirname "$0")/.."
 PORT="${QA_PORT:-3951}"; export QA_BASE="http://localhost:$PORT"
@@ -12,8 +14,19 @@ SRV=$!; trap 'kill $SRV $MOCK 2>/dev/null; rm -rf "$DIR"' EXIT
 for i in $(seq 1 40); do curl -sf "$QA_BASE/api/me" >/dev/null && break; sleep 0.5; done
 curl -sf "$QA_BASE/api/me" >/dev/null || { echo "server did not start"; cat "$DIR/server.log"; exit 1; }
 FAIL=0
+SHARD="${QA_SHARD:-}"; SHARD="${SHARD%%/*}"
+group_of() {
+  case "$1" in
+    interactions|views|views-interactive) echo 1 ;;
+    full-sweep|script-injection|list-tools) echo 2 ;;
+    crawl|dead-buttons|formpages|list-filters|layout|list-views|prospects-views|account-menu) echo 3 ;;
+    *) echo 4 ;;
+  esac
+}
 step() {  # name, script, [fail-pattern]
-  local n="$1" s="$2"; echo "== $n"
+  local n="$1" s="$2"
+  [ -z "$SHARD" ] || [ "$(group_of "$n")" = "$SHARD" ] || return 0
+  echo "== $n"
   (cd "$OUT" && timeout 600 python3 -I "$OLDPWD/qa/$s" 2>&1) | tee "$OUT/$n.log" | tail -6
   [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "FAILED: $n"; grep -vE "retrying|waiting for|attempting|element is not|scrolling into|done scrolling|- " "$OUT/$n.log" | tail -40; FAIL=1; }
   grep -E "^ERRS|PAGEERR" "$OUT/$n.log" | grep -vE "ERRS:? \[\]$|ERRS \[\]$" | grep -q . && { echo "FAILED (browser errors): $n"; FAIL=1; }
@@ -70,5 +83,5 @@ cp "$DIR/server.log" "${QA_SERVER_LOG:-/tmp/qa-server.log}" 2>/dev/null
 if grep -nE "TypeError|ReferenceError|SyntaxError|RangeError|SqliteError|Unhandled|uncaught" "$DIR/server.log" | grep -q .; then
   echo "FAILED: program errors in the server log"; grep -nE -B2 -A6 "TypeError|ReferenceError|SyntaxError|RangeError|SqliteError|Unhandled|uncaught" "$DIR/server.log" | head -60; FAIL=1
 fi
-[ $FAIL -eq 0 ] && echo "QA passed" || echo "QA FAILED"
+[ $FAIL -eq 0 ] && echo "QA passed${SHARD:+ (group $SHARD of 4)}" || echo "QA FAILED"
 exit $FAIL

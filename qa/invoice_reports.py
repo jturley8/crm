@@ -1,7 +1,7 @@
 # Sales by client and Payments received: open, change period, export to Excel and CSV; invoice search shows why each invoice matched.
 import sys, zipfile, io
 from playwright.sync_api import sync_playwright
-B=sys.argv[1] if len(sys.argv)>1 else 'http://localhost:3951/'
+B=sys.argv[1] if len(sys.argv)>1 else __import__('os').environ.get('QA_BASE','http://localhost:3951').rstrip('/')+'/'
 with sync_playwright() as p:
     b=p.chromium.launch(); errs=[]
     ctx=b.new_context(viewport={'width':1360,'height':950},accept_downloads=True); pg=ctx.new_page()

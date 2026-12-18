@@ -1,10 +1,13 @@
 name: CI
 # On a pull request: the quick checks (security audit, lint, unit tests), a few minutes.
-# On main (after a merge, a push, or by hand) and every night: everything, including the full browser QA and the Docker
-# build; a merge only reaches staging after this full run passes.
+# On main (after a merge, a push, or by hand) and every night: everything, including the full browser QA, split into four
+# groups that run at the same time on their own fresh servers, and the Docker build. A merge only reaches staging after all
+# of it passes. A change that touches no app code (only docs, the licence or the custom-domain workflow) runs the quick
+# checks and doesn't deploy.
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'LICENSE', 'docs/**', '.github/workflows/custom-domain.yml']   # keep in step with NOT_APP below
   pull_request:
   workflow_dispatch:
   schedule:
@@ -15,9 +18,22 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    outputs:
+      app: ${{ steps.what.outputs.app }}
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 2 }
+      - name: Did this change touch the app?
+        id: what
+        env: { NOT_APP: '\.md$|^LICENSE$|^docs/|^\.github/workflows/custom-domain\.yml$' }
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then echo "app=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "${{ github.event_name }}" = schedule ] || ! git rev-parse -q --verify HEAD~1 >/dev/null; then echo "app=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only HEAD~1 HEAD)
+          echo "$changed"
+          if [ -n "$changed" ] && ! echo "$changed" | grep -qvE "$NOT_APP"; then echo "Only non-app files changed: quick checks only, no deploy."; echo "app=false" >> "$GITHUB_OUTPUT"
+          else echo "app=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
@@ -25,27 +41,56 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - run: npm run lint
       - run: npm test
-      - uses: actions/setup-python@v7
-        if: github.event_name != 'pull_request'
-        with: { python-version: '3.12' }
-      - run: pip install playwright && playwright install --with-deps chromium
-        if: github.event_name != 'pull_request'
-      - run: npm run qa
-        if: github.event_name != 'pull_request'
       - name: Docker image builds and starts
-        if: github.event_name != 'pull_request'
+        if: steps.what.outputs.app == 'true'
         run: |
           docker build -t crm-ci .
           docker run -d --name crm-ci -p 3000:3000 -e CRM_PASSWORD=testpassword123 crm-ci
           for i in $(seq 1 30); do curl -sf localhost:3000/api/me && break; sleep 1; done
           curl -sf localhost:3000/api/me
+  qa:
+    needs: check
+    if: needs.check.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4]
+    name: qa (group ${{ matrix.group }} of 4)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: .github/workflows/ci.yml }
+      - run: pip install playwright
+      - name: Cache the browser
+        id: browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}-v1
+      - name: Install the browser
+        run: |
+          if [ "${{ steps.browser.outputs.cache-hit }}" = true ]; then playwright install-deps chromium; else playwright install --with-deps chromium; fi
+      - run: npm run qa
+        env: { QA_SHARD: '${{ matrix.group }}/4' }
+  release:
+    needs: [check, qa]
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
       # a merge starts this run by hand (workflow_dispatch); GitHub doesn't chain workflows started that way, so start the deploy here
       - name: Deploy to staging after a merge passes everything
-        if: success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && needs.check.result == 'success' && needs.qa.result == 'success'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: gh workflow run deploy-staging.yml --ref main --repo "${{ github.repository }}"
       - name: Tell me when the nightly check fails
-        if: failure() && github.event_name == 'schedule'
+        if: github.event_name == 'schedule' && (needs.check.result == 'failure' || needs.qa.result == 'failure')
         continue-on-error: true
         uses: ./.github/actions/notify
         with:
@@ -54,7 +99,7 @@ jobs:
           message: Open GitHub, then Actions, then CI to see what broke.
           priority: high
       - name: Tell me when a merge fails the full check (staging is not updated)
-        if: failure() && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && (needs.check.result == 'failure' || needs.qa.result == 'failure')
         continue-on-error: true
         uses: ./.github/actions/notify
         with:
