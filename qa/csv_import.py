@@ -1,6 +1,6 @@
 import sys, tempfile, os
 from playwright.sync_api import sync_playwright
-B=sys.argv[1] if len(sys.argv)>1 else 'http://localhost:3951/'
+B=sys.argv[1] if len(sys.argv)>1 else __import__('os').environ.get('QA_BASE','http://localhost:3951').rstrip('/')+'/'
 csv="First Name,Last Name,Company,Email,Work Email 2,Mobile Phone,Office Phone,Website,Job Title\nAnna,Import,Acme CSV,anna@csv.example,anna.work@csv.example,212-555-0101,212-555-0102,https://anna.example,CFO\nBen,Import,Acme CSV,ben@csv.example;ben2@csv.example,,212-555-0103,,,CTO\n"
 f=os.path.join(tempfile.mkdtemp(),'people.csv'); open(f,'w').write(csv)
 with sync_playwright() as p:

@@ -3,7 +3,7 @@
 # command palette are opened. Nothing may run: the text must show as text.
 import sys, re, json
 from playwright.sync_api import sync_playwright
-B=(sys.argv[1] if len(sys.argv)>1 else 'http://localhost:3951/').rstrip('/')
+B=(sys.argv[1] if len(sys.argv)>1 else __import__('os').environ.get('QA_BASE','http://localhost:3951')).rstrip('/')
 X='"><img src=x onerror=__xss=1><svg onload=__xss=1>\'`${1}<b>'   # short enough for every field (some take 100 characters)
 hits=[]
 with sync_playwright() as pw:

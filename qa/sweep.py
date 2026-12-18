@@ -3,7 +3,7 @@
 # blank pages, "undefined" / "NaN" / "[object" shown to the user, broken images, form controls with no label, repeated ids.
 import sys, re
 from playwright.sync_api import sync_playwright
-B=(sys.argv[1] if len(sys.argv)>1 else 'http://localhost:3951/').rstrip('/')
+B=(sys.argv[1] if len(sys.argv)>1 else __import__('os').environ.get('QA_BASE','http://localhost:3951')).rstrip('/')
 SKIP=re.compile(r'#/(invoice|quote)/new|logout|#/company/new')
 def norm(h):
     h=h.split('#',1)[1] if '#' in h else h

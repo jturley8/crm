@@ -1,7 +1,7 @@
 # The assistant panel against a stand-in Claude API (qa/mock_claude.py, started by qa/run.sh)
 import sys, time
 from playwright.sync_api import sync_playwright
-B=sys.argv[1] if len(sys.argv)>1 else 'http://localhost:3951/'
+B=sys.argv[1] if len(sys.argv)>1 else __import__('os').environ.get('QA_BASE','http://localhost:3951').rstrip('/')+'/'
 def until(pg, js, t=10):
     end=time.time()+t
     while time.time()<end:

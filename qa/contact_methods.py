@@ -1,6 +1,6 @@
 import sys
 from playwright.sync_api import sync_playwright
-B=sys.argv[1] if len(sys.argv)>1 else 'http://localhost:3951/'
+B=sys.argv[1] if len(sys.argv)>1 else __import__('os').environ.get('QA_BASE','http://localhost:3951').rstrip('/')+'/'
 J="([u,b])=>fetch('/api'+u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json())"
 with sync_playwright() as p:
     b=p.chromium.launch(); errs=[]; pg=b.new_context(viewport={'width':1280,'height':900}).new_page(); pg.on('pageerror',lambda e:errs.append(str(e)))
