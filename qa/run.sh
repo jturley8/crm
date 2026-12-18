@@ -76,6 +76,7 @@ step list-filters listfilter.py
 step passkeys passkeys.py
 step domain-health domains.py
 step time-to-log timecapture.py
+step nav-pins navpins.py
 step full-sweep sweep.py
 step script-injection xss.py
 # the server's own log: a program error (a crash in a route, a bad query) fails the run even if every screen looked fine
