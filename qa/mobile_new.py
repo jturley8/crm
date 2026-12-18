@@ -30,8 +30,10 @@ with sync_playwright() as p:
     pg.set_viewport_size({'width':820,'height':1100}); pg.wait_for_timeout(300)
     tab=pg.evaluate("[document.body.classList.contains('mbar'), document.querySelector('#search').closest('#topbar')!==null, document.querySelector('#search').getBoundingClientRect().width>100]")
     print('tablet',tab); assert tab==[True,True,True], tab
-    # back to a wide screen: everything returns to the sidebar
+    # back to a wide screen: one header across the top with the logo, company, search, + New and account; the sidebar lists pages
     pg.set_viewport_size({'width':1280,'height':800}); pg.wait_for_timeout(300)
-    wide=pg.evaluate("[document.querySelector('#topbar').parentNode.id, document.querySelector('#brand').parentNode.id, document.querySelector('#quick').parentNode.id, document.body.classList.contains('mbar'), document.querySelector('#search').parentNode.id]")
-    print('wide',wide); assert wide==['pane','nav','nav',False,'nav'] and not pg.locator('.mbsearch').count(), wide
+    wide=pg.evaluate("[document.querySelector('#topbar').parentNode.id, document.querySelector('#brand').parentNode.id, document.querySelector('#quick').parentNode.id, document.body.classList.contains('mbar'), document.body.classList.contains('dhead'), document.querySelector('#search').parentNode.className, document.querySelector('#coSwitch').parentNode.id, document.querySelector('#timer').parentNode.id]")
+    print('wide',wide); assert wide==['shell','topbar','topbar',False,True,'dsearch','topbar','topbar'] and not pg.locator('.mbsearch').count(), wide
+    box=pg.evaluate("[document.querySelector('#topbar').getBoundingClientRect().width, innerWidth, document.querySelector('#nav').getBoundingClientRect().top, document.querySelector('#topbar').getBoundingClientRect().bottom]")
+    print('header box',box); assert abs(box[0]-box[1])<2 and abs(box[2]-box[3])<2, box
     print('ERRS',errs); assert not errs

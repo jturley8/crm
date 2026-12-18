@@ -1609,3 +1609,46 @@ details.menu .pop,.tbmenu .pop{border-radius:var(--radius);border:1px solid var(
 #brand .mk.mkimg{background:#fff!important;box-shadow:none!important}
 #brand .mk.mkimg.wide{width:auto!important;height:32px!important;max-width:170px;padding:0;border:0;border-radius:0!important;background:transparent!important}
 #brand.haswide>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* Wide screens: one header across the top (logo, company, search, timer, + New, account); the sidebar below lists only pages */
+@media (min-width:901px){
+  body.dhead #shell{width:100%;box-sizing:border-box;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:auto 1fr;align-items:start}
+  body.dhead #shell>#topbar{grid-column:1/-1;grid-row:1;position:sticky;top:0;z-index:32;display:flex;align-items:center;justify-content:flex-start;gap:12px;min-height:60px;padding:8px 20px 8px 16px;margin:0;background:var(--surface);border-bottom:1px solid var(--border);backdrop-filter:none}
+  body.dhead #shell>#nav{grid-column:1;grid-row:2;width:auto;position:sticky;top:var(--tbh,60px);height:calc(100vh - var(--tbh,60px));padding-top:12px}
+  body.dhead #pane{grid-column:2;grid-row:2;min-width:0}
+  body.dhead #topbar #brand{display:flex;align-items:center;gap:10px;flex:0 0 200px;min-width:0;padding:0 4px;margin:0;font-weight:700;font-size:15.5px;letter-spacing:-.01em;color:var(--text);cursor:pointer;border-radius:8px}
+  body.dhead #topbar #brand>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.dhead #topbar #brand:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  body.dhead #topbar #coSwitch{flex:0 0 auto;width:auto;max-width:200px;margin:0;height:auto}
+  body.dhead #topbar .dsearch{flex:0 1 460px;min-width:220px;margin-right:auto;position:relative;display:flex;align-items:center;gap:8px}
+  body.dhead #topbar #search{margin:0;width:100%}
+  body.dhead #topbar .dsearch .cmdkhint{flex:none;margin:0;white-space:nowrap}
+  body.dhead #topbar #results{position:absolute;left:0;right:auto;top:calc(100% + 6px);width:min(460px,calc(100vw - 24px));max-height:60vh;z-index:95}
+  body.dhead #topbar #areaTag{flex:0 1 auto;min-width:0}
+  body.dhead #topbar #areaTag>i,body.dhead #topbar #areaName{display:none}
+  body.dhead #topbar #timer{flex:none;display:flex;align-items:center;gap:8px;margin:0;padding:0;border:0;background:none;white-space:nowrap}
+  body.dhead #topbar #timer.hidden{display:none}
+  body.dhead #topbar #timer .run,body.dhead #topbar #timer .tbtns{display:flex;align-items:center;gap:6px}
+  body.dhead #topbar #timer .run{font-size:15px}
+  body.dhead #topbar #timer .tname{max-width:180px;margin:0;overflow:hidden;text-overflow:ellipsis}
+  body.dhead #topbar #timer .btn{height:38px;padding:0 12px;display:inline-flex;align-items:center}
+  body.dhead #topbar #quick{margin:0;flex:none;position:relative}
+  body.dhead #topbar #quick>summary{display:flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;line-height:1}
+  body.dhead #topbar #quick .pop{position:absolute;top:calc(100% + 8px);right:0;left:auto;min-width:220px;max-height:calc(100vh - 90px);overflow:auto;z-index:90}
+  body.dhead #topbar #userMenu{flex:none;margin:0}
+  body.dhead #topbar #userMenu .pop{right:0;left:auto}
+}
+@media (min-width:901px) and (max-width:1180px){
+  body.dhead #topbar #brand{flex-basis:auto}body.dhead #topbar #brand>span{display:none}
+  body.dhead #topbar .dsearch .cmdkhint span{display:none}
+  body.dhead #topbar #timer .tname{display:none}
+}
+/* Pinned pages at the top of the sidebar */
+#pinBox .pinhead{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:650;color:var(--muted);padding:4px 10px 4px}
+#pinBox .pinhead .pinedit{background:none;border:0;padding:2px 6px;border-radius:6px;font:inherit;font-size:12.5px;font-weight:600;color:var(--accent-ink);cursor:pointer}
+#pinBox .pinadd{display:block;width:100%;text-align:left;background:none;border:1px dashed var(--border2);border-radius:var(--r-ctl,8px);padding:7px 10px;margin:0 0 8px;font:inherit;font-size:13.5px;color:var(--muted);cursor:pointer}
+#pinBox .pinadd:hover,#pinBox .pinhead .pinedit:hover{color:var(--accent-ink);border-color:var(--accent)}
+#pinBox .pinedit:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#pinBox:has(a.pin){padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--border)}
+body.mbar #pinBox{display:none}
+body.mbar.navsheet #pinBox{display:block;grid-column:1/-1}
