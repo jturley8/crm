@@ -22,6 +22,7 @@ function applyTheme() {
   const m = getPref('theme', 'system'), dark = m === 'dark' || (m === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.style.setProperty('--accent', getPref('accent', '#0a7f55'));
+  document.documentElement.dataset.contrast = ['soft', 'strong'].includes(getPref('contrast', '')) ? getPref('contrast', '') : 'standard';
   document.querySelectorAll('#userPop [data-theme]').forEach(b => { b.classList.toggle('on', b.dataset.theme === m); b.setAttribute('aria-pressed', b.dataset.theme === m); });
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
@@ -1599,6 +1600,7 @@ async function settingsView(tab) {
   <div class="setcol">
   ${true ? `<section class="sset" id="s-general" role="tabpanel" aria-labelledby="t-general" ${setTab==='general'?'':'hidden'}><h2>General</h2><p class="muted sd">How the app looks for you, and your own account.</p>
   <div class="card"><h3>Appearance</h3><div class="field"><label>Theme</label><div class="seg" id="modeSeg">${[['light', 'Light'], ['dark', 'Dark'], ['system', 'Match system']].map(([v, l]) => `<button data-mode="${v}" class="${v === mode ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="field"><label id="contrastL">Contrast</label><div class="seg" id="contrastSeg" role="group" aria-labelledby="contrastL">${[['soft', 'Soft'], ['standard', 'Standard'], ['strong', 'Strong']].map(([v, l]) => `<button type="button" data-contrast="${v}" aria-pressed="${v === document.documentElement.dataset.contrast}" class="${v === document.documentElement.dataset.contrast ? 'on' : ''}">${l}</button>`).join('')}</div><p class="muted" style="margin:6px 0 0;font-size:13px">How strongly cards, fields and labels stand out. Strong is easiest to read; Soft is the gentlest.</p></div>
     <div class="field"><label>Accent colour</label><div class="swatches" id="swatches">${ACCENTS.map(([c, n]) => `<button class="sw ${c === acc ? 'on' : ''}" data-accent="${c}" title="${n}" style="background:${c}"></button>`).join('')}<input type="color" id="customAccent" value="${acc}" title="Custom colour"></div></div>
     <p class="muted">Saved in this browser only. This changes the app, not your invoices.</p></div>
   <div class="card" id="aboutCard"><h3>About this CRM</h3><div class="kv" id="aboutKv"><div>Version</div><div>Loading…</div></div><p><button type="button" class="btn sm" id="aboutCopy">Copy details</button></p></div>
@@ -1654,6 +1656,7 @@ async function settingsView(tab) {
   if (!S.smtp_enabled) dot('email', 'Email is not connected yet');
   if (ME.is_admin) get('/backups/drive', true).then(d => { if (d.targets.some(t => t.last_ok === false)) dot('data', 'A Google Drive backup failed'); }).catch(() => { });
   $('#modeSeg').onclick = e => { if (e.target.dataset.mode) { setPref('theme', e.target.dataset.mode); applyTheme(); settingsView(); } };
+  $('#contrastSeg').onclick = e => { const v = e.target.closest('[data-contrast]')?.dataset.contrast; if (v) { setPref('contrast', v); applyTheme(); settingsView(); } };
   $('#swatches').onclick = e => { if (e.target.dataset.accent) { setPref('accent', e.target.dataset.accent); applyTheme(); settingsView(); } };
   $('#customAccent').oninput = e => { setPref('accent', e.target.value); applyTheme(); };
   if ($('#mileCard')) $('#mileCard').onchange = guard(async () => { await put('/settings', { mileage_rate: Math.round((parseFloat($('#mileRate').value) || 0) * 100), mileage_unit: $('#mileUnit').value }); S = await get('/settings'); toast('Saved'); });
