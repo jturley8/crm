@@ -81,11 +81,5 @@
       if (!w || t.offsetWidth <= w + 1) return;
       if (phone && !t.closest('form,.sheetgrid,.lines,.alloc') && !t.querySelector('[colspan],input,select,textarea')) { label(t); t.classList.add('stack'); } else t.classList.add('tw'); }); };
   const fitSoon = () => { if (!fitQ) fitQ = requestAnimationFrame(fit); };
-  if (main) {
-    new MutationObserver(fitSoon).observe(main, { childList: true, subtree: true }); window.addEventListener('resize', fitSoon);
-    // a table can also widen after it is drawn (fonts arriving, columns filled in later): check again when one changes size
-    if (window.ResizeObserver) { const ro = new ResizeObserver(fitSoon), seen = new WeakSet();
-      new MutationObserver(() => main.querySelectorAll('table').forEach(t => { if (!seen.has(t)) { seen.add(t); ro.observe(t); } })).observe(main, { childList: true, subtree: true }); }
-    if (document.fonts) { document.fonts.addEventListener('loadingdone', fitSoon); document.fonts.ready.then(fitSoon); }
-  }
+  if (main) { new MutationObserver(fitSoon).observe(main, { childList: true, subtree: true }); window.addEventListener('resize', fitSoon); }
 })();
