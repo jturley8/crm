@@ -484,54 +484,60 @@ function recentPanel(rows) {
 async function dashboard() {
   const [d, setup, recent] = await Promise.all([get('/dashboard'), ME.is_admin ? get('/setup-status', true).catch(() => null) : null, can('contacts') ? get('/activities?recent=1', true).catch(() => []) : []]);
   const todo = setup && !setup.dismissed && setup.steps.some(x => !x.done) ? setup : null;
-  const hr=new Date().getHours(), hi=(hr<12?'Good morning':hr<18?'Good afternoon':'Good evening')+(ME.first_name?', '+esc(ME.first_name):'');
-  const dsub=([d.overdue_invoices.length?plural(d.overdue_invoices.length,'overdue invoice','overdue invoices'):'', d.followups_due?plural(d.followups_due,'follow-up','follow-ups')+' due':'', d.active_projects?plural(d.active_projects,'active project','active projects'):'']).filter(Boolean).join(' · ') || 'Nothing urgent right now.';
-  view(`<div class="bar"><div class="grow"><h1>${hi}</h1><div class="psub">${dsub}</div></div></div>
-  ${moneyStrip(d)}
+  const hr = new Date().getHours(), hi = (hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + (ME.first_name ? ', ' + esc(ME.first_name) : '');
+  const items = todayItems(d);
+  const urgent = items.filter(i => i[0] !== 'mute').length;
+  const dsub = urgent ? plural(urgent, 'thing needs', 'things need') + ' you today.' : 'Nothing needs you today.';
+  view(`<div class="dash">
+  <div class="bar"><div class="grow"><h1>${hi}</h1><div class="psub">${dsub}</div></div></div>
   ${todo && todo.steps.some(x => x.done) ? setupLine(todo) : todo ? `<div class="card setup"><div class="bar"><h3 class="grow">Get set up <small class="muted">${todo.steps.filter(x => x.done).length} of ${todo.steps.length} done</small></h3><button class="btn sm primary" id="setupGo">Start guided setup</button> <span class="link" id="setupX">Hide</span></div>${todo.steps.map(x => `<div class="step ${x.done ? 'done' : ''}"><span class="tick">${x.done ? '✓' : ''}</span>${x.done ? `<span>${esc(x.label)}</span>` : `<a href="${x.href}">${esc(x.label)}</a>`}</div>`).join('')}</div>` : ''}
-  <div class="two dashtop">${agingPanel(d)}${attentionStrip(d)}</div>
-  <div class="two wide dashcols"><div>${followupsPanel(d.tasks)}</div>
-  <div>${recentPanel(recent)}</div></div>
-  <h2>Recent invoices</h2>${invTable(d.recent)}
-  ${d.pipeline && d.pipeline.open ? '<h2>Leads</h2>' + pipelineStrip(d.pipeline) : ''}`);
+  <div class="dtop">${todayPanel(items)}${moneyPanel(d)}</div>
+  <div class="dlower"><div>${followupsPanel(d.tasks)}</div><div>${recentPanel(recent)}</div></div>
+  </div>`);
   if ($('#setupGo')) { $('#setupGo').onclick = guard(setupWizard); if (!todo.steps.some(x => x.done) && !getPref('wizardSeen', '')) { setPref('wizardSeen', '1'); guard(setupWizard)(); } }
   if ($('#setupX')) $('#setupX').onclick = guard(async () => { await post('/setup-status/dismiss'); dashboard(); });
-  $('#main').onchange = guard(async e => { if (e.target.dataset.done) { await put('/activities/' + e.target.dataset.done, { done: 1 }); dashboard(); } });
+  $('#main').onchange = guard(async e => { if (e.target.dataset.done) { await put('/activities/' + e.target.dataset.done, { done: e.target.checked ? 1 : 0 }); dashboard(); } });
   refreshBadge();
 }
-// the three figures that matter: owed, overdue, received this month (each currency on its own line, the biggest first)
-function moneyStrip(d) {
+// money at a glance: owed, overdue, received this month. Each currency on its own line, the biggest first, with one line of context
+function moneyPanel(d) {
   if (!d.outstanding) return '';
   const curs = o => Object.entries(o || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
-  const col = (label, o, bad) => { const l = curs(o); return `<div><span>${label}</span>${l.length ? l.map(([c, v], k) => `<b class="${k ? 'sub' : ''}${bad ? ' bad' : ''}">${money(v, c)}</b>`).join('') : '<b class="zero">Nothing</b>'}</div>`; };
-  const mon = new Date().toLocaleDateString(appLocale(), { month: 'long' });
-  return `<div class="sumstrip moneystrip">${col('Owed to you', d.outstanding)}${col('Overdue', d.overdue, true)}${col('Received in ' + mon, d.paid_this_month)}</div>`;
+  const L = appLocale(), short = iso => new Date(iso + 'T00:00:00').toLocaleDateString(L, { month: 'short', day: 'numeric' });
+  const tile = (label, o, href, note, bad) => { const l = curs(o); return `<a class="dmt" href="${href}"><span class="dml">${label}</span>${l.length ? l.map(([c, v], k) => `<b class="${k ? 'sub' : ''}${bad ? ' bad' : ''}">${money(v, c)}</b>`).join('') : `<b class="zero">${label === 'Owed to you' ? 'Nothing' : label === 'Overdue' ? 'Nothing' : 'Nothing yet'}</b>`}<span class="dmn">${esc(note)}</span></a>`; };
+  const oc = d.open_count || 0, od = d.overdue_count || 0;
+  const owedNote = !oc ? 'No unpaid invoices' : plural(oc, 'invoice') + (d.next_due ? ', next due ' + short(d.next_due) : od === oc ? ', all late' : '');
+  const lateNote = !od ? 'All invoices on time' : plural(od, 'invoice') + ' late' + (d.oldest_late_days ? `, oldest ${plural(d.oldest_late_days, 'day')}` : '');
+  const mon = new Date().toLocaleDateString(L, { month: 'long' });
+  const paidNote = curs(d.paid_this_month).length ? 'Payments since ' + mon + ' 1' : 'Payments show here when they arrive';
+  return `<section class="dmoney" aria-labelledby="dmH"><div class="bar"><h2 class="grow" id="dmH">Money</h2>${can('invoices') ? '<a href="#/invoices">All invoices</a>' : ''}</div>
+    <div class="card dmtiles">${tile('Owed to you', d.outstanding, '#/invoices', owedNote)}${tile('Overdue', d.overdue, '#/invoices?status=overdue', lateNote, true)}${tile('Received in ' + mon, d.paid_this_month, '#/reports', paidNote)}</div></section>`;
 }
-// who owes what, by how late it is: one bar per currency
-function agingPanel(d) {
-  const a = Object.entries(d.aging || {}).filter(([, v]) => v.current + v.d30 + v.d60 + v.d90 > 0);
-  if (!d.outstanding) return '';
-  const K = [['current', 'Not due yet'], ['d30', '1 to 30 days late'], ['d60', '31 to 60'], ['d90', 'Over 60']];
-  return `<div><h2>Who owes what, by age</h2><div class="card aging">${a.length ? a.map(([c, v]) => { const tot = v.current + v.d30 + v.d60 + v.d90;
-    return `<div class="agerow"><div class="agehead"><span>${c}</span><span class="num">${money(tot, c)}</span></div><div class="agebar2" role="img" aria-label="${esc(K.filter(([k]) => v[k]).map(([k, l]) => `${l}: ${money(v[k], c)}`).join(', '))}">${K.map(([k]) => v[k] ? `<i class="${k}" style="width:${(v[k] / tot * 100).toFixed(2)}%" title="${esc(money(v[k], c))}"></i>` : '').join('')}</div></div>`; }).join('')
-    + `<div class="agekey">${K.map(([k, l]) => `<span><i class="${k}"></i>${l}</span>`).join('')}</div>` : '<p class="muted">Nobody owes you anything right now.</p>'}</div></div>`;
-}
-function attentionStrip(d) {
-  const od = d.overdue_invoices.length, fu = d.followups_due || 0, ub = +d.unbilled_hours.toFixed(1), dr = d.drafts || 0;
+// everything that needs you, most urgent first: what it is, why it matters, and one button to deal with it
+function todayItems(d) {
+  const od = d.overdue_invoices.length ? (d.overdue_count || d.overdue_invoices.length) : 0, fu = d.followups_due || 0, ub = +(d.unbilled_hours || 0).toFixed(1), dr = d.drafts || 0, p = d.pipeline || {};
   const items = [
-    od && ['bad', plural(od, 'overdue invoice', 'overdue invoices'), '#/invoices?status=overdue', 'Chase payment'],
-    fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due today or overdue', '#/tasks', 'Open tasks'],
-    (d.time_to_log || 0) > 0 && ['info', plural(d.time_to_log, 'meeting or email', 'meetings and emails') + ' to log as time', '#/time/capture', 'Review'],
-    ub > 0 && ['info', ub + ' unbilled hours', can('invoices', 'edit') ? '#/month-end' : '#/projects?unbilled=1', 'Bill them'],
-    (d.project_tasks_due || 0) > 0 && ['warn', plural(d.project_tasks_due, 'project task') + ' due today or overdue', '#/tasks', 'Open tasks'],
-    (d.low_blocks || []).length > 0 && [d.low_blocks.some(b => b.used_up) ? 'bad' : 'warn', d.low_blocks.length === 1 ? `${d.low_blocks[0].client}: prepaid hours ${d.low_blocks[0].used_up ? 'used up' : 'running low'}` : plural(d.low_blocks.length, 'block') + ' of prepaid hours running low', '#/contact/' + d.low_blocks[0].contact_id, 'Top up'],
-    (d.over_budget || []).length > 0 && [d.over_budget.some(b => b.budget_state === 'over') ? 'bad' : 'warn', plural(d.over_budget.length, 'project') + ' near or over budget', '#/projects?budget=1', 'Review'],
-    d.secure_signin === false && ['warn', 'Your sign-in has no second step', '#/account', 'Add a passkey'],
-    (d.domain_problems || 0) > 0 && ['bad', plural(d.domain_problems, 'client domain') + ' with a serious problem', '#/domains', 'Review'],
-    dr && ['mute', plural(dr, 'draft invoice', 'draft invoices'), '#/invoices?status=draft', 'Review and send']
+    od && ['bad', plural(od, 'invoice is', 'invoices are') + ' overdue', d.oldest_late_days ? `The oldest is ${plural(d.oldest_late_days, 'day')} late` : 'Past their due date', '#/invoices?status=overdue', 'Chase payment'],
+    (d.domain_problems || 0) > 0 && ['bad', plural(d.domain_problems, 'client domain has', 'client domains have') + ' a serious problem', 'Found in the latest domain check', '#/domains', 'Review domains'],
+    (d.low_blocks || []).length > 0 && [d.low_blocks.some(b => b.used_up) ? 'bad' : 'warn', d.low_blocks.length === 1 ? `${d.low_blocks[0].client}: prepaid hours ${d.low_blocks[0].used_up ? 'used up' : 'running low'}` : plural(d.low_blocks.length, 'block') + ' of prepaid hours running low', 'Top up before more work is done', '#/contact/' + d.low_blocks[0].contact_id, 'Top up'],
+    (d.over_budget || []).length > 0 && [d.over_budget.some(b => b.budget_state === 'over') ? 'bad' : 'warn', plural(d.over_budget.length, 'project is', 'projects are') + ' near or over budget', 'Time logged against the agreed budget', '#/projects?budget=1', 'Review'],
+    fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due today or overdue', 'Calls, emails and notes you planned', '#/tasks', 'Open follow-ups'],
+    (d.project_tasks_due || 0) > 0 && ['warn', plural(d.project_tasks_due, 'project task') + ' due today or overdue', 'On your active projects', '#/tasks', 'Open tasks'],
+    (p.overdue || 0) > 0 && ['warn', plural(p.overdue, 'lead has', 'leads have') + ' a late next step', 'The date you set has passed', '#/leads', 'Open leads'],
+    (p.no_next_step || 0) > 0 && ['warn', plural(p.no_next_step, 'lead has', 'leads have') + ' no next step', 'Add a follow-up so it doesn\'t go cold', '#/leads', 'Open leads'],
+    d.secure_signin === false && ['warn', 'Your sign-in has no second step', 'A passkey keeps your account safe if your password leaks', '#/account', 'Add a passkey'],
+    (p.new_unseen || 0) > 0 && ['info', plural(p.new_unseen, 'new lead'), 'Not looked at yet', '#/leads', 'Open leads'],
+    (d.time_to_log || 0) > 0 && ['info', plural(d.time_to_log, 'meeting or email', 'meetings and emails') + ' to log as time', 'From your calendar and email', '#/time/capture', 'Review'],
+    ub > 0 && ['info', ub + ' unbilled hours', 'Ready to go on invoices', can('invoices', 'edit') ? '#/month-end' : '#/projects?unbilled=1', 'Bill them'],
+    dr && ['mute', plural(dr, 'draft invoice', 'draft invoices'), 'Not sent yet', '#/invoices?status=draft', 'Review and send']
   ].filter(Boolean);
-  if (!items.length) return '<div><h2>Needs you today</h2><div class="card attnlist"><p class="muted" style="margin:0">All caught up. Nothing overdue, unbilled or waiting on you.</p></div></div>';
-  return `<div><h2>Needs you today</h2><ul class="card attnlist">${items.map(i => `<li class="${i[0]}"><span>${esc(i[1])}</span><a href="${i[2]}">${i[3]}</a></li>`).join('')}</ul></div>`;
+  const rank = { bad: 0, warn: 1, info: 2, mute: 3 };
+  return items.sort((a, b) => rank[a[0]] - rank[b[0]]);
+}
+function todayPanel(items) {
+  return `<section class="dtoday" aria-labelledby="dtH"><div class="bar"><h2 class="grow" id="dtH">Today</h2></div>${items.length
+    ? `<ul class="card attnlist todaylist">${items.map(i => `<li class="${i[0]}"><i class="tdot" aria-hidden="true"></i><span class="tw"><span class="tt">${esc(i[1])}</span><span class="td">${esc(i[2])}</span></span><a class="btn sm" href="${i[3]}">${esc(i[4])}</a></li>`).join('')}</ul>`
+    : '<div class="card attnlist todaylist"><p class="muted" style="margin:0;padding:16px 20px">All caught up. Nothing overdue, unbilled or waiting on you.</p></div>'}</section>`;
 }
 function invTable(rows, emptyMsg = 'No invoices yet', pick = false) {
   if (!rows.length) return `<div class="empty">${emptyMsg}</div>`;

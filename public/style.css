@@ -1652,3 +1652,38 @@ details.menu .pop,.tbmenu .pop{border-radius:var(--radius);border:1px solid var(
 #pinBox:has(a.pin){padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--border)}
 body.mbar #pinBox{display:none}
 body.mbar.navsheet #pinBox{display:block;grid-column:1/-1}
+
+/* Dashboard: Today first, then money, then what's coming up and recent activity.
+   The layout follows the space it has (container queries), not the window: narrow stacks, wide sits side by side. */
+.dash{container-type:inline-size;display:flex;flex-direction:column;gap:22px;max-width:1600px}
+.dash>.bar{margin-bottom:0}
+.dash h2{margin:0}
+.dtop,.dlower{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;align-items:start}
+.dtop>section,.dlower>div{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dash .dtop .bar,.dash .dlower .bar{margin:0!important}
+.dash>.setupline,.dash>.card.setup{margin:0}
+.dlower .card,.dlower .empty{margin:0}
+@container (min-width:760px){ .dlower{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@container (min-width:1240px){
+  .dtop{grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr)}
+  .dtop .dmtiles{grid-template-columns:minmax(0,1fr)}
+}
+/* Today */
+.todaylist li{max-width:none!important;display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 20px!important;font-weight:400!important}
+.todaylist .tdot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.todaylist li.bad .tdot{background:var(--bad,#c2321f)}.todaylist li.warn .tdot{background:#d98a12}.todaylist li.info .tdot{background:var(--accent)}.todaylist li.mute .tdot{background:var(--border2,#c9d1cd)}
+.todaylist .tw{display:flex;flex-direction:column;min-width:0}
+.todaylist .tt{font-size:15.5px;font-weight:600;color:var(--text)!important}
+.todaylist .td{font-size:13.5px;color:var(--muted)!important;font-weight:400}
+.todaylist li a.btn{white-space:nowrap;font-weight:600}
+@container (max-width:520px){ .todaylist li{grid-template-columns:auto minmax(0,1fr)}.todaylist li a.btn{grid-column:2;justify-self:start} }
+/* Money tiles: as many across as fit, each at least 210px */
+.dmtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1px;background:var(--line)!important;padding:0!important;overflow:hidden}
+.dmt{display:flex;flex-direction:column;gap:2px;padding:18px 22px;background:var(--surface);color:var(--text);text-decoration:none;font-weight:400;min-width:0}
+.dmt:hover{background:var(--hover,#f3f6f4);text-decoration:none}
+.dmt .dml{font-size:13px;color:var(--muted);font-weight:500}
+.dmt b{font-size:26px;font-weight:700;letter-spacing:-.01em;line-height:1.25;color:var(--text)}
+.dmt b.sub{font-size:17px;font-weight:650}
+.dmt b.bad{color:var(--bad-fg,#a3261b)}
+.dmt b.zero{color:var(--muted)}
+.dmt .dmn{font-size:13.5px;color:var(--muted);margin-top:2px}
