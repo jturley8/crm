@@ -32,8 +32,9 @@ with sync_playwright() as p:
     print('tablet',tab); assert tab==[True,True,True], tab
     # back to a wide screen: one header across the top with the logo, company, search, + New and account; the sidebar lists pages
     pg.set_viewport_size({'width':1280,'height':800}); pg.wait_for_timeout(300)
-    wide=pg.evaluate("[document.querySelector('#topbar').parentNode.id, document.querySelector('#brand').parentNode.id, document.querySelector('#quick').parentNode.id, document.body.classList.contains('mbar'), document.body.classList.contains('dhead'), document.querySelector('#search').parentNode.className, document.querySelector('#coSwitch').parentNode.id, document.querySelector('#timer').parentNode.id]")
+    wide=pg.evaluate("[document.querySelector('#topbar').parentNode.id, document.querySelector('#brand').parentNode.id, document.querySelector('#quick').parentNode.id, document.body.classList.contains('mbar'), document.body.classList.contains('wideapp'), document.querySelector('#search').parentNode.className, document.querySelector('#coSwitch').parentNode.id, document.querySelector('#timer').parentNode.id]")
     print('wide',wide); assert wide==['shell','topbar','topbar',False,True,'dsearch','topbar','topbar'] and not pg.locator('.mbsearch').count(), wide
     box=pg.evaluate("[document.querySelector('#topbar').getBoundingClientRect().width, innerWidth, document.querySelector('#nav').getBoundingClientRect().top, document.querySelector('#topbar').getBoundingClientRect().bottom]")
+    assert pg.evaluate("getComputedStyle(document.body).display")=='block', 'the page itself must not become a flex row (a layout class clashing with another style did this once)'
     print('header box',box); assert abs(box[0]-box[1])<2 and abs(box[2]-box[3])<2, box
     print('ERRS',errs); assert not errs
