@@ -16,7 +16,7 @@
     coSw: coSw && spot(coSw), timer: timer && spot(timer) };
   const measure = () => document.documentElement.style.setProperty('--tbh', bar.offsetHeight + 'px');
   function restore() {   // every piece back where the page's HTML puts it
-    document.body.classList.remove('mbar', 'dhead');
+    document.body.classList.remove('mbar', 'wideapp');
     const box = bar.querySelector('.mbsearch,.dsearch'), hint = document.getElementById('cmdkHint');
     home.bar.after(bar); home.brand.after(brand); home.quick.after(quick);
     if (search && results) { home.search.after(search); home.results.after(results); if (hint) search.after(hint); }
@@ -35,7 +35,7 @@
       if (coSw) { bar.insertBefore(coSw, at); at = coSw.nextSibling; }
       if (search && results) { const box = document.createElement('div'); box.className = 'dsearch'; const hint = document.getElementById('cmdkHint'); box.append(search); if (hint) box.append(hint); box.append(results); bar.insertBefore(box, at); }
       if (timer) bar.insertBefore(timer, quick);
-      document.body.classList.add('dhead');
+      document.body.classList.add('wideapp');
     }
     requestAnimationFrame(measure);
   }
