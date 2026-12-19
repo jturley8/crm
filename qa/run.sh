@@ -78,6 +78,7 @@ step domain-health domains.py
 step time-to-log timecapture.py
 step nav-pins navpins.py
 step dashboard-today dashboard_today.py
+step idle-and-slow-clicks idle_and_slow_clicks.py
 step full-sweep sweep.py
 step script-injection xss.py
 # the server's own log: a program error (a crash in a route, a bad query) fails the run even if every screen looked fine
