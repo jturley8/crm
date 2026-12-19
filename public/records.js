@@ -34,10 +34,12 @@
       }
     }
     const edit = bar.querySelector(':scope > #edit'), prim = [...bar.querySelectorAll(':scope > .btn.primary, :scope > a.btn.primary')];
-    if (more) bar.append(more);
-    prim.forEach(p => bar.append(p));                             // order: Edit, More, main action
-    if (edit && more) bar.insertBefore(edit, more);
-    bar.classList.add('rechead');
+    // order: Edit, More, main action. Move them only when they are out of order: moving an element counts as a change,
+    // and this runs on every change, so re-appending ones already in place looped forever (about 1,600 times a second)
+    // and swapped the buttons out between a mouse press and its release, so clicks never landed.
+    const want = (more ? [edit, more] : []).filter(Boolean).concat(prim), tail = [...bar.children].slice(-want.length);
+    if (want.some((el, i) => tail[i] !== el)) for (const el of want) bar.append(el);
+    if (!bar.classList.contains('rechead')) bar.classList.add('rechead');
   }
   // empty fields in a details card: hidden, with "Add …" links (open Edit) instead
   function details() {
