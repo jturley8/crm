@@ -1706,3 +1706,20 @@ input[aria-invalid=true],select[aria-invalid=true],textarea[aria-invalid=true],.
 .field.cb label{font-weight:500}
 .card h3,.card>h2,.card .bar>h3{font-weight:700}
 .kv>div:nth-child(odd){color:var(--muted)}
+
+/* Sidebar with more pop: every page has its own icon colour (each at least 3:1 against white, lighter in the dark theme);
+   the page you're on is tinted in its colour with bold text; group names are darker. */
+#nav a[href][href="#/"]{--lk:#0a7f55!important}
+#nav a[href][href="#/contacts"]{--lk:#0284c7!important}#nav a[href][href="#/prospects"]{--lk:#e11d48!important}#nav a[href][href="#/leads"]{--lk:#ea580c!important}
+#nav a[href][href="#/tasks"]{--lk:#0d9488!important}#nav a[href][href="#/emails"]{--lk:#4f46e5!important}#nav a[href][href="#/domains"]{--lk:#4d7c0f!important}
+#nav a[href][href="#/projects"]{--lk:#7c3aed!important}#nav a[href][href="#/time"]{--lk:#c2410c!important}
+#nav a[href][href="#/invoices"]{--lk:#059669!important}#nav a[href][href="#/quotes"]{--lk:#db2777!important}#nav a[href][href="#/recurring"]{--lk:#0891b2!important}
+#nav a[href][href="#/expenses"]{--lk:#b45309!important}#nav a[href][href="#/products"]{--lk:#c026d3!important}#nav a[href][href="#/reports"]{--lk:#2563eb!important}
+#nav a[href][href="#/companies"]{--lk:#9333ea!important}#nav a[href][href="#/settings"]{--lk:#64748b!important}#nav a[href][href="#/users"]{--lk:#64748b!important}
+[data-theme=dark] #nav a[href]{--lkd:color-mix(in srgb,var(--lk) 62%,#fff)}
+#nav a::before{opacity:1!important;background:var(--lkd,var(--lk))!important}
+#nav a{color:color-mix(in srgb,var(--text) 82%,var(--nav))}
+#nav a:hover{background:color-mix(in srgb,var(--lkd,var(--lk)) 9%,transparent)!important;color:var(--text)}
+#nav a.on,#nav a[aria-current=page]{background:color-mix(in srgb,var(--lkd,var(--lk)) 13%,var(--nav))!important;color:color-mix(in srgb,var(--lkd,var(--lk)) 62%,var(--text))!important;font-weight:650}
+#nav .navgrp,#pinBox .pinhead>span{color:color-mix(in srgb,var(--text) 70%,var(--nav));font-weight:650}
+body.wideapp #shell>#nav{box-shadow:1px 0 0 var(--border)}
