@@ -16,7 +16,9 @@ with sync_playwright() as p:
             pg.goto(B+u); pg.wait_for_timeout(900)
             n=pg.evaluate("new Promise(r=>{let n=0;const mo=new MutationObserver(m=>n+=m.length);mo.observe(document.body,{childList:true,subtree:true,attributes:true});setTimeout(()=>{mo.disconnect();r(n)},800)})")
             print(W,u,'idle changes',n); assert n<20, (W,u,'page keeps changing while idle',n)
-            ov=pg.evaluate("document.documentElement.scrollWidth-innerWidth"); assert ov<=1, (W,u,'page wider than the window',ov)
+            ov=pg.evaluate("document.documentElement.scrollWidth-innerWidth")
+            if ov>1: print('too wide:', pg.evaluate("""(()=>{const W=innerWidth,o=[];for(const e of document.querySelectorAll('body *')){const r=e.getBoundingClientRect();if(r.right>W+1&&r.width>0&&getComputedStyle(e).position!=='fixed')o.push([e.tagName+'#'+e.id+'.'+String(e.className).slice(0,40),Math.round(r.left),Math.round(r.right),(e.textContent||'').trim().slice(0,40)])}return o.slice(0,8)})()"""))
+            assert ov<=1, (W,u,'page wider than the window',ov)
         def slow(sel):
             b=pg.locator(sel).first.bounding_box(); pg.mouse.move(b['x']+b['width']/2,b['y']+b['height']/2); pg.mouse.down(); pg.wait_for_timeout(150); pg.mouse.up(); pg.wait_for_timeout(500)
         for u in ['#/contact/2','#/organization/1']:
