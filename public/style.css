@@ -1723,3 +1723,14 @@ input[aria-invalid=true],select[aria-invalid=true],textarea[aria-invalid=true],.
 #nav a.on,#nav a[aria-current=page]{background:color-mix(in srgb,var(--lkd,var(--lk)) 13%,var(--nav))!important;color:color-mix(in srgb,var(--lkd,var(--lk)) 62%,var(--text))!important;font-weight:650}
 #nav .navgrp,#pinBox .pinhead>span{color:color-mix(in srgb,var(--text) 70%,var(--nav));font-weight:650}
 body.wideapp #shell>#nav{box-shadow:1px 0 0 var(--border)}
+
+/* Contrast (Settings › General › Appearance): Soft, Standard (the default, set above) or Strong. Saved in this browser. */
+[data-contrast=soft]:not([data-theme=dark]){--bg:#f5f7f6;--border:#e4e8e6;--border2:#d2d9d6;--field-border:#b4bfba;--muted:#5d6b65;--shadow:0 1px 0 #14201b08}
+[data-contrast=strong]:not([data-theme=dark]){--bg:#e8ede9;--border:#bec8c3;--border2:#a5b1ab;--field-border:#6b7973;--muted:#3d4a45;
+  --shadow:0 1px 2px rgba(20,32,27,.09),0 4px 14px rgba(20,32,27,.07)}
+[data-theme=dark][data-contrast=soft]{--border:#22302b;--border2:#2f403a;--field-border:#3e5048;--muted:#93a39b}
+[data-theme=dark][data-contrast=strong]{--border:#3b4d45;--border2:#506560;--field-border:#7a8d84;--muted:#b9c6c0}
+[data-contrast=strong] .card{border-width:1.5px}
+[data-contrast=strong] input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),[data-contrast=strong] select,[data-contrast=strong] textarea{border-width:1.5px}
+[data-contrast=strong] .field label{font-weight:650}
+[data-contrast=soft] .field label{color:var(--muted);font-weight:550}
