@@ -20,6 +20,9 @@ api.get('/dashboard', wrap((req, res) => {
     aging: (() => { const t = today(), o = {}; for (const i of open) { const late = Math.round((Date.parse(t) - Date.parse(i.due_date)) / 864e5), a = o[i.currency] ??= { current: 0, d30: 0, d60: 0, d90: 0 };   // what's owed, by how late it is
       a[late <= 0 ? 'current' : late <= 30 ? 'd30' : late <= 60 ? 'd60' : 'd90'] += i.balance; } return o; })(),
     overdue_invoices: open.filter(i => i.display_status === 'overdue').slice(0, 8),
+    open_count: open.length, overdue_count: open.filter(i => i.display_status === 'overdue').length,   // the money tiles' second lines
+    next_due: open.filter(i => i.display_status !== 'overdue').map(i => i.due_date).filter(Boolean).sort()[0] || null,
+    oldest_late_days: Math.max(0, ...open.filter(i => i.display_status === 'overdue' && i.due_date).map(i => Math.round((Date.parse(today()) - Date.parse(i.due_date)) / 864e5))),
     drafts: inv.filter(i => i.status === 'draft').length,
     active_projects: !can(u, 'projects') ? 0 : db.prepare("SELECT COUNT(*) n FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.status='active' AND (? IS NULL OR c.company_id=?)").get(co, co).n,
     unbilled_hours: !can(u, 'time') ? 0 : db.prepare('SELECT COALESCE(SUM(t.hours),0) h FROM time_entries t JOIN projects p ON p.id=t.project_id JOIN contacts c ON c.id=p.contact_id WHERE t.billed_invoice_id IS NULL AND p.billing<>\'fixed\' AND (? IS NULL OR c.company_id=?)').get(co, co).h,
