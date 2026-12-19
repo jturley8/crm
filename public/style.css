@@ -1691,3 +1691,18 @@ body.mbar.navsheet #pinBox{display:block;grid-column:1/-1}
 .dmt b.bad{color:var(--bad-fg,#a3261b)}
 .dmt b.zero{color:var(--muted)}
 .dmt .dmn{font-size:13.5px;color:var(--muted);margin-top:2px}
+
+/* Crisper look: cards lift off the page and fields are easy to see.
+   Fields get their own border colour (at least 3:1 against the page, as WCAG asks of form controls); labels are dark, not grey. */
+:root:not([data-theme=dark]){--bg:#edf1ef;--border:#d3dbd7;--border2:#bcc6c1;--field-border:#929f99;--muted:#4f5d57;
+  --shadow:0 1px 2px rgba(20,32,27,.06),0 3px 10px rgba(20,32,27,.05)}
+[data-theme=dark]{--border:#2b3a34;--border2:#3c4f47;--field-border:#5b6f66;--muted:#a3b2ab}
+.card,.empty{box-shadow:var(--shadow)}
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea{border-color:var(--field-border)}
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):hover,select:hover,textarea:hover{border-color:color-mix(in srgb,var(--text) 55%,var(--field-border))}
+input:focus,select:focus,textarea:focus{border-color:var(--area-now,var(--accent))!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--area-now,var(--accent)) 24%,transparent)}
+input[aria-invalid=true],select[aria-invalid=true],textarea[aria-invalid=true],.field.err input,.field.err select,.field.err textarea{border-color:var(--danger)!important}
+.field label,.ff label,label.fl{color:var(--text);font-weight:600;font-size:13.5px}
+.field.cb label{font-weight:500}
+.card h3,.card>h2,.card .bar>h3{font-weight:700}
+.kv>div:nth-child(odd){color:var(--muted)}
