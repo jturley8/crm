@@ -57,7 +57,9 @@ function paymentsReceived(req) {
     (by_method[r.currency] ??= {})[r.method_name] = (by_method[r.currency][r.method_name] || 0) + r.amount;
     (months[r.date.slice(0, 7)] ??= {})[r.currency] = (months[r.date.slice(0, 7)][r.currency] || 0) + r.amount;
   }
-  const by_month = []; for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 1)).toISOString().slice(0, 7)) by_month.push({ month: m, by_currency: months[m] || {} });
+  // count whole months (not Dates): past 9999-12 a Date prints '+010000' and years under 100 read as 19xx, which looped forever
+  const by_month = [], ym = s => +s.slice(0, 4) * 12 + +s.slice(5, 7) - 1;
+  for (let n = ym(from); n <= ym(to); n++) { const m = String(Math.floor(n / 12)).padStart(4, '0') + '-' + String(n % 12 + 1).padStart(2, '0'); by_month.push({ month: m, by_currency: months[m] || {} }); }
   return { from, to, rows, totals, by_method, by_month };
 }
 
