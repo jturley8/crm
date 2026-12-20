@@ -50,6 +50,7 @@ api.put('/custom-fields', wrap((req, res) => {          // the extra fields show
   const list = req.body.fields; if (!Array.isArray(list)) throw bad('Fields must be a list'); if (list.length > 20) throw bad('At most 20 custom fields');
   const old = customFieldDefs(), out = [], seen = new Set();
   for (const f of list) {
+    if (!f || typeof f !== 'object') continue;
     const label = S.str(60)(f.label); if (!label) continue;
     if (seen.has(label.toLowerCase())) throw bad(`"${label}" is listed twice`); seen.add(label.toLowerCase());
     const type = ['text', 'number', 'date'].includes(f.type) ? f.type : 'text';
@@ -92,7 +93,7 @@ api.get('/email-templates', wrap((req, res) => res.json({ templates: getTemplate
 api.put('/email-templates', wrap((req, res) => {
   if (req.body.reset) { setSetting('email_templates', 'null'); return res.json({ templates: TEMPLATE_DEFAULTS }); }
   if (!Array.isArray(req.body.templates) || req.body.templates.length > 20) throw bad('Up to 20 templates');
-  const t = req.body.templates.map(x => ({ name: S.str(60)(x.name), subject: S.str(200)(x.subject), body: S.str(5000)(x.body) })).filter(x => x.name);
+  const t = req.body.templates.filter(x => x && typeof x === 'object').map(x => ({ name: S.str(60)(x.name), subject: S.str(200)(x.subject), body: S.str(5000)(x.body) })).filter(x => x.name);
   setSetting('email_templates', JSON.stringify(t)); res.json({ templates: t });
 }));
 async function sendPersonalEmail(req, { contact, deal }) {

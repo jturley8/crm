@@ -192,7 +192,9 @@ const ENTITIES = {
   },
 };
 
-const allowed = (req, e) => { const E = ENTITIES[e]; if (!E) throw bad('Unknown kind of record'); if (!can(authUser(req), E.area)) { const x = new Error('You don\'t have access to ' + E.label.toLowerCase()); x.status = 403; throw x; } return E; };
+// field lists without a prototype, so a field named 'constructor' or 'toString' is unknown rather than a crash
+const ownFields = f => Object.assign(Object.create(null), f);
+const allowed = (req, e) => { const E = typeof e === 'string' && Object.hasOwn(ENTITIES, e) ? ENTITIES[e] : null; if (!E) throw bad('Unknown kind of record'); if (!can(authUser(req), E.area)) { const x = new Error('You don\'t have access to ' + E.label.toLowerCase()); x.status = 403; throw x; } return E; };
 
 // a field list with the choices for pick-lists filled in from the data
 function describe(req, key) {
@@ -204,7 +206,8 @@ function describe(req, key) {
 
 function parse(req) {
   let d; try { d = JSON.parse(String(req.query.d || '{}').slice(0, 20000)); } catch { throw bad('That search could not be read'); }
-  const E = allowed(req, d.entity), fields = E.fields(req), search = FIND.clean(d.search, fields, bad);
+  if (!d || typeof d !== 'object' || Array.isArray(d)) throw bad('That search could not be read');
+  const E = allowed(req, d.entity), fields = ownFields(E.fields(req)), search = FIND.clean(d.search, fields, bad);
   const cols = (Array.isArray(d.columns) && d.columns.length ? d.columns : E.columns).filter(k => fields[k]);
   for (const k of FIND.usedFields(search)) if (!cols.includes(k)) cols.push(k);    // a field you searched on is shown, so you can see why each row matched
   const sort = d.sort && fields[d.sort.by] ? { by: d.sort.by, dir: d.sort.dir === 'desc' ? 'desc' : 'asc' } : E.sort;
@@ -230,7 +233,7 @@ const savedOut = r => { let def = {}; try { def = JSON.parse(r.def); } catch { /
 api.get('/find/saved', wrap((req, res) => res.json(db.prepare('SELECT * FROM saved_finds ORDER BY name COLLATE NOCASE').all().filter(r => ENTITIES[r.entity] && can(authUser(req), ENTITIES[r.entity].area)).map(savedOut))));
 const body = req => {
   const name = String(req.body?.name || '').trim().slice(0, 80); if (!name) throw bad('Give the search a name');
-  const d = req.body?.def || {}, E = allowed(req, d.entity), fields = E.fields(req);
+  const d = req.body?.def && typeof req.body.def === 'object' ? req.body.def : {}, E = allowed(req, d.entity), fields = ownFields(E.fields(req));
   const def = { entity: d.entity, search: FIND.clean(d.search, fields, bad), columns: (Array.isArray(d.columns) ? d.columns : []).filter(k => fields[k]).slice(0, 30), sort: d.sort && fields[d.sort.by] ? { by: d.sort.by, dir: d.sort.dir === 'desc' ? 'desc' : 'asc' } : E.sort };
   return { name, entity: d.entity, def: JSON.stringify(def) };
 };

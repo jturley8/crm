@@ -33,6 +33,7 @@ app.use((req, res, next) => {            // security headers on everything
   if (/^\/(pay|quote|portal)\//.test(req.path)) res.set('X-Robots-Tag', 'noindex, nofollow');   // client links stay out of search engines
   next();
 });
-app.use(express.json({ limit: '5mb' }));
+// a body key named toString / valueOf would make String(x) throw (500) in the many validators that call it; no real field uses those names
+app.use(express.json({ limit: '5mb', reviver: (k, v) => (k === 'toString' || k === 'valueOf' ? undefined : v) }));
 
 };
