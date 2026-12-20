@@ -152,7 +152,8 @@ function linkOrganization(d, isUpdate) {
   }
 }
 // other areas read these lists to pick a client; private notes stay with people who have contacts access (as on the single-record pages)
-const hideNotes = req => { const show = can(authUser(req), 'contacts'); return r => (show ? r : { ...r, notes: '' }); };
+// the portal link opens the client's invoices and statement, so it goes only to people who may see both contacts and invoices
+const hideNotes = req => { const u = authUser(req), show = can(u, 'contacts'), portal = show && can(u, 'invoices'); return r => { const o = show ? { ...r } : { ...r, notes: '' }; if (!portal) delete o.portal_token; return o; }; };
 api.get('/organizations', wrap((req, res) => {
   res.json(db.prepare(`SELECT o.*, (SELECT COUNT(*) FROM contacts WHERE organization_id=o.id) AS people,
     (SELECT COUNT(*) FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE c.organization_id=o.id AND p.status IN ('active','proposed')) AS open_projects,
@@ -385,6 +386,7 @@ api.get('/contacts/:id', wrap((req, res) => {
   c.money = moneyTimeline(c.id, u);
   c.summary = clientSummary(c, u);
   if (!can(u, 'contacts')) { c.notes = ''; }
+  if (!(can(u, 'contacts') && can(u, 'invoices'))) delete c.portal_token;
   res.json(c);
 }));
 api.get('/projects', wrap((req, res) => { const co = scope(req), pm = can(authUser(req), 'projects'); res.json(db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale,
