@@ -16,6 +16,8 @@ const lineNet = (qty, price, pct, amt) => {
   return a - Math.min(Math.max(d, 0), a);
 };
 db.function('line_net', { deterministic: true }, (q, p, dp, da) => lineNet(q, p, dp, da));
+// tax on a credit note, rounded exactly as docTotals rounds it (SQLite's ROUND disagreed at x.4999999…, leaving a cent owing)
+db.function('doc_tax', { deterministic: true }, (taxable, rate) => rnd(taxable * (+rate || 0) / 100));
 // a document's totals from its line sum and the part of it that is taxed: whole-document discount, tax on what is left of the taxed lines
 const docTotals = ({ subtotal, taxable = subtotal, discount_pct = 0, discount_amt = 0, tax_rate = 0 }) => {
   subtotal = Math.round(subtotal || 0); taxable = Math.round(taxable || 0);
