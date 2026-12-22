@@ -19,7 +19,7 @@ with sync_playwright() as p:
     pg.fill('#modalRoot .al >> nth=2',''); pg.fill('#modalRoot .al >> nth=3',''); pg.wait_for_timeout(100)
     assert pg.locator('#keepRow:not(.hidden)').count()==1, 'offers to keep the rest as credit'
     pg.click('#modalRoot .btn.primary'); pg.wait_for_selector('#modalRoot form.recv', state='detached'); pg.wait_for_timeout(500)
-    g=pg.inner_text('.sumstrip.glance'); print(g.replace('\n',' | ')); assert '$100.00' in g and 'Credit' in g, g
+    g=pg.inner_text('.sumstrip.glance'); print(g.replace('\n',' | ')); assert '$100.00' in g and 'of credit to use' in g, g
     pg.goto(B+f"#/invoice/{ids['x']}"); pg.wait_for_selector('#useCredit'); pg.click('#useCredit'); pg.wait_for_timeout(700)
     assert 'Paid' in pg.inner_text('#main h1'), pg.inner_text('#main h1')
     pg.goto(B+f"#/invoice/{ids['w']}"); pg.wait_for_selector('#main h1'); pg.click('#main details.menu:has(#writeOff) > summary'); pg.click('#writeOff')
