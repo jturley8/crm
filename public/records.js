@@ -76,7 +76,9 @@
       }, 150));
     }
   }
+  // a sent invoice has its own buttons; only previous / next moves up beside the breadcrumb, as on the other pages
+  function invoiceStep() { const st = main.querySelector(':scope > .bar.rechead > .stepper'), cr = main.querySelector(':scope > .crumbs'); if (st && cr) { cr.append(st); cr.classList.add('withstep'); } }
   let q = 0;
-  const run = () => { q = 0; try { if (PAGES.test(location.hash)) { header(); details(); } composers(); } catch (err) { console.error('records', err); } };
+  const run = () => { q = 0; try { if (/^#\/invoice\/\d+/.test(location.hash)) invoiceStep(); if (PAGES.test(location.hash)) { header(); details(); } composers(); } catch (err) { console.error('records', err); } };
   new MutationObserver(() => { if (!q) q = setTimeout(run, 0); }).observe(main, { childList: true, subtree: true });
 })();

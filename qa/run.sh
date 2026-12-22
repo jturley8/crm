@@ -81,6 +81,7 @@ step contrast contrast.py
 step dashboard-today dashboard_today.py
 step idle-and-slow-clicks idle_and_slow_clicks.py
 step client-page client_page.py
+step invoice-document invoice_document.py
 step menu-listeners menu_listeners.py
 step full-sweep sweep.py
 step script-injection xss.py

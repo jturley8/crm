@@ -1191,6 +1191,7 @@ async function receivePayment(contactId, { invoiceId = 0, currency = '', email =
 }
 async function invoiceEditor(id) {
   const isNew = id === 'new';
+  let editing = false;                       // an invoice that has gone out opens as the finished document; the form is behind Edit
   const [contacts, projects] = await Promise.all([get('/contacts?company=0'), get('/projects?company=0')]);   // all companies, so any invoice can be opened
   if (isNew && contacts.length && !cOf0(contacts, +qs().get('contact'))) return await pickClient('invoice', contacts);
   await loadItems(+qs().get('contact') || (isNew ? 0 : (await get('/invoices/' + id)).contact_id));
@@ -1214,9 +1215,47 @@ async function invoiceEditor(id) {
     const share = isNew ? '' : `<details class="menu"><summary class="btn">Share</summary><div class="pop"><a href="/pay/${inv.token}" target="_blank">View as your client sees it</a><button type="button" id="copy">Copy pay link</button><a href="/api/invoices/${inv.id}/pdf" target="_blank">Download PDF</a></div></details>`;
     const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop"><button type="button" id="dup">Duplicate as new draft</button>${['sent', 'paid'].includes(inv.status) ? '<button type="button" id="credit">Issue credit note</button>' : ''}${inv.status === 'sent' && inv.balance > 0 ? '<button type="button" id="writeOff">Write off the balance…</button>' : ''}${inv.status !== 'draft' && !voided ? '<button type="button" id="unsend">Move back to draft</button>' : ''}${draft ? '<button type="button" class="dangerItem" id="delinv">Delete draft</button>' : ''}${!draft && !voided ? '<button type="button" class="dangerItem" id="void">Void invoice</button>' : ''}</div></details>`;
     const revEvents = (inv.events || []).filter(e => e.type === 'revised'), revOf = e => (inv.revisions || [])[revEvents.indexOf(e)];
-    view(`<div class="bar"><h1 class="grow">${isNew ? 'New invoice' : esc(inv.number)} ${isNew ? '' : badge(inv.display_status)}</h1>${main}${share}${more}</div>
-    <div class="flowrow"><span class="muted">${esc(hint)}</span>${sched ? ' <button class="btn sm" id="unsched">Cancel scheduled send</button>' : ''}</div>
-    ${isNew || voided || draft ? '' : `<div class="sumstrip slim"><div><span>Total</span><b>${money(inv.total, inv.currency, L)}</b></div><div><span>Paid</span><b>${money(inv.paid - (inv.written_off || 0), inv.currency, L)}</b></div>${inv.written_off ? `<div><span>Written off</span><b>${money(inv.written_off, inv.currency, L)}</b></div>` : ''}${inv.credited ? `<div><span>Credited</span><b>${money(inv.credited, inv.currency, L)}</b></div>` : ''}<div class="${open || inv.balance < 0 ? 'due' : ''}"><span>${inv.balance < 0 ? 'Refund due to client' : 'Balance due'}</span><b>${money(inv.balance, inv.currency, L)}</b></div><div class="${late ? 'late' : ''}"><span>${paidUp ? 'Was due' : 'Due'}</span><b>${esc(fdate(inv.due_date, L))}${late ? ' · ' + daysLate + ' days late' : ''}</b></div></div>`}
+    // the parts both screens share: money in, plan, credit notes, files and history
+    const payList = !inv.payments?.length ? '<div class="muted">No payments yet</div>' : `<table><tbody>${inv.payments.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc({ credit: 'Credit applied', writeoff: 'Written off', stripe: 'card/bank' }[p.method] || p.method)}</td><td>${esc(p.method === 'stripe' ? 'via Stripe' : /^(manual|credit|writeoff|pay)-/.test(p.reference) ? '' : p.reference)}</td><td class="r">${money(p.amount, inv.currency, L)}</td><td class="r"><span class="link" data-delpay="${p.id}">✕</span></td></tr>`).join('')}</tbody></table>`;
+    const planCard = `${(inv.plan || []).length > 1 ? `<h2>Payment plan</h2><div class="card">${inv.plan.map(p => `<div class="frow"><a href="#/invoice/${p.id}"><b>${esc(p.number)}</b></a><span class="muted">Part ${p.plan_part} of ${p.plan_parts} · dated ${esc(fdate(p.issue_date, L))}${p.id === inv.id ? ' · this invoice' : ''}</span><span class="grow"></span>${badge(p.status)} <b>${money(p.total, inv.currency, L)}</b></div>`).join('')}</div>` : ''}`, notesCredit = `${(inv.credit_notes || []).length ? `<h2>Credit notes</h2><div class="card">${inv.credit_notes.map(c => `<div class="frow"><a href="#/credit/${c.id}"><b>${esc(c.number)}</b></a><span class="muted">${esc(fdate(c.date, L))}${c.reason ? ' · ' + esc(c.reason) : ''}</span><span class="grow"></span><b>${money(c.total, inv.currency, L)}</b></div>`).join('')}${inv.balance < 0 ? `<p>The client has paid ${money(-inv.balance, inv.currency, L)} more than is now owed. <button class="btn sm" id="refund" data-cn="${inv.credit_notes.at(-1).id}">Record a refund</button></p>` : ''}</div>` : ''}`;
+    const history = `<ul class="timeline">${(inv.events || []).map(e => `<li>${esc({ created: 'Created', sent: 'Marked as sent', draft: 'Moved back to draft', emailed: 'Emailed', viewed: 'Viewed by client', payment: 'Payment', payment_removed: 'Payment removed', paid: 'Fully paid', closed: 'Closed (nothing left owed)', reopened: 'Reopened (balance due again)', auto_reminder: 'Automatic reminder', scheduled: 'Scheduled to send', unscheduled: 'Scheduled send cancelled', auto_sent: 'Sent on schedule', late_fee: 'Late fee added', expenses: 'Expenses added', terms: 'Client agreed to the terms', warning: '⚠ Warning', void: 'Voided', revised: 'Changed after sending', credit_applied: 'Client credit used', credit_removed: 'Client credit given back', written_off: 'Balance written off', writeoff_undone: 'Write-off undone', receipt: 'Receipt emailed', note: 'Note', edited_after_payment: 'Total changed after a payment', number_changed: 'Number changed' }[e.type] || e.type)}${e.detail ? ' — ' + esc(e.detail) : ''}${e.type === 'revised' && revOf(e) ? ` · <span class="link" data-rev="${revOf(e).id}">See the version before</span>` : ''}<br><small>${esc(new Date(e.at.replace(' ', 'T') + 'Z').toLocaleString())}${e.by ? ' · ' + esc(e.by) : ''}</small></li>`).join('') || '<li class="muted">No activity</li>'}</ul>`;
+    // a sent, paid or void invoice: the finished document as the client sees it, with money, history and private notes beside it
+    const showDocument = () => {
+      const ev = inv.events || [], day = t => esc(fdate(String(t).slice(0, 10), L)), seen = ev.find(x => x.type === 'viewed'), out = ev.find(x => x.type === 'emailed' && !/^reminder/.test(x.detail)) || ev.find(x => x.type === 'sent');
+      const isRem = x => x.type === 'auto_reminder' || (x.type === 'emailed' && /^reminder/.test(x.detail)), rem = ev.filter(isRem).sort((a, b) => a.at < b.at ? 1 : -1)[0];
+      const auto = rem && ev.some(x => x.type === 'auto_reminder' && x.at.slice(0, 16) === rem.at.slice(0, 16)), lastPay = inv.payments.filter(x => x.amount > 0 && x.method !== 'writeoff').map(x => x.date).sort().at(-1);
+      const paid = inv.paid - (inv.written_off || 0), m = v => money(v, inv.currency, L);
+      const parts = [paid > 0 && m(paid) + ' paid', inv.credited > 0 && m(inv.credited) + ' credited', inv.written_off > 0 && m(inv.written_off) + ' written off'].filter(Boolean).join(', ');
+      const tiles = voided ? [['Total', m(inv.total), 'Void, so it no longer counts as owed', 'big']] : [
+        inv.balance < 0 ? ['Refund due to client', m(-inv.balance), parts, 'big'] : ['Left to pay', inv.balance ? m(inv.balance) : 'Nothing', `of ${m(inv.total)}${parts ? ', ' + parts : ''}`, late ? 'big warn' : 'big'],
+        inv.balance <= 0 && lastPay ? ['Last payment', esc(fdate(lastPay, L)), 'Was due ' + esc(fdate(inv.due_date, L))] : ['Due', esc(fdate(inv.due_date, L)), late ? `<span class="bad">${plural(daysLate, 'day')} late</span>` : inv.balance > 0 ? 'Not late' : ''],
+        ['Opened by client', seen ? day(seen.at) : 'Not yet', !seen && out ? 'Sent ' + day(out.at) : ''],
+        ['Last reminder', rem ? day(rem.at) : 'None', rem ? auto ? 'Sent automatically' : 'Sent by you' : inv.reminders_paused ? 'Automatic reminders are paused' : '']];
+      const edit = !voided && can('invoices', 'edit'), pr = projects.find(x => x.id === inv.project_id);
+      view(`<div class="bar rechead"><h1 class="grow">${esc(inv.number)} ${badge(st)}</h1>${edit ? '<button class="btn" id="edit">Edit</button>' : ''}${share}${more}${late && open ? payBtn(false) + '<button class="btn primary" id="remind">Send reminder</button>' : main}</div>
+      <div class="recsub"><span class="rsfacts"><a href="#/contact/${inv.contact_id}">${esc(c.name)}</a>${c.company && c.company !== c.name ? ' at ' + esc(c.company) : ''}${pr ? `<span aria-hidden="true"> · </span><a href="#/project/${pr.id}">${esc(pr.name)}</a>` : ''}</span></div>
+      <section class="sumstrip glance" aria-label="Where this invoice stands">${tiles.map(([k, v, sub, cls]) => `<div class="${cls || ''}"><span>${k}</span><b>${v}</b><small>${sub || ''}</small></div>`).join('')}</section>
+      <div class="cpage idoc"><div class="cmain"><div class="card ipaper"><iframe id="docFrame" src="/pay/${esc(inv.token)}?embed=1" title="Invoice ${esc(inv.number)} as your client sees it"></iframe></div></div>
+      <aside class="cside">
+        <section class="card"><h3>Payments</h3>${payList}
+          ${inv.balance > 0 && inv.client_credit > 0 && inv.status === 'sent' ? `<p class="payacts"><button class="btn sm" id="useCredit">Use ${m(Math.min(inv.client_credit, inv.balance))} of credit</button> <span class="muted">The client has ${m(inv.client_credit)}.</span></p>` : ''}
+          ${inv.status === 'sent' ? `<p class="field cb"><label><input type="checkbox" id="pauseRem" ${inv.reminders_paused ? 'checked' : ''}> Pause automatic reminders</label></p>` : ''}</section>
+        ${planCard}${notesCredit}
+        <section class="card"><div class="bar"><h3 class="grow">Private notes</h3>${edit ? `<button type="button" class="btn sm" id="privEdit">${inv.internal_notes ? 'Edit' : 'Add'}</button>` : ''}</div><p class="muted">Only you see these.</p>${inv.internal_notes ? `<p style="white-space:pre-line">${esc(inv.internal_notes)}</p>` : ''}</section>
+        <section class="card"><div class="bar"><h3 class="grow">History</h3><a href="#/emails?contact_id=${inv.contact_id}">Emails</a></div>${history}</section>
+        ${filesCard('invoice', +id, { mail: true })}
+      </aside></div>`);
+      document.querySelector('#livepv')?.remove(); document.body.classList.remove('withlpv', 'lpvdrag');
+      const fr = $('#docFrame'), fit = () => { try { const d = fr.contentDocument; if (!d || !d.body) return; fr.style.height = '0'; fr.style.height = d.documentElement.scrollHeight + 'px'; } catch { /* still loading */ } };
+      let wide = 0; fr.onload = fit; new ResizeObserver(() => { if (fr.clientWidth !== wide) { wide = fr.clientWidth; fit(); } }).observe(fr);
+      wire();
+      $('#edit') && ($('#edit').onclick = () => { editing = true; render(); });
+      $('#privEdit') && ($('#privEdit').onclick = guard(async () => { const v = await modal('Private notes', [{ name: 'internal_notes', label: 'Only you see these; they never go to the client', type: 'textarea' }], inv, { submit: 'Save' }); if (v) { await put('/invoices/' + id, { internal_notes: v.internal_notes }); toast('Saved'); invoiceEditor(id); } }));
+    };
+    if (!isNew && !draft && !editing) return showDocument();
+    view(`<div class="bar${isNew || draft ? '' : ' rechead'}"><h1 class="grow">${isNew ? 'New invoice' : esc(inv.number)} ${isNew ? '' : badge(inv.display_status)}</h1>${isNew || draft ? main + share + more : '<button class="btn" id="cancelEdit">Cancel</button><button class="btn primary" id="save">Save changes</button>'}</div>
+    ${isNew || draft ? '' : `<div class="editnote">${(inv.events || []).some(x => x.type === 'viewed') ? 'Your client has already opened this invoice.' : 'This invoice has already gone out.'} Saving changes what they see, and the earlier version is kept in its history.</div>`}
+    <div class="flowrow"><span class="muted">${isNew || draft ? esc(hint) : ''}</span>${sched ? ' <button class="btn sm" id="unsched">Cancel scheduled send</button>' : ''}</div>
     <div class="card invhead"><div class="invgrid">
       ${COS.length > 1 ? `<div class="field"><label>From (your company)</label><select id="f_company" ${isNew ? '' : 'disabled'}>${COS.map(x => `<option value="${x.id}" ${x.id == inv.company_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}<div class="field"><label>Client</label><select id="f_contact" ${isNew ? '' : 'disabled'}>${contacts.filter(x => !+x.archived || x.id == inv.contact_id).map(x => `<option value="${x.id}" ${x.id == inv.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
       ${numField(inv, 'Invoice', COS.find(x => x.id == inv.company_id) || COS[0] || {}, isNew || inv.status === 'draft')}
@@ -1235,13 +1274,12 @@ async function invoiceEditor(id) {
     <p><button class="btn sm" id="addrow">+ Add line</button> ${!isNew && inv.status === 'draft' && can('expenses') ? '<button class="btn sm" id="addexp">+ Billable expenses</button>' : ''}</p>
     <div class="two"><div class="field"><label>Notes (shown on invoice)</label><textarea id="f_notes">${esc(inv.notes)}</textarea></div><div>${discField(inv, 'invoice')}<div class="totals" id="totals"></div></div></div>
     <div class="field internal"><label>Private notes <span class="muted">(only you see these — never shown to the client)</span></label><textarea id="f_inotes" placeholder="e.g. client disputes line 3, waiting on PO">${esc(inv.internal_notes || '')}</textarea></div>
-    ${locked ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}<span class="muted">${draft ? '' : 'Changes to a sent invoice update what the client sees.'}</span></div>`}
-    ${!isNew ? `<h2>Payments</h2>${inv.payments.length ? `<table><tbody>${inv.payments.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc({ credit: 'Credit applied', writeoff: 'Written off', stripe: 'card/bank' }[p.method] || p.method)}</td><td>${esc(p.method === 'stripe' ? 'via Stripe' : /^(manual|credit|writeoff|pay)-/.test(p.reference) ? '' : p.reference)}</td><td class="r">${money(p.amount, inv.currency, L)}</td><td class="r"><span class="link" data-delpay="${p.id}">✕</span></td></tr>`).join('')}</tbody></table>` : '<div class="muted">No payments yet</div>'}
+    ${locked || !draft ? '' : `<div class="savebar"><button class="btn primary" id="save">Save draft</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}</div>`}
+    ${!isNew ? `<h2>Payments</h2>${payList}
       ${inv.balance > 0 && inv.status !== 'draft' ? `<p class="payacts"><button class="btn" id="pay2">Record payment</button>${inv.client_credit > 0 && inv.status === 'sent' ? `<button class="btn" id="useCredit">Use ${money(Math.min(inv.client_credit, inv.balance), inv.currency, L)} of credit</button><span class="muted">The client has ${money(inv.client_credit, inv.currency, L)} of credit.</span>` : ''}</p>` : ''}
       ${inv.status === 'sent' ? `<p class="field cb"><label><input type="checkbox" id="pauseRem" ${inv.reminders_paused ? 'checked' : ''}> Pause automatic reminders for this invoice</label></p>` : ''}
-      ${(inv.plan || []).length > 1 ? `<h2>Payment plan</h2><div class="card">${inv.plan.map(p => `<div class="frow"><a href="#/invoice/${p.id}"><b>${esc(p.number)}</b></a><span class="muted">Part ${p.plan_part} of ${p.plan_parts} · dated ${esc(fdate(p.issue_date, L))}${p.id === inv.id ? ' · this invoice' : ''}</span><span class="grow"></span>${badge(p.status)} <b>${money(p.total, inv.currency, L)}</b></div>`).join('')}</div>` : ''}
-      ${(inv.credit_notes || []).length ? `<h2>Credit notes</h2><div class="card">${inv.credit_notes.map(c => `<div class="frow"><a href="#/credit/${c.id}"><b>${esc(c.number)}</b></a><span class="muted">${esc(fdate(c.date, L))}${c.reason ? ' · ' + esc(c.reason) : ''}</span><span class="grow"></span><b>${money(c.total, inv.currency, L)}</b></div>`).join('')}${inv.balance < 0 ? `<p>The client has paid ${money(-inv.balance, inv.currency, L)} more than is now owed. <button class="btn sm" id="refund" data-cn="${inv.credit_notes.at(-1).id}">Record a refund</button></p>` : ''}</div>` : ''}
-      ${isNew ? '' : filesCard('invoice', +id, { mail: true })}<h2>Activity</h2>${isNew ? '' : `<p class="muted"><a href="#/emails?contact_id=${inv.contact_id}">See every email sent to this client</a></p>`}<ul class="timeline">${(inv.events || []).map(e => `<li>${esc({ created: 'Created', sent: 'Marked as sent', draft: 'Moved back to draft', emailed: 'Emailed', viewed: 'Viewed by client', payment: 'Payment', payment_removed: 'Payment removed', paid: 'Fully paid', closed: 'Closed (nothing left owed)', reopened: 'Reopened (balance due again)', auto_reminder: 'Automatic reminder', scheduled: 'Scheduled to send', unscheduled: 'Scheduled send cancelled', auto_sent: 'Sent on schedule', late_fee: 'Late fee added', expenses: 'Expenses added', terms: 'Client agreed to the terms', warning: '⚠ Warning', void: 'Voided', revised: 'Changed after sending', credit_applied: 'Client credit used', credit_removed: 'Client credit given back', written_off: 'Balance written off', writeoff_undone: 'Write-off undone', receipt: 'Receipt emailed', note: 'Note', edited_after_payment: 'Total changed after a payment', number_changed: 'Number changed' }[e.type] || e.type)}${e.detail ? ' — ' + esc(e.detail) : ''}${e.type === 'revised' && revOf(e) ? ` · <span class="link" data-rev="${revOf(e).id}">See the version before</span>` : ''}<br><small>${esc(new Date(e.at.replace(' ', 'T') + 'Z').toLocaleString())}${e.by ? ' · ' + esc(e.by) : ''}</small></li>`).join('') || '<li class="muted">No activity</li>'}</ul>
+      ${planCard}${notesCredit}
+      ${isNew ? '' : filesCard('invoice', +id, { mail: true })}<h2>Activity</h2>${isNew ? '' : `<p class="muted"><a href="#/emails?contact_id=${inv.contact_id}">See every email sent to this client</a></p>`}${history}
       <p class="muted">Client pay link: <a href="${inv.pay_url}" target="_blank">${esc(inv.pay_url)}</a>${S.stripe_enabled ? '' : ' — card payment is off, so the page shows bank transfer details and any payment link set on the company.'}</p>` : ''}`);
     wire(); recalc();
     if (!voided) livePreview(() => ({ ...readForm(), id: isNew ? 0 : +id, contact_id: isNew ? +$('#f_contact').value : inv.contact_id, company_id: isNew ? +($('#f_company')?.value || inv.company_id) : inv.company_id }));
@@ -1261,17 +1299,14 @@ async function invoiceEditor(id) {
     if (!body.items.some(i => i.description || i.unit_price)) { toast('Add at least one line', true); return false; }
     let iid = id;
     let r = {};
-    if (!isNew && !quiet && ['sent', 'paid'].includes(inv.status) && !await confirmBox(`${inv.number} has already gone to the client. Save these changes? The earlier version is kept in the invoice's activity, and you can email the updated invoice next.`, 'Save changes')) return false;
     if (isNew) { iid = (await post('/invoices', body)).id; } else r = await put('/invoices/' + id, body);
     if (quiet) return true;
-    if (r.revised) { toast('Saved. The earlier version is in the activity'); if (await confirmBox('Email the updated invoice to the client now?', 'Email it')) { location.hash = '#/invoice/' + id + '?resend=1'; return true; } invoiceEditor(id); return true; }
+    if (r.revised) { toast('Saved. The earlier version is in the history'); if (await confirmBox('Email the updated invoice to the client now?', 'Email it')) { location.hash = '#/invoice/' + id + '?resend=1'; return true; } invoiceEditor(id); return true; }
     toast('Saved');
     if (isNew) location.hash = '#/invoice/' + iid + (send === 'preview' ? '?preview=1' : send ? '?send=1' : ''); else invoiceEditor(id);
     return true;
   }
-  function wire() {
-    const m = $('#main');
-    m.oninput = recalc;
+  function wireForm() {
     const applyDefaults = (c, co) => { const t = taxDefaults(c, co); Object.assign(inv, { company_id: co.id, currency: c.currency, tax_label: t.label, tax_rate: t.rate, due_date: addDays(inv.issue_date, termsFor(c, co)), fx_rate: JSON.parse(S.fx)[c.currency] || 1 }); };
     if ($('#f_company')) $('#f_company').onchange = () => { sync(); applyDefaults(cOf(inv.contact_id), coOf(+$('#f_company').value)); render(); };
     $('#f_contact').onchange = () => { sync(); const c = cOf(inv.contact_id); inv.project_id = null; applyDefaults(c, coOf(c.company_id)); render(); };
@@ -1285,6 +1320,12 @@ async function invoiceEditor(id) {
       if (ids.length) { await save(false, true); await post(`/invoices/${id}/expenses`, { ids }); toast('Expenses added'); invoiceEditor(id); }
     }));
     $('#addrow').onclick = () => { sync(); inv.items.push({ description: '', details: '', qty: 1, unit_price: inv.items.at(-1)?.unit_price || 0 }); render(); };
+  }
+  function wire() {
+    const m = $('#main');
+    m.oninput = $('#rows') ? recalc : null;
+    $('#cancelEdit') && ($('#cancelEdit').onclick = guard(() => invoiceEditor(id)));
+    if ($('#rows')) wireForm();
     m.onclick = guard(async e => {
       const t = e.target;
       if (t.dataset.rm !== undefined) { sync(); inv.items.splice(+t.dataset.rm, 1); if (!inv.items.length) inv.items.push({ description: '', qty: 1, unit_price: 0 }); render(); }
