@@ -13,7 +13,7 @@
   const menu = () => {
     const d = document.createElement('details'); d.className = 'menu tbmenu moremenu recmore';
     d.innerHTML = '<summary class="btn">More</summary><div class="pop" role="menu"></div>';
-    document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
+    d.dataset.shut = '';
     return d;
   };
   function header() {

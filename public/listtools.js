@@ -68,7 +68,7 @@
         list.push({ name: r.name.trim().slice(0, 60), ...capture() }); A[page] = list.slice(-30); await store(A); toast('View saved'); paint();
       }
     }));
-    document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
+    d.dataset.shut = '';
     const seg = bar.querySelector('.seg[aria-label="View"]');
     if (seg) seg.after(d); else bar.insertBefore(d, bar.querySelector(':scope > .mkbtns') || bar.querySelector(':scope > .btn.primary') || null);
   }

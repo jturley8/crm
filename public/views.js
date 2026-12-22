@@ -96,7 +96,7 @@
     d.innerHTML = `<summary class="btn" aria-label="Choose columns">Columns</summary><div class="pop">${opts.map((o, k) => `<label class="chk"><input type="checkbox" data-c="${k}" ${hidden.includes(o.n) && k ? '' : 'checked'} ${k ? '' : 'disabled'}> ${esc(o.n)}</label>`).join('')}<button type="button" class="btn sm" data-reset>Show all</button></div>`;
     d.onchange = e => { const k = e.target.dataset.c; if (k === undefined) return; const n = opts[+k].n; hidden = e.target.checked ? hidden.filter(x => x !== n) : [...hidden, n]; setPref(pk, JSON.stringify(hidden)); apply(); };
     d.querySelector('[data-reset]').onclick = () => { hidden = []; setPref(pk, '[]'); d.querySelectorAll('input[data-c]').forEach(x => x.checked = true); apply(); };
-    document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
+    d.dataset.shut = '';
     bar.insertBefore(d, bar.querySelector(':scope > .mkbtns') || bar.querySelector(':scope > .btn.primary') || null); apply();
   }
 
@@ -108,7 +108,7 @@
     const d = document.createElement('details'); d.className = 'colpick denspick';
     d.innerHTML = `<summary class="btn" aria-label="Row density">Density</summary><div class="pop" role="radiogroup" aria-label="Row density">${DENS.map(([k, l]) => `<label class="chk"><input type="radio" name="dens" value="${k}" ${density() === k ? 'checked' : ''}> ${l}</label>`).join('')}</div>`;
     d.onchange = e => { if (e.target.name !== 'dens') return; setPref('density', e.target.value); applyDensity(); };
-    document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
+    d.dataset.shut = '';
     bar.insertBefore(d, bar.querySelector(':scope > .colpick') || bar.querySelector(':scope > .mkbtns') || bar.querySelector(':scope > .btn.primary') || null);
   }
   function toGrid(tbl, key) {           // spreadsheet-style: gridlines, sticky header and first column, one line per cell, columns you can widen by dragging
