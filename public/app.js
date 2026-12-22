@@ -313,7 +313,7 @@ $('#coSwitch').onchange = async e => { try { localStorage.setItem('co', e.target
 window.onhashchange = () => { if (!$('#shell').classList.contains('hidden')) route(); };
 document.addEventListener('click', e => {
   const tr = e.target.closest('[data-href]');
-  if (tr && !e.target.closest('a,button,input,select,details,label')) location.hash = tr.dataset.href;
+  if (tr && !e.target.closest('a,button,input,select,details,label') && !window.peek?.open(tr.dataset.href, e)) location.hash = tr.dataset.href;      // preview.js: a panel beside the list
 });
 
 const routes = [

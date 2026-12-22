@@ -4,7 +4,7 @@ B=sys.argv[1] if len(sys.argv)>1 else __import__('os').environ.get('QA_BASE','ht
 with sync_playwright() as p:
     b=p.chromium.launch(); errs=[]
     pg=b.new_context(viewport={'width':1360,'height':860}).new_page(); pg.on('pageerror',lambda e:errs.append(str(e)))
-    pg.goto(B); pg.wait_for_selector('#login:not(.hidden), #shell:not(.hidden)')
+    pg.add_init_script("localStorage.setItem('peek','0')"); pg.goto(B); pg.wait_for_selector('#login:not(.hidden), #shell:not(.hidden)')
     if pg.locator('#login:not(.hidden)').count(): pg.fill('#email','admin'); pg.fill('#pw','testpassword123'); pg.click('#loginBtn')
     pg.wait_for_selector('#shell:not(.hidden)'); pg.wait_for_timeout(400); pg.keyboard.press('Escape')
     for n in ('Alpha','Bravo','Charlie'):
