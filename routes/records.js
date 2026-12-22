@@ -389,11 +389,13 @@ api.get('/contacts/:id', wrap((req, res) => {
   if (!(can(u, 'contacts') && can(u, 'invoices'))) delete c.portal_token;
   res.json(c);
 }));
+// people who only pick a project (to log time or raise an invoice) get what that needs, not its notes, budget or, without invoices, its fee
+const lessProject = (u, p) => { if (can(u, 'projects')) return p; const { notes, budget, budget_hours, ...o } = p; void notes; void budget; void budget_hours; if (!can(u, 'invoices')) delete o.fixed_fee; return o; };
 api.get('/projects', wrap((req, res) => { const co = scope(req), pm = can(authUser(req), 'projects'); res.json(db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale,
   COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id),0) AS hours,
   CASE WHEN p.billing='fixed' THEN 0 ELSE COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id AND billed_invoice_id IS NULL),0) END AS unbilled_hours
   FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY p.id DESC`).all(co, co)
-  .map(p => { if (!pm) return p; const g = ctx.progressOf(p); return { ...p, tasks_total: g.tasks_total, tasks_done: g.tasks_done, used_pct: g.used_pct, budget_state: g.budget_state }; })); }));
+  .map(p => { if (!pm) return lessProject(authUser(req), p); const g = ctx.progressOf(p); return { ...p, tasks_total: g.tasks_total, tasks_done: g.tasks_done, used_pct: g.used_pct, budget_state: g.budget_state }; })); }));
 api.get('/projects/:id', wrap((req, res) => {
   const p = db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.id=?`).get(req.params.id);
   if (!p) throw bad('Not found', 404);
@@ -403,7 +405,7 @@ api.get('/projects/:id', wrap((req, res) => {
   const pm = can(u, 'projects');          // tasks and progress (hours, value, invoiced) are for people with project access, like time and invoices above
   p.tasks = pm ? db.prepare('SELECT t.*, COALESCE((SELECT SUM(hours) FROM time_entries WHERE task_id=t.id),0) AS hours FROM project_tasks t WHERE t.project_id=? ORDER BY t.done, t.position, t.id').all(p.id) : [];
   p.progress = pm ? ctx.progressOf(p) : ctx.NO_PROGRESS;
-  res.json(p);
+  res.json(lessProject(u, p));
 }));
 api.get('/time', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT t.*, p.name AS project_name, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, p.billing AS billing
   FROM time_entries t JOIN projects p ON p.id=t.project_id JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY t.date DESC, t.id DESC LIMIT 500`).all(co, co)); }));

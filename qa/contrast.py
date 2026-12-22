@@ -19,5 +19,10 @@ with sync_playwright() as p:
     pg.click('#contrastSeg [data-contrast="strong"]'); pg.reload(); pg.wait_for_selector('#shell:not(.hidden)')
     assert pg.evaluate("document.documentElement.dataset.contrast")=='strong', 'choice survives a reload'
     pg.goto(B+'#/settings'); pg.wait_for_selector('#contrastSeg'); pg.click('#contrastSeg [data-contrast="standard"]')
+    # keyboard: choosing keeps focus on the button just used, so Tab carries on from there
+    for sel in ['#contrastSeg [data-contrast="soft"]','#modeSeg [data-mode="dark"]','#swatches [data-accent="#2f62e8"]','#contrastSeg [data-contrast="standard"]','#modeSeg [data-mode="light"]']:
+        pg.focus(sel); pg.keyboard.press('Enter'); pg.wait_for_timeout(200)
+        assert pg.evaluate("s=>document.activeElement===document.querySelector(s)&&document.activeElement.getAttribute('aria-pressed')==='true'",sel), ('focus lost after choosing',sel)
+        assert pg.evaluate("s=>document.querySelector(s).parentElement.querySelectorAll('.on').length",sel)==1, ('one choice marked',sel)
     print('ERRS',errs); assert not errs
     print('contrast ok'); br.close()
