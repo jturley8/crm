@@ -1734,3 +1734,13 @@ body.wideapp #shell>#nav{box-shadow:1px 0 0 var(--border)}
 [data-contrast=strong] input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),[data-contrast=strong] select,[data-contrast=strong] textarea{border-width:1.5px}
 [data-contrast=strong] .field label{font-weight:650}
 [data-contrast=soft] .field label{color:var(--muted);font-weight:550}
+
+/* phones: the bottom bar's icons use the same colours as the menu, and the page you're on takes its own colour */
+@media (max-width:700px){
+  #tabbar a[href="#/"]{--lk:#0a7f55}#tabbar a[href="#/contacts"]{--lk:#0284c7}#tabbar a[href="#/time"]{--lk:#c2410c}#tabbar a[href="#/invoices"]{--lk:#059669}#tabbar button{--lk:#64748b}
+  [data-theme=dark] #tabbar :is(a,button){--lkd:color-mix(in srgb,var(--lk) 62%,#fff)}
+  #tabbar :is(a,button)::before{background:var(--lkd,var(--lk))}
+  #tabbar .on,#tabbar [aria-expanded=true]{color:color-mix(in srgb,var(--lkd,var(--lk)) 62%,var(--text));font-weight:700}
+  body.mbar.navsheet #tabbar a.on{color:var(--muted);font-weight:600}
+  body.mbar.navsheet #shell>#nav #coSwitch{height:44px;margin:0 0 6px;padding:0 34px 0 12px;line-height:42px}
+}

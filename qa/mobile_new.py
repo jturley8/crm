@@ -37,4 +37,9 @@ with sync_playwright() as p:
     box=pg.evaluate("[document.querySelector('#topbar').getBoundingClientRect().width, innerWidth, document.querySelector('#nav').getBoundingClientRect().top, document.querySelector('#topbar').getBoundingClientRect().bottom]")
     assert pg.evaluate("getComputedStyle(document.body).display")=='block', 'the page itself must not become a flex row (a layout class clashing with another style did this once)'
     print('header box',box); assert abs(box[0]-box[1])<2 and abs(box[2]-box[3])<2, box
+    m=b.new_page(viewport={'width':390,'height':800}); m.goto(B); m.wait_for_selector('#login:not(.hidden), #shell:not(.hidden)')
+    if m.locator('#login:not(.hidden)').count(): m.fill('#email','admin'); m.fill('#pw','testpassword123'); m.click('#loginBtn')
+    m.wait_for_selector('#tabbar a'); m.click('#tbMore'); m.wait_for_timeout(400)
+    c=lambda q: m.evaluate("q=>getComputedStyle(document.querySelector(q),'::before').backgroundColor",q)
+    for h in ['#/','#/contacts','#/time','#/invoices']: assert c(f'#tabbar a[href="{h}"]')==c(f'#nav a[href="{h}"]'), ('bottom bar icon colour differs from the menu',h)
     print('ERRS',errs); assert not errs
