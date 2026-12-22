@@ -17,7 +17,7 @@
     const n = s => list.filter(d => d.result && d.result.status === s).length, edit = can('contacts', 'edit');
     const detail = d => `<tr class="dhdetail"><td colspan="${COLS.length + 3}"><dl class="dhdl">${COLS.map(k => { const c = d.result && d.result.checks[k]; return c ? `<dt>${esc(r.labels[k])}</dt><dd>${pill(c)}${c.detail ? `<span>${esc(c.detail)}</span>` : ''}${c.value ? `<code>${esc(c.value)}</code>` : ''}</dd>` : ''; }).join('')}</dl>
       <div class="dhacts">${edit ? `<button class="btn sm" type="button" data-check="${d.id}">Check now</button><button class="btn sm ghost" type="button" data-stop="${d.id}">Stop checking this domain</button>` : ''}<span class="muted small">Checked ${ago(d.checked_at)}${d.source === 'manual' ? ' · added by hand' : ' · found from the client’s email or website'}</span></div></td></tr>`;
-    const row = d => `<tr class="dhrow${open.has(d.id) ? ' on' : ''}" data-id="${d.id}" tabindex="0" aria-expanded="${open.has(d.id)}"><th scope="row"><span class="dhdot ${d.result ? d.result.status : 'unknown'}" aria-hidden="true"></span>${esc(d.domain)}</th>
+    const row = d => `<tr class="dhrow${open.has(d.id) ? ' on' : ''}" data-id="${d.id}"><th scope="row"><span class="dhdot ${d.result ? d.result.status : 'unknown'}" aria-hidden="true"></span><button type="button" class="dhopen" aria-expanded="${open.has(d.id)}">${esc(d.domain)}</button></th>
       <td class="dhclient">${d.organization_id ? `<a href="#/organization/${d.organization_id}">${esc(d.client)}</a>` : d.contact_id ? `<a href="#/contact/${d.contact_id}">${esc(d.client)}</a>` : '<span class="muted">—</span>'}</td>
       ${d.result ? COLS.map(k => `<td data-l="${SHORT[k]}">${pill(d.result.checks[k])}</td>`).join('') : `<td colspan="${COLS.length}" class="muted">Not checked yet</td>`}</tr>${open.has(d.id) && d.result ? detail(d) : ''}`;
     view(`<div class="bar"><h1 class="grow">Domain health</h1>${edit ? `<button class="btn" type="button" id="dhAdd">+ Add domain</button><button class="btn primary" type="button" id="dhAll" ${r.running ? 'disabled' : ''}>${r.running ? 'Checking…' : 'Check all now'}</button>` : ''}</div>
@@ -27,9 +27,8 @@
       : `<div class="empty">No client domains yet.<br><span class="muted small">Domains are found from your clients' email addresses and organization websites (leads and Gmail-style addresses are left out). You can also add one by hand.</span></div>`}`);
     const main = $('#main');
     main.querySelectorAll('.dhrow').forEach(tr => {
-      const toggle = () => { const id = +tr.dataset.id; open.has(id) ? open.delete(id) : open.add(id); domainsView(); };
+      const toggle = () => { const id = +tr.dataset.id; open.has(id) ? open.delete(id) : open.add(id); Promise.resolve(domainsView()).then(() => document.querySelector(`.dhrow[data-id="${id}"] .dhopen`)?.focus({ preventScroll: true })); };
       tr.onclick = e => { if (!e.target.closest('a')) toggle(); };
-      tr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } };
     });
     main.querySelectorAll('[data-check]').forEach(b => b.onclick = guard(async () => { b.disabled = true; b.textContent = 'Checking…'; await post(`/domains/${b.dataset.check}/check`); toast('Checked'); domainsView(); }));
     main.querySelectorAll('[data-stop]').forEach(b => b.onclick = guard(async () => { if (!await confirmBox('Stop checking this domain? You can add it again later.', 'Stop checking')) return; await del('/domains/' + b.dataset.stop); open.delete(+b.dataset.stop); domainsView(); }));

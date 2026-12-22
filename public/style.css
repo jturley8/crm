@@ -7,7 +7,7 @@
   --accent:#0a7f55;--accent-ink:color-mix(in srgb,var(--accent) 80%,#000);--accent-hover:color-mix(in srgb,var(--accent) 86%,#000);--accent-soft:color-mix(in srgb,var(--accent) 10%,transparent);
   --shadow:0 1px 0 #14201b08;--radius:14px;--r-ctl:10px;
   --ok-bg:#dff3e8;--ok-fg:#0b6b45;--bad-bg:#fde8e6;--bad-fg:#a4271c;--info-bg:#e3ecfd;--info-fg:#2a4fc0;--neutral-bg:#edf1ef;--neutral-fg:#4b5a54;
-  --danger:#b42318;--danger-border:#f0c4c0;--late:#c0392b;--overlay:#0b120f80;
+  --danger:#b42318;--danger-border:#f0c4c0;--late:#c0392b;--soon:#b45309;--overlay:#0b120f80;
   color-scheme:light;
 }
 [data-theme=dark]{
@@ -16,7 +16,7 @@
   --accent-ink:color-mix(in srgb,var(--accent) 58%,#fff);--accent-soft:color-mix(in srgb,var(--accent) 20%,transparent);
   --shadow:none;
   --ok-bg:#12352484;--ok-fg:#74dca1;--bad-bg:#40181a;--bad-fg:#ff9d95;--info-bg:#18294f;--info-fg:#a3bcff;--neutral-bg:#1f2b26;--neutral-fg:#b3c0ba;
-  --danger:#ff8a80;--danger-border:#5b2a27;--late:#ef6a5d;--overlay:#000b;
+  --danger:#ff8a80;--danger-border:#5b2a27;--late:#ef6a5d;--soon:#f0a04b;--overlay:#000b;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -365,7 +365,7 @@ select.mv{display:none;margin-top:4px;padding:5px 8px;font-size:13px}
 .tl2 .sys{font-size:12.5px;color:var(--muted);padding:4px 0 4px 26px;border-left:2px solid var(--border);margin-left:3px}
 .badge.ty-call{background:#d6f5e4;color:#0a7a45}.badge.ty-email{background:#dbe8ff;color:#1f4fd1}.badge.ty-meeting{background:#fdebd0;color:#9a5a00}.badge.ty-task{background:#fbdcec;color:#b0206a}
 .pinmark{font-size:11.5px;font-weight:700;color:var(--area)}
-.due{font-size:12.5px;font-weight:650;color:var(--muted)}.due.late{color:var(--late)}.due.today{color:#b45309}.due.ok{color:var(--ok-fg)}
+.due{font-size:12.5px;font-weight:650;color:var(--muted)}.due.late{color:var(--late)}.due.today{color:var(--soon)}.due.ok{color:var(--ok-fg)}
 .field.internal textarea{background:color-mix(in srgb,#f59e0b 8%,var(--surface));border-style:dashed}
 /* extra emails/phones and "add new" in dropdowns */
 .addnew{display:flex;gap:6px;align-items:center}.addnew input{flex:1}
@@ -390,7 +390,7 @@ details.listed textarea{margin:8px 0}details.listed .row{display:flex;gap:8px}
 
 .calrow{padding:10px 0;border-top:1px solid var(--border)}.calhead{display:flex;gap:8px;align-items:center}.callink{margin:8px 0 0 26px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.callink input{flex:1;min-width:220px}
 
-.drow{padding:14px 0;border-top:1px solid var(--border)}.dhead{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;margin-bottom:6px}.drow .mailstat{margin:6px 0}.drow details{margin-top:8px}.btnish{cursor:pointer;color:var(--accent,#0a7f55);font-weight:600}.dsetup{padding-top:8px}
+.drow{padding:14px 0;border-top:1px solid var(--border)}.dhead{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;margin-bottom:6px}.drow .mailstat{margin:6px 0}.drow details{margin-top:8px}.btnish{cursor:pointer;color:var(--accent-ink);font-weight:600}.dsetup{padding-top:8px}
 
 /* settings: easier to read */
 .setnav{gap:8px;padding:12px 0}.setnav button{font-size:15px;padding:8px 18px;font-weight:500}
@@ -1037,7 +1037,7 @@ td.bad{color:var(--danger)}
 .pmtask input[type=checkbox]{margin-top:3px;width:18px;height:18px;flex:none}
 .pmt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.pmtt{overflow-wrap:anywhere}.pmtask.done .pmtt{text-decoration:line-through;color:var(--muted)}
 .pmnote{white-space:pre-line}
-.pmact{display:flex;gap:4px;flex:none;opacity:.55}.pmtask:hover .pmact,.pmtask:focus-within .pmact{opacity:1}
+.pmact{display:flex;gap:4px;flex:none;opacity:.75}.pmtask:hover .pmact,.pmtask:focus-within .pmact{opacity:1}
 .btn.ghost{background:none;border-color:transparent;box-shadow:none}.btn.ghost:hover{border-color:var(--border)}
 .pmdone summary{cursor:pointer;color:var(--muted);padding:8px 0 4px}
 .pmmini{display:inline-flex;align-items:center;gap:6px;min-width:90px}.pmmini .pmbar{width:54px}
@@ -1236,7 +1236,7 @@ form.composer.collapsed textarea{min-height:0;height:42px;resize:none}
 .projstrip b small{font-weight:500;color:var(--muted);font-size:13px}
 .projstrip a{color:var(--text)}
 
-.addfields .link{border:0;background:none;padding:0;min-height:0;box-shadow:none;color:var(--accent);font-weight:500;cursor:pointer}
+.addfields .link{border:0;background:none;padding:0;min-height:0;box-shadow:none;color:var(--accent-ink);font-weight:500;cursor:pointer}
 .addfields .link:hover{text-decoration:underline}
 .crumbs.withstep{display:flex;align-items:center;flex-wrap:wrap}
 .crumbs.withstep>.stepper{order:99;margin-left:auto}
@@ -1264,7 +1264,7 @@ form.composer.collapsed textarea{min-height:0;height:42px;resize:none}
 /* company cards */
 .cofacts{display:flex;flex-direction:column;gap:3px;margin-top:6px;font-size:13px;color:var(--muted)}
 .mailst::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#c0c4cc;vertical-align:1px}
-.mailst.own::before,.mailst.shared::before{background:#1f9d55}.mailst.none{color:#b45309}.mailst.none::before{background:#f59e0b}
+.mailst.own::before,.mailst.shared::before{background:#1f9d55}.mailst.none{color:var(--soon)}.mailst.none::before{background:#f59e0b}
 
 /* live invoice preview beside the editor */
 body.withlpv #main{margin-right:var(--lpvw,min(46vw,640px))}
@@ -1725,8 +1725,8 @@ input[aria-invalid=true],select[aria-invalid=true],textarea[aria-invalid=true],.
 body.wideapp #shell>#nav{box-shadow:1px 0 0 var(--border)}
 
 /* Contrast (Settings › General › Appearance): Soft, Standard (the default, set above) or Strong. Saved in this browser. */
-[data-contrast=soft]:not([data-theme=dark]){--bg:#f5f7f6;--border:#e4e8e6;--border2:#d2d9d6;--field-border:#b4bfba;--muted:#5d6b65;--shadow:0 1px 0 #14201b08}
-[data-contrast=strong]:not([data-theme=dark]){--bg:#e8ede9;--border:#bec8c3;--border2:#a5b1ab;--field-border:#6b7973;--muted:#3d4a45;
+:root[data-contrast=soft]:not([data-theme=dark]){--bg:#f5f7f6;--border:#e4e8e6;--border2:#d2d9d6;--field-border:#b4bfba;--muted:#5d6b65;--shadow:0 1px 0 #14201b08}
+:root[data-contrast=strong]:not([data-theme=dark]){--bg:#e8ede9;--border:#bec8c3;--border2:#a5b1ab;--field-border:#6b7973;--muted:#3d4a45;
   --shadow:0 1px 2px rgba(20,32,27,.09),0 4px 14px rgba(20,32,27,.07)}
 [data-theme=dark][data-contrast=soft]{--border:#22302b;--border2:#2f403a;--field-border:#3e5048;--muted:#93a39b}
 [data-theme=dark][data-contrast=strong]{--border:#3b4d45;--border2:#506560;--field-border:#7a8d84;--muted:#b9c6c0}
@@ -1772,3 +1772,7 @@ body.wideapp #shell>#nav{box-shadow:1px 0 0 var(--border)}
 .idoc .cside h2{font-size:15.5px;margin:0 0 -8px}.idoc .cside .timeline{margin:0;font-size:14px}.idoc .cside p{margin:4px 0}
 .idoc .cside .frow{flex-wrap:wrap}
 .editnote{margin:0 0 16px;padding:11px 16px;border-radius:12px;background:#fff3d6;color:#5c4300}[data-theme=dark] .editnote{background:#3a2e10;color:#f3d992}
+
+/* a link inside a sentence or a table cell has a light underline, so it doesn't rely on colour alone */
+#main .task span a,#main td a:not(.btn):not(:has(b)),#main .vv a,.cinv .bar a,.idoc .bar a{text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:2px}
+.dhopen{font:inherit;color:inherit;background:none;border:0;padding:0;min-height:0;box-shadow:none;cursor:pointer;text-align:left}
