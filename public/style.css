@@ -1744,3 +1744,24 @@ body.wideapp #shell>#nav{box-shadow:1px 0 0 var(--border)}
   body.mbar.navsheet #tabbar a.on{color:var(--muted);font-weight:600}
   body.mbar.navsheet #shell>#nav #coSwitch{height:44px;margin:0 0 6px;padding:0 34px 0 12px;line-height:42px}
 }
+
+/* client page: where things stand across the top, then activity and invoices beside the details, projects and files */
+.cpage{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,330px);gap:18px;align-items:start}
+.cmain,.cside{display:flex;flex-direction:column;gap:18px;min-width:0}
+.cpage .card{margin:0}
+.cpage .card>.bar{margin:0 0 6px;align-items:center;gap:8px}.cpage .card>.bar h3{margin:0}
+.cpage h2{margin:6px 0 0}
+.cside .kv{grid-template-columns:96px minmax(0,1fr);gap:6px 10px;font-size:14px;overflow-wrap:anywhere}
+.cinv>p{margin:0 0 8px}.cinv table{border:0!important;box-shadow:none!important;margin:0;background:none}
+.cinv th:first-child,.cinv td:first-child{padding-left:0}.cinv th:last-child,.cinv td:last-child{padding-right:0}
+.cproj>p{margin:0;padding:10px 0;border-top:1px solid var(--border)}.cproj>.bar+p{border-top:0}
+.sumstrip.glance{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:18px}
+.sumstrip.glance b{font-size:21px;font-weight:700;color:var(--text)!important}.sumstrip.glance .big b{font-size:26px;line-height:1.2}
+.sumstrip.glance span:first-child{font-size:13.5px}
+.sumstrip.glance small{font-size:14px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.sumstrip.glance small .bad{display:inline;font-size:inherit;font-weight:600;color:var(--bad-fg)}
+.sumstrip.glance p{margin:8px 0 0;font-size:14px}.sumstrip.glance p :is(a,button){font:inherit;font-weight:600;color:var(--accent-ink);text-decoration:none;background:none;border:0;padding:0;cursor:pointer}.sumstrip.glance p :is(a,button):hover{text-decoration:underline}
+.cproj a{text-decoration:none}
+.sumstrip.glance .warn{background:color-mix(in srgb,var(--late) 8%,var(--surface))}
+@media (max-width:1050px){.cpage{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:700px){.sumstrip.glance{grid-template-columns:repeat(2,minmax(0,1fr))}.sumstrip.glance>div{padding:14px}.sumstrip.glance .big b{font-size:22px}.sumstrip.glance b{font-size:18px}.sumstrip.glance>div:nth-child(odd){border-right:1px solid var(--border)!important}}
