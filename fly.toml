@@ -3,6 +3,8 @@
 # Then open your app's address and finish setup under Settings (email, Stripe, public address).
 app = "change-me-crm"
 primary_region = "lax"
+kill_signal = "SIGTERM"
+kill_timeout = "30s"               # lets an email in progress finish and be recorded before a deploy stops the server
 
 [build]
 

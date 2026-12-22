@@ -1,7 +1,7 @@
 // Shared test harness: a temp data dir, a fake SMTP server (records every message), and a tiny HTTP client.
 const net = require('net'), fs = require('fs'), os = require('os'), path = require('path');
 
-function startSmtp() {
+function startSmtp({ delay = 0 } = {}) {      // delay: how long the mail server takes to accept each message
   const messages = [];
   const server = net.createServer(sock => {
     let data = '', inData = false, cur = { raw: '' };
@@ -13,7 +13,7 @@ function startSmtp() {
           cur.raw += data; data = '';
           const i = cur.raw.indexOf('\r\n.\r\n');
           if (i < 0) break;
-          const rest = cur.raw.slice(i + 5); cur.raw = cur.raw.slice(0, i); inData = false; messages.push(cur); cur = { raw: '' }; sock.write('250 queued\r\n'); data = rest; continue;
+          const rest = cur.raw.slice(i + 5); cur.raw = cur.raw.slice(0, i); inData = false; messages.push(cur); cur = { raw: '' }; if (delay) setTimeout(() => sock.write('250 queued\r\n'), delay); else sock.write('250 queued\r\n'); data = rest; continue;
         }
         const nl = data.indexOf('\r\n'); if (nl < 0) break;
         const line = data.slice(0, nl); data = data.slice(nl + 2);

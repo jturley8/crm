@@ -2,6 +2,8 @@
 # One-time setup is in qa/README.md.
 app = "jturley8-crm"              # must be unique across Fly.io; change if taken
 primary_region = "lax"
+kill_signal = "SIGTERM"
+kill_timeout = "30s"               # lets an email in progress finish and be recorded before a deploy stops the server
 
 [build]
 

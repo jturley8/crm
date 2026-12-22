@@ -30,6 +30,7 @@ api.get('/backups/:name', wrap((req, res, next) => {
 }));
 // ---------- import data from an older copy (an uploaded crm.db, or one of this server's own backups) ----------
 let importing = false;
+const STANDALONE = ['sessions', 'audit_log', 'settings', 'user_groups', 'do_not_contact', 'catalog_items', 'project_templates', 'saved_reports', 'saved_finds', 'ai_usage'];
 const keyFrom = t => { t = String(t || '').trim(); if (!t) return null; return /^[0-9a-f]{64}$/i.test(t) ? Buffer.from(t, 'hex') : crypto.createHash('sha256').update(t).digest(); };
 const IMPORT_TABLES = ['users', 'companies', 'organizations', 'contacts', 'projects', 'project_tasks', 'time_entries', 'quotes', 'invoices', 'payments', 'expenses', 'recurring', 'activities', 'deals', 'contact_points', 'saved_reports', 'report_schedules', 'project_templates'];
 const countTables = h => Object.fromEntries(IMPORT_TABLES.map(t => { try { return [t, h.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n]; } catch { return [t, null]; } }));
@@ -76,9 +77,11 @@ api.post('/data/import', express.raw({ type: 'application/octet-stream', limit: 
           let plain = ''; for (const k of keys) { plain = unsealWith(k, r.value); if (plain) break; }
           if (plain) db.prepare('UPDATE settings SET value=? WHERE key=?').run(seal(plain), r.key); else { db.prepare('DELETE FROM settings WHERE key=?').run(r.key); dropped.push(r.key.replace(/^int_/, '')); }
         }
-        for (const t of ['deals', 'contact_points']) if (!oldT.has(t)) db.exec(`DELETE FROM ${t}`);                 // an older version without leads or extra phones: nothing from the current copy should be left pointing at replaced people
-        if (!oldT.has('organizations')) db.exec('DELETE FROM organizations');                       // an older version without organizations: build them from the company names
-        db.prepare('DELETE FROM sessions').run();
+        // a copy made before a feature existed has no table for it. Today's rows would be left pointing at the wrong people and invoices (client credit, prepaid hours, credit notes…),
+        // so they are cleared like everything else; the safety backup just taken still has them. Lists that stand on their own, and people who asked not to be contacted, stay.
+        for (const t of mainT) if (!oldT.has(t) && !STANDALONE.includes(t)) db.exec(`DELETE FROM main.${t}`);
+        db.prepare('DELETE FROM sessions').run(); db.prepare('DELETE FROM user_tokens').run();
+        for (const k of ['mail_sending', 'mail_queue']) setSetting(k, '[]');                        // emails that were on their way when the copy was made are not sent now
         db.exec('UPDATE contacts SET organization_id=NULL WHERE organization_id IS NOT NULL AND organization_id NOT IN (SELECT id FROM organizations)');
         upgradeParts(); upgradeNames(); groupOrganizations();
         if (db.pragma('foreign_key_check').length) throw bad('The old data has links that do not line up, so nothing was changed.');
@@ -116,7 +119,7 @@ async function driveToken(t) {
   const r = await fetch(oauthTokenUrl('google', {}), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(20000),
     body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: dSecret(t, 'refresh'), client_id: dGet(t, 'client_id'), client_secret: dSecret(t, 'client_secret') }) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.access_token) throw Object.assign(new Error(j.error_description || j.error || 'refused'), { status: r.status === 400 ? 401 : r.status });
+  if (!r.ok || !j.access_token) throw Object.assign(new Error(j.error_description || (typeof j.error === 'string' && j.error) || `Google returned ${r.status}`), { status: r.status === 400 ? 401 : r.status });
   return j.access_token;
 }
 async function driveFolder(t, tok) {
@@ -176,11 +179,11 @@ async function runDriveBackup(t) {
     else { prefix = slugOf(x.name) + '-'; ext = '.json'; name = `${prefix}${stamp}.json`; buf = Buffer.from(JSON.stringify(companyExport(+t), null, 1)); mime = 'application/json'; }
     const up = await driveUpload(tok, folder, name, buf, mime);
     await drivePrune(tok, folder, prefix, ext, keep).catch(e => console.error('drive prune', e.message));
-    for (const [k, v] of [['last_at', new Date().toISOString()], ['last_ok', '1'], ['last_msg', `${name} (${Math.max(1, Math.round(buf.length / 1024))} KB)`]]) setSetting(dKey(t, k), v);
+    for (const [k, v] of [['last_at', new Date().toISOString()], ['last_ok', '1'], ['fails', ''], ['alerted', ''], ['last_msg', `${name} (${Math.max(1, Math.round(buf.length / 1024))} KB)`]]) setSetting(dKey(t, k), v);
     audit('drive_backup', { user: actor.getStore() || { name: 'scheduled' }, detail: `${t}: ${name}`, status: 200 });
     return { name: up.name || name, size: buf.length };
   } catch (e) {
-    const msg = driveWhy(e); for (const [k, v] of [['last_at', new Date().toISOString()], ['last_ok', '0'], ['last_msg', msg]]) setSetting(dKey(t, k), v);
+    const msg = driveWhy(e); for (const [k, v] of [['last_at', new Date().toISOString()], ['last_ok', '0'], ['fails', String((+dGet(t, 'fails') || 0) + 1)], ['last_msg', msg]]) setSetting(dKey(t, k), v);
     throw bad('Backup to Google Drive failed. ' + msg, 502);
   } finally { driveBusy.delete(t); }
 }
@@ -218,17 +221,36 @@ api.post('/backups/drive/:t/oauth/start', wrap((req, res) => {
   const q = new URLSearchParams({ client_id: dGet(t, 'client_id'), redirect_uri: `${cfg.BASE_URL}/oauth/callback`, response_type: 'code', scope: DRIVE_SCOPE, state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', ...OAUTH.google.extra });
   res.json({ url: OAUTH.google.auth() + '?' + q });
 }));
-api.post('/backups/drive/:t/disconnect', wrap((req, res) => { driveAdmin(); const x = driveTarget(req.params.t); for (const k of ['refresh', 'email', 'folder', 'on', 'last_at', 'last_ok', 'last_msg']) setSetting(dKey(x.id, k), ''); res.json(driveView(x)); }));
+api.post('/backups/drive/:t/disconnect', wrap((req, res) => { driveAdmin(); const x = driveTarget(req.params.t); for (const k of ['refresh', 'email', 'folder', 'on', 'last_at', 'last_ok', 'last_msg', 'fails', 'alerted']) setSetting(dKey(x.id, k), ''); res.json(driveView(x)); }));
 api.post('/backups/drive/:t/run', wrap(async (req, res) => { driveAdmin(); const r = await runDriveBackup(req.params.t); res.json({ ...r, target: driveView(driveTarget(req.params.t)) }); }));
+// ---------- telling someone when backups stop working: an email to the owner (at most one a day for each backup), and a line on the dashboard ----------
+const alertedAt = {};                                       // kept in memory too: a full disk can stop the note being saved, and must not cause an email every hour
+function backupAlert(t, what, why) {
+  const last = Math.max(alertedAt[t] || 0, Date.parse(dGet(t, 'alerted')) || 0); if (Date.now() - last < 23 * 3600e3) return;
+  alertedAt[t] = Date.now();
+  ctx.notifyOwner(ctx.getCompany(), 'CRM backup problem', `${what} did not work.\n\nReason: ${why}\n\nThe CRM will keep trying, and this email repeats once a day until it works. Check it under Settings, Data & backups:\n${cfg.BASE_URL}/#/settings/data`);
+  try { setSetting(dKey(t, 'alerted'), new Date().toISOString()); } catch (e) { console.error('backup alert note', e.message); }
+}
+// a single hiccup reaching Google is retried quietly; a refused sign-in, a full Drive or a second failure in a row needs a person
+const driveStuck = t => dGet(t, 'last_ok') === '0' && (+dGet(t, 'fails') >= 2 || /sign in again|is full/i.test(dGet(t, 'last_msg')));
+let localFail = '';
+function backupProblems() {
+  const out = [], b = listBackups()[0];
+  if (localFail) out.push({ name: 'Daily backup', why: localFail }); else if (b && Date.now() - Date.parse(b.created) > 50 * 3600e3) out.push({ name: 'Daily backup', why: 'The newest backup is more than two days old.' });
+  for (const x of driveTargets()) if (dSecret(x.id, 'refresh') && dGet(x.id, 'on') === '1' && driveStuck(x.id)) out.push({ name: `Google Drive: ${x.name}`, why: dGet(x.id, 'last_msg') });
+  return out;
+}
 const driveDaily = async () => {
   for (const x of driveTargets()) {
     if (!dSecret(x.id, 'refresh') || dGet(x.id, 'on') !== '1' || driveBusy.has(x.id)) continue;
     const last = Date.parse(dGet(x.id, 'last_at')) || 0, failed = dGet(x.id, 'last_ok') === '0';
     if (Date.now() - last < (failed ? 6 : 23) * 3600e3) continue;          // once a day; after a failure, try again after six hours rather than every hour
-    try { await runDriveBackup(x.id); } catch (e) { console.error('drive backup', x.name, e.message); }
+    try { await runDriveBackup(x.id); } catch (e) { console.error('drive backup', x.name, e.message); if (driveStuck(x.id)) backupAlert(x.id, `The Google Drive backup of ${x.name}`, dGet(x.id, 'last_msg')); }
   }
 };
-const dailyBackup = async () => { try { const b = listBackups()[0]; if (!b || Date.now() - Date.parse(b.created) > 23 * 3600e3) await makeBackup(); } catch (e) { console.error('backup failed', e); } };
+const dailyBackup = async () => { try { const b = listBackups()[0]; if (!b || Date.now() - Date.parse(b.created) > 23 * 3600e3) await makeBackup(); localFail = ''; } catch (e) {
+  console.error('backup failed', e); localFail = /ENOSPC|disk is full|SQLITE_FULL/i.test(e.code + ' ' + e.message) ? 'The server\'s disk is full.' : String(e.message).slice(0, 200);
+  backupAlert('local', 'The daily backup on the server', localFail); } };
 
 // ---------- CSV export ----------
 const csvCell = v => {
@@ -264,6 +286,6 @@ api.get('/export/:table.csv', wrap((req, res) => {
 }));
 
 Object.assign(ctx, {
-  csvCell, dailyBackup, driveCallback, driveDaily, toCSV
+  backupProblems, csvCell, dailyBackup, driveCallback, driveDaily, toCSV
 });
 };

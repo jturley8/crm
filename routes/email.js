@@ -48,8 +48,29 @@ const pdfBuffer = inv => new Promise((resolve, reject) => {
   pt.on('data', c => chunks.push(c)); pt.on('end', () => resolve(Buffer.concat(chunks))); pt.on('error', reject);
   sendInvoicePdf(pt, inv);
 });
+// Which invoices are being emailed right now, kept in the database as well: if the server dies between the mail going out and it
+// being recorded, the next start finds the note and asks a person to check, rather than sending the client the same invoice twice.
+const sending = new Map();
+const noteSending = () => ctx.setSetting('mail_sending', JSON.stringify([...sending].map(([id, kind]) => ({ id, kind }))));
+const readList = key => { try { const l = JSON.parse(ctx.getSettings()[key] || '[]'); return Array.isArray(l) ? l.filter(x => x && Number.isInteger(x.id)) : []; } catch { return []; } };
+function recoverMail() {                       // once, when the server starts
+  const cut = readList('mail_sending'); if (!cut.length) return 0;
+  for (const { id, kind } of cut) {
+    const inv = getInvoiceBy('id', id); if (!inv) continue;
+    const auto = !!inv.send_on;
+    db.transaction(() => {
+      if (auto) db.prepare("UPDATE invoices SET send_on='', send_mail='' WHERE id=?").run(id);
+      logEvent(id, 'warning', kind === 'reminder' ? 'Auto reminder interrupted: the server stopped while it was being sent, so it may or may not have gone out.'
+        : 'Email interrupted: the server stopped while this invoice was being sent, so it may or may not have gone out. Check your Sent folder, then send it again if needed.');
+    })();
+    if (kind !== 'reminder') ctx.notifyOwner(getCompany(inv.company_id), `Please check: was ${inv.number} emailed?`, `The CRM stopped while invoice ${inv.number} for ${inv.contact_company || inv.contact_name} was being emailed, so it may or may not have gone out.\n\nIt has not been sent again. Check your Sent folder, then send it from the invoice if needed:\n${cfg.BASE_URL}/#/invoice/${id}`);
+  }
+  ctx.setMailQueue(ctx.readList('mail_queue').filter(q => !cut.some(c => c.id === q.id)));
+  noteSending(); return cut.length;
+}
 async function sendInvoiceEmail(inv, { to, subject, body, kind = 'invoice' }) {
   const co = getCompany(inv.company_id);
+  sending.set(inv.id, kind); noteSending();
   try {
     var subj = subject || fillTemplate(inv, kind).subject, txt = body || fillTemplate(inv, kind).body;
     await sendMail({ copy: true, co,
@@ -57,10 +78,14 @@ async function sendInvoiceEmail(inv, { to, subject, body, kind = 'invoice' }) {
       subject: subj, ...mailParts(co, txt, `${cfg.BASE_URL}/pay/${inv.token}`, inv.balance > 0 ? 'View and pay invoice' : 'View invoice', { label: inv.balance > 0 ? 'Amount due' : 'Total', amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale), rows: [['Invoice', inv.number], ['Due', fdate(inv.due_date, inv.locale)]] }),
       attachments: [{ filename: `${inv.number}.pdf`, content: await pdfBuffer(inv), contentType: 'application/pdf' }, ...ctx.emailFiles('invoice', inv.id)],
     });
-  } catch (e) { throw bad('Email could not be sent. ' + explainMailError(e), 502); }
+  } catch (e) { sending.delete(inv.id); noteSending(); throw bad('Email could not be sent. ' + explainMailError(e), 502); }
+  db.transaction(() => {                       // all or nothing; if this can't be saved the note stays, so the invoice isn't emailed a second time
   logEvent(inv.id, 'emailed', `${kind} to ${to.join(', ')}`);
   logSentEmail({ contact_id: inv.contact_id, to, subject: subj, text: txt, attach: `${inv.number}.pdf` });
   if (kind === 'invoice' && inv.status === 'draft') { db.prepare("UPDATE invoices SET status='sent', send_on='', send_mail='' WHERE id=?").run(inv.id); logEvent(inv.id, 'sent'); }
+  ctx.setSetting('mail_sending', JSON.stringify([...sending].filter(([id]) => id !== inv.id).map(([id, k]) => ({ id, kind: k }))));
+  })();
+  sending.delete(inv.id);
 }
 const parseRecipients = v => {
   const to = String(v || '').split(/[,;]\s*/).map(s => s.trim()).filter(Boolean);
@@ -100,6 +125,8 @@ async function runScheduledSends(force = false) {
   scheduledBusy = true; let sent = 0;
   try {
     for (const inv of listInvoices("WHERE i.status='draft' AND i.send_on<>'' AND i.send_on<=?", today())) {
+      if (ctx.stopping) break;
+      if (sending.has(inv.id)) continue;
       const fail = msg => {             // one warning a day, and the schedule stays so it goes once things are fixed
         if (!db.prepare("SELECT 1 FROM invoice_events WHERE invoice_id=? AND type='warning' AND detail LIKE 'Scheduled send%' AND at > datetime('now','-1 day')").get(inv.id)) logEvent(inv.id, 'warning', 'Scheduled send failed: ' + msg);
       };
@@ -130,7 +157,8 @@ async function runReminders(force = false) {       // force = the user pressed "
       const days = String(co.reminder_days || '').split(',').map(Number).filter(n => n >= 0);
       if (!days.length) continue;
       for (const inv of listInvoices("WHERE i.company_id=? AND i.status='sent' AND i.reminders_paused=0", co.id)) {
-        if (inv.balance <= 0 || inv.due_date >= today()) continue;
+        if (ctx.stopping) return sent;
+        if (inv.balance <= 0 || sending.has(inv.id) || inv.due_date >= today()) continue;
         const overdue = Math.round((Date.parse(today()) - Date.parse(inv.due_date)) / 864e5);
         const n = db.prepare("SELECT COUNT(*) n FROM invoice_events WHERE invoice_id=? AND type='auto_reminder'").get(inv.id).n;
         if (n >= days.length || overdue < days[n]) continue;
@@ -200,6 +228,6 @@ api.get('/item-suggestions', wrap((req, res) => {
 }));
 
 Object.assign(ctx, {
-  mailParts, parseRecipients, runReminders, runScheduledSends, sendInvoiceEmail
+  mailParts, parseRecipients, readList, recoverMail, runReminders, runScheduledSends, sendInvoiceEmail
 });
 };

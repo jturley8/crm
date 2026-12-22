@@ -49,6 +49,7 @@ api.post('/invoices/bulk', wrap(async (req, res) => {
     if (inv.balance <= 0) { skip('Already paid'); continue; }
     const to = db.prepare('SELECT email FROM contacts WHERE id=?').get(inv.contact_id).email;
     if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { skip('Client has no email address'); continue; }
+    if (ctx.stopping) { skip('The CRM was restarting. Send this one again.'); continue; }
     try { await ctx.sendInvoiceEmail(inv, { to: [to] }); sent++; } catch (e) { skip(e.message); }
   }
   res.json({ sent, skipped });
