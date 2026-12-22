@@ -17,7 +17,7 @@ api.get('/about', wrap((req, res) => {
 }));
 
 // never sent to the browser: key hashes, tokens, secrets, private calendar addresses and sync bookkeeping (every signed-in person reads /settings)
-const SECRET_SETTING = /(_hash|_token|_secret|_refresh|_pw|_key)$|^(calsync_feeds|mailsync_state|calsync_last|mailsync_last)$/;
+const SECRET_SETTING = /(_hash|_token|_secret|_refresh|_pw|_key)$|^(calsync_feeds|mailsync_state|calsync_last|mailsync_last|mail_sending|mail_queue)$/;
 api.get('/settings', wrap((req, res) => { const s = getSettings(); delete s.admin_hash; delete s.owner_env_pw; delete s.cal_token; s.stripe_enabled = !!cfg.stripe; s.smtp_enabled = mailAvailable(); s.smtp_from = cfg.MAIL_FROM || ''; s.base_url = cfg.BASE_URL; for (const k of Object.keys(s)) if (k.startsWith('int_') || /^(mc\d+_|bkd_)/.test(k) || SECRET_SETTING.test(k)) delete s[k]; res.json(s); }));
 api.put('/settings', wrap((req, res) => {
   const b = req.body, out = {};

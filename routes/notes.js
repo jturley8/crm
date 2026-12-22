@@ -14,6 +14,20 @@ function nextOccurrence(r) {                // anchored to the original start da
   while (addMonths(start, k * step) <= r.cur) k++;
   return addMonths(start, k * step);
 }
+// Invoices waiting for their automatic email. They join this list in the same step that creates them, so a restart before the email goes out can't lose it.
+const setMailQueue = q => ctx.setSetting('mail_queue', JSON.stringify(q));
+async function drainMailQueue() {
+  for (const { id, at } of ctx.readList('mail_queue')) {
+    if (ctx.stopping) return;                          // the next start carries on from here
+    const inv = getInvoiceBy('id', id), done = () => setMailQueue(ctx.readList('mail_queue').filter(q => q.id !== id));
+    if (!inv || !['sent', 'paid'].includes(inv.status) || db.prepare("SELECT 1 FROM invoice_events WHERE invoice_id=? AND type='emailed'").get(id)) { done(); continue; }
+    if (!(at >= addDays(today(), -3))) { logEvent(id, 'warning', 'Marked as sent but not emailed (the server was down for several days). Send it from here if it is still needed.'); done(); continue; }
+    const to = db.prepare('SELECT email FROM contacts WHERE id=?').get(inv.contact_id).email;
+    if (mailOk(inv.company_id) && to && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { try { await ctx.sendInvoiceEmail(inv, { to: [to] }); } catch (e) { logEvent(id, 'warning', 'Auto-send email failed: ' + e.message); } }
+    else logEvent(id, 'warning', 'Marked as sent but not emailed (email is not configured, or the client has no email address)');
+    done();
+  }
+}
 async function runRecurring() {
   if (recurringBusy) return 0;
   recurringBusy = true;
@@ -21,6 +35,7 @@ async function runRecurring() {
   try {
     const todayStr = today();
     for (const r of db.prepare('SELECT * FROM recurring WHERE active=1 AND next_date<=?').all(todayStr)) {
+      if (ctx.stopping) break;
       const dates = []; let cur = r.next_date;
       while (cur <= todayStr && dates.length < 600) { dates.push(cur); cur = nextOccurrence({ ...r, cur }); }
       const create = dates.slice(-3);                 // after a long outage only the most recent invoices are created
@@ -28,16 +43,13 @@ async function runRecurring() {
         const out = create.map(d => createInvoice({ contact_id: r.contact_id, project_id: r.project_id, issue_date: d, due_date: addDays(d, r.terms_days ?? 30),
           status: r.auto_send ? 'sent' : 'draft', recurring_id: r.id, items: [{ description: r.description, qty: 1, unit_price: r.amount }] }));
         db.prepare('UPDATE recurring SET next_date=? WHERE id=?').run(cur, r.id);
+        if (r.auto_send) setMailQueue([...ctx.readList('mail_queue'), ...out.map(id => ({ id, at: todayStr }))]);       // "send automatically" really emails the invoice
         return out;
       })();
       made += ids.length;
       if (dates.length > create.length) console.warn(`recurring #${r.id}: skipped ${dates.length - create.length} old invoices after downtime`);
-      if (r.auto_send) for (const id of ids) {          // "send automatically" really emails the invoice
-        const inv = getInvoiceBy('id', id), to = db.prepare('SELECT email FROM contacts WHERE id=?').get(inv.contact_id).email;
-        if (mailOk(inv.company_id) && to && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { try { await ctx.sendInvoiceEmail(inv, { to: [to] }); } catch (e) { logEvent(id, 'warning', 'Auto-send email failed: ' + e.message); } }
-        else logEvent(id, 'warning', 'Marked as sent but not emailed (email is not configured, or the client has no email address)');
-      }
     }
+    await drainMailQueue();
   } finally { recurringBusy = false; }
   return made;
 }
@@ -128,6 +140,6 @@ api.get('/nav/badges', wrap((req, res) => {
 
 Object.assign(ctx, {
   followupsDue,
-  addrOf, cleanPoints, notesFor, nowSql, pointsOf, runRecurring, savePoints, taskRows
+  addrOf, cleanPoints, notesFor, nowSql, pointsOf, runRecurring, savePoints, setMailQueue, taskRows
 });
 };

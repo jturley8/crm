@@ -32,6 +32,7 @@ api.get('/dashboard', wrap((req, res) => {
     low_blocks: !(can(u, 'projects') || can(u, 'invoices')) ? [] : ctx.lowBlocks(co),
     project_tasks_due: !can(u, 'projects') ? 0 : ctx.dueTasks(co, 0).length,
     domain_problems: can(u, 'contacts') && ctx.domainProblems ? ctx.domainProblems() : 0,
+    backup_problems: can(u, 'data') && ctx.backupProblems ? ctx.backupProblems() : [],
     time_to_log: can(u, 'time') && ctx.timeToLog ? ctx.timeToLog(req) : 0,
     pipeline: can(u, 'contacts') ? dealSummary(co) : null,
     secure_signin: !!db.prepare('SELECT totp_enabled FROM users WHERE id=?').get(u.id)?.totp_enabled || (ctx.passkeyCount ? ctx.passkeyCount(u.id) > 0 : false),
@@ -62,6 +63,7 @@ async function runReportSchedules() {
   schedBusy = true; let sent = 0;
   try {
     for (const r of db.prepare('SELECT * FROM report_schedules WHERE active=1').all()) {
+      if (ctx.stopping) break;
       if (!schedDue(r)) continue;
       try { await sendReportEmail(r); db.prepare("UPDATE report_schedules SET last_sent=?, last_error='' WHERE id=?").run(today(), r.id); sent++; }
       catch (e) { db.prepare('UPDATE report_schedules SET last_sent=?, last_error=? WHERE id=?').run(today(), String(e.message).slice(0, 300), r.id); }   // one try a day: no retry storm

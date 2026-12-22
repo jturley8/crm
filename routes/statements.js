@@ -154,6 +154,7 @@ async function runMonthlyStatements(force = false) {
   try {
     const p = prevMonth(t), month = p.from.slice(0, 7);
     for (const c of db.prepare("SELECT * FROM contacts WHERE statement_monthly=1 AND COALESCE(statement_sent,'')<?").all(month)) {
+      if (ctx.stopping) break;
       if (!mailOk(c.company_id)) continue;
       const d = statementData(c, p);
       if (d.sections.some(s => s.lines.length) || d.open.length) {

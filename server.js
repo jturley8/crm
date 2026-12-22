@@ -82,7 +82,12 @@ app.use((err, req, res, next) => {              // anything that escapes (bad JS
 
 const pruneAudit = () => db.prepare("DELETE FROM audit_log WHERE at < datetime('now', ?)").run(`-${Math.max(30, +getSettings().audit_keep_days || 400)} days`);
 setInterval(pruneAudit, 24 * 3600e3).unref();   // the activity log keeps 400 days unless Settings says otherwise
-const safely = fn => () => Promise.resolve().then(fn).catch(e => console.error(e));
+const jobs = new Set();       // background work under way: a restart lets the ones that email clients finish first
+const safely = (fn, wait = false) => () => {
+  if (ctx.stopping) return Promise.resolve();
+  const p = Promise.resolve().then(fn).catch(e => console.error(e)); if (wait) { jobs.add(p); p.finally(() => jobs.delete(p)); }
+  return p;
+};
 // one-time tidy of phone numbers already saved (a number that will not parse is left exactly as it was)
 if (getSettings().phones_tidied !== '1') {
   db.transaction(() => {
@@ -94,20 +99,35 @@ if (getSettings().phones_tidied !== '1') {
   })();
 }
 if (require.main === module) {            // background jobs only run in the real server, not under tests
-  safely(runRecurring)(); safely(dailyBackup)(); setTimeout(safely(driveDaily), 20000);
+  safely(ctx.recoverMail)(); safely(runRecurring, true)(); safely(dailyBackup)(); setTimeout(safely(driveDaily), 20000);
   setInterval(safely(dailyBackup), 3600e3); setInterval(safely(driveDaily), 3600e3);
-  setInterval(safely(runRecurring), 3 * 3600e3);
-  setInterval(safely(runReminders), 3600e3); setInterval(safely(runReportSchedules), 15 * 60e3);
+  setInterval(safely(runRecurring, true), 3 * 3600e3);
+  setInterval(safely(runReminders, true), 3600e3); setInterval(safely(runReportSchedules, true), 15 * 60e3);
   safely(runLateFees)(); setInterval(safely(runLateFees), 3600e3);
-  safely(runScheduledSends)(); setInterval(safely(runScheduledSends), 15 * 60e3);
-  safely(runMonthlyStatements)(); setInterval(safely(runMonthlyStatements), 3600e3);
+  safely(runScheduledSends, true)(); setInterval(safely(runScheduledSends, true), 15 * 60e3);
+  safely(runMonthlyStatements, true)(); setInterval(safely(runMonthlyStatements, true), 3600e3);
   setTimeout(safely(runMailSync), 60e3); setInterval(safely(runMailSync), 15 * 60e3);
   setTimeout(safely(ctx.runCalSync), 90e3); setInterval(safely(ctx.runCalSync), 60 * 60e3);
   setTimeout(safely(ctx.runDomainChecks), 120e3); setInterval(safely(ctx.runDomainChecks), 60 * 60e3);   // each domain about once a day
 }
-if (require.main === module) app.listen(PORT, () => console.log(`CRM v${VERSION.version} (build ${VERSION.build}) running at ${cfg.BASE_URL}  (Stripe ${cfg.stripe ? 'enabled' : 'not configured'}, email ${cfg.mailer ? 'enabled' : 'not configured'})`));
+// Every deploy stops the server. Take no new work, let the email or request in hand finish and be recorded, then exit.
+// fly.*.toml allows 30 seconds before the server is killed, so this gives up after 25.
+function stopCleanly(server) {
+  let going = false;
+  const stop = async sig => {
+    if (going) return; going = true; ctx.stopping = true; console.log(`${sig}: finishing what is in hand, then stopping`);
+    let open = true; server.close(() => { open = false; });
+    const until = Date.now() + 25e3; while ((open || jobs.size || ctx.mailActive) && Date.now() < until) { server.closeIdleConnections(); await new Promise(r => setTimeout(r, 50)); }
+    if (jobs.size || ctx.mailActive) console.error('stopped with an email still being sent');
+    try { db.close(); } catch { }
+    process.exit(0);
+  };
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => stop(sig));
+}
+if (require.main === module) stopCleanly(app.listen(PORT, () => console.log(`CRM v${VERSION.version} (build ${VERSION.build}) running at ${cfg.BASE_URL}  (Stripe ${cfg.stripe ? 'enabled' : 'not configured'}, email ${cfg.mailer ? 'enabled' : 'not configured'})`)));
 app.runLateFees = runLateFees; app.runScheduledSends = runScheduledSends; app.runMonthlyStatements = runMonthlyStatements; app.runMailSync = runMailSync; app.runCalSync = ctx.runCalSync; app.parseIcs = ctx.parseIcs; app.calToUtc = ctx.calToUtc; app.mailSyncLog = ctx.mailSyncLog; app.mailSnippet = ctx.mailSnippet; app.explainMailError = explainMailError;
 app.recordPayment = ctx.recordPayment;   // exposed so tests can play a Stripe payment arriving
+app.dailyBackup = dailyBackup; app.recoverMail = ctx.recoverMail; app.runRecurring = runRecurring;
 app.driveDaily = driveDaily;           // exposed so tests can run the scheduler's once-a-day check
 app.runReportSchedules = runReportSchedules;   // exposed so tests can run the scheduler
 app.runDomainChecks = ctx.runDomainChecks; app.setDomainDeps = ctx.setDomainDeps;   // exposed so tests can check domains without the internet

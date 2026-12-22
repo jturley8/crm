@@ -148,6 +148,8 @@ Settings → Data & backups → **Google Drive backups** (admin only). Each targ
 - **Each company** can send a readable JSON export (`<company>-<date>.json`) of only its own clients, projects, time, invoices, quotes, expenses, leads and notes to that company's Drive. Notes that belong only to an organization are left out. Logos and calendar links are not included.
 - Files go into a folder called "CRM Backups". The CRM uses the narrow `drive.file` permission, so it can only see files it created. The newest copies are kept (the "Snapshots to keep" setting) and older ones it made are moved to Drive's trash.
 - Create a Google Cloud OAuth client (Web application), turn on the Google Drive API, and add the redirect address shown in the card. Use an Internal consent screen for a Workspace, or publish an External one so sign-in does not expire after 7 days. One Google app can be reused for several targets.
+- **When a backup stops working:** the dashboard shows it to people with data access, and the CRM emails your company's address, at most once a day until it works. One missed connection to Google is retried first.
+- **Deploys and emails:** a deploy waits up to 25 seconds for an email in progress. If the server is ever cut off mid-send, the invoice is flagged for you to check rather than sent twice.
 - **Restore:** download the `.db` from Drive and use Settings → "Move data from an older version". Keep the `.secret` file from your data folder too, since saved passwords can't be read without it. Company JSON files are for reading and moving data; there is no one-click restore for them.
 - A failed backup is retried about 6 hours later, and the last result shows on each row.
 
