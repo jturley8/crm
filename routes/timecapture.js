@@ -3,7 +3,7 @@
 //   a meeting  → its length, rounded up to the quarter hour
 //   emails     → the ones you sent to one person on one day, as one suggestion: 10 minutes each, rounded up to the quarter hour
 module.exports = ctx => {
-const { api, wrap, bad, db, today, createRow, scope } = ctx;
+const { api, wrap, bad, db, today, createRow, scope, authUser, can } = ctx;
 
 db.exec(`CREATE TABLE IF NOT EXISTS time_capture (key TEXT PRIMARY KEY, state TEXT NOT NULL, time_entry_id INTEGER, at TEXT DEFAULT (datetime('now')))`);   // logged | dismissed
 const DAYS = 14, EMAIL_MIN = 10;
@@ -15,6 +15,7 @@ const firstLine = t => String(t || '').split('\n')[0];
 const subjectOf = t => firstLine(t).replace(/^(Sent|Received): /, '');
 
 function suggestions(req, days = DAYS) {
+  if (!can(authUser(req), 'contacts')) return [];             // the titles come from meetings and emails on contact pages: contacts access only
   const co = scope(req), since = addDays(today(), -days);
   const done = new Set(db.prepare('SELECT key FROM time_capture').all().map(r => r.key));
   const acts = db.prepare(`SELECT a.id, a.contact_id, a.type, a.text, a.date, a.ext_id, a.direction, c.name, c.company, c.currency, c.company_id
@@ -64,6 +65,7 @@ api.post('/time/suggestions/log', wrap((req, res) => {
       const hours = +it.hours; if (!(hours > 0 && hours <= 24)) throw bad('Hours must be between 0 and 24');
       let pid = it.project_id;
       if (pid === 'new') {                                                                          // a client with no open project: start a general one
+        if (!can(authUser(req), 'projects', 'edit')) throw bad('Starting a project needs edit access to projects. Choose an existing project, or ask someone who can.', 403);
         const cid = +it.contact_id; if (!db.prepare('SELECT 1 FROM contacts WHERE id=?').get(cid)) throw bad('That client no longer exists');
         pid = db.prepare("SELECT id FROM projects WHERE contact_id=? AND name='General support' AND status IN ('active','proposed','on_hold')").get(cid)?.id || createRow('projects', { contact_id: cid, name: 'General support', status: 'active' });
       }
