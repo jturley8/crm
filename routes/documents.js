@@ -64,7 +64,7 @@ api.get('/credit-notes', wrap((req, res) => {
 api.get('/credit-notes/:id', wrap((req, res) => { const c = creditOut(req.params.id); if (!c) throw bad('Not found', 404); res.json(c); }));
 api.post('/credit-notes/:id/refund', wrap((req, res) => {
   const c = creditOut(req.params.id); if (!c) throw bad('Not found', 404);
-  const inv = getInvoiceBy('id', c.invoice_id), owed = Math.max(0, -inv.balance), amount = Math.round(+req.body.amount);
+  const inv = getInvoiceBy('id', c.invoice_id), owed = Math.max(0, -inv.balance - (inv.written_off || 0)), amount = Math.round(+req.body.amount);   // cash received beyond what is owed: a write-off is not money in
   if (!(amount > 0)) throw bad('Enter the amount you are refunding');
   if (amount > owed) throw bad(`Only ${money(owed, inv.currency, inv.locale)} has been paid beyond what is now owed on ${inv.number}, so that is the most you can refund`);
   if (!blank(req.body.date) && !isoDate(req.body.date)) throw bad('Invalid date');
