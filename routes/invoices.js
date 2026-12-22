@@ -11,7 +11,7 @@ const INV_SQL = `SELECT i.*, c.name AS contact_name, c.company AS contact_compan
   COALESCE((SELECT SUM(line_net(qty,unit_price,disc_pct,disc_amt)) FROM invoice_items WHERE invoice_id=i.id AND notax=0),0) AS taxable,
   COALESCE((SELECT SUM(amount) FROM payments WHERE invoice_id=i.id),0) AS paid,
   COALESCE((SELECT SUM(amount) FROM payments WHERE invoice_id=i.id AND method='writeoff'),0) AS written_off,
-  COALESCE((SELECT SUM(cs + CAST(ROUND(ct * tr / 100.0) AS INTEGER)) FROM (SELECT cn.tax_rate tr, COALESCE((SELECT SUM(line_amt(qty,unit_price)) FROM credit_items WHERE credit_id=cn.id),0) cs, COALESCE((SELECT SUM(line_amt(qty,unit_price)) FROM credit_items WHERE credit_id=cn.id AND notax=0),0) ct FROM credit_notes cn WHERE cn.invoice_id=i.id)),0) AS credited,
+  COALESCE((SELECT SUM(cs + doc_tax(ct, tr)) FROM (SELECT cn.tax_rate tr, COALESCE((SELECT SUM(line_amt(qty,unit_price)) FROM credit_items WHERE credit_id=cn.id),0) cs, COALESCE((SELECT SUM(line_amt(qty,unit_price)) FROM credit_items WHERE credit_id=cn.id AND notax=0),0) ct FROM credit_notes cn WHERE cn.invoice_id=i.id)),0) AS credited,
   (SELECT name FROM companies WHERE id=i.company_id) AS issuer
   FROM invoices i JOIN contacts c ON c.id=i.contact_id`;
 function decorate(r) {
