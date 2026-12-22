@@ -352,7 +352,7 @@ function moneyTimeline(contactId, u) {
 }
 // the client at a glance: what they've been billed and paid, how quickly they pay, when you last spoke, what's next
 function clientSummary(c, u) {
-  const out = { money: [], credit: [], avg_days_to_pay: null, paid_invoices: 0, last_contact: null, next_follow_up: null };
+  const out = { money: [], credit: [], unbilled: null, avg_days_to_pay: null, paid_invoices: 0, last_contact: null, next_follow_up: null };
   if (can(u, 'invoices')) {
     const invs = listInvoices('WHERE i.contact_id=?', c.id).filter(i => i.status === 'sent' || i.status === 'paid'), cur = {};
     for (const i of invs) { const m = cur[i.currency] ??= { currency: i.currency, billed: 0, received: 0, outstanding: 0, overdue: 0, written_off: 0 };
@@ -364,9 +364,14 @@ function clientSummary(c, u) {
       WHERE i.contact_id=? AND i.status='paid' AND i.issue_date>=date('now','-2 years') AND NOT EXISTS (SELECT 1 FROM payments w WHERE w.invoice_id=i.id AND w.method IN ('writeoff','credit')) GROUP BY i.id`).all(c.id).map(r => Math.max(0, r.d));
     if (days.length) { out.avg_days_to_pay = Math.round(days.reduce((a, b) => a + b, 0) / days.length); out.paid_invoices = days.length; }
   }
+  if (can(u, 'time') && can(u, 'projects|invoices')) {        // hourly time not on an invoice yet, valued the way billing it would (project_id only when it is all on one project)
+    const rows = db.prepare(`SELECT p.id, p.name, t.hours, COALESCE(NULLIF(t.rate,0), p.rate, 0) rate FROM time_entries t JOIN projects p ON p.id=t.project_id WHERE p.contact_id=? AND p.billing<>'fixed' AND t.billed_invoice_id IS NULL AND t.hours>0`).all(c.id);
+    const names = [...new Map(rows.map(r => [r.id, r.name]))];
+    if (rows.length) out.unbilled = { hours: +rows.reduce((n, r) => n + r.hours, 0).toFixed(2), value: rows.reduce((n, r) => n + ctx.lineAmt(r.hours, r.rate), 0), currency: c.currency, projects: names.length, project_id: names.length === 1 ? names[0][0] : null, project_name: names.length === 1 ? names[0][1] : '' };
+  }
   if (can(u, 'contacts')) {
-    const last = db.prepare(`SELECT date, type FROM activities WHERE contact_id=? AND type IN ('call','email','meeting') AND date<=date('now','+1 day') ORDER BY date DESC, id DESC LIMIT 1`).get(c.id);
-    if (last) out.last_contact = last;
+    const last = db.prepare(`SELECT date, type, text FROM activities WHERE contact_id=? AND type IN ('call','email','meeting') AND date<=date('now','+1 day') ORDER BY date DESC, id DESC LIMIT 1`).get(c.id);
+    if (last) out.last_contact = { ...last, text: last.type === 'email' ? (/^Subject: (.*)$/m.exec(last.text) || [])[1] || '' : String(last.text || '').split('\n')[0].slice(0, 120) };
     const next = db.prepare("SELECT id, due_date, text FROM activities WHERE contact_id=? AND done=0 AND due_date<>'' ORDER BY due_date LIMIT 1").get(c.id);
     if (next) out.next_follow_up = { ...next, text: String(next.text || '').split('\n')[0].slice(0, 120) };
   }
@@ -376,7 +381,7 @@ api.get('/contacts/:id', wrap((req, res) => {
   const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(req.params.id);
   if (!c) throw bad('Not found', 404);
   const u = authUser(req);                    // this endpoint bundles several areas: include only what the viewer is allowed to see
-  c.projects = can(u, 'projects') ? db.prepare('SELECT * FROM projects WHERE contact_id=? ORDER BY id DESC').all(c.id) : [];
+  c.projects = can(u, 'projects') ? db.prepare('SELECT p.*, (SELECT COUNT(*) FROM project_tasks k WHERE k.project_id=p.id) AS tasks_total, (SELECT COALESCE(SUM(done),0) FROM project_tasks k WHERE k.project_id=p.id) AS tasks_done FROM projects p WHERE p.contact_id=? ORDER BY p.id DESC').all(c.id) : [];
   c.activities = can(u, 'contacts') ? ctx.notesFor('a.contact_id=? OR a.deal_id IN (SELECT id FROM deals WHERE contact_id=?)', c.id, c.id) : [];
   c.points = can(u, 'contacts') ? ctx.pointsOf('contact', c.id) : [];
   c.deals = can(u, 'contacts') ? db.prepare(`${ctx.DEAL_SQL} WHERE d.contact_id=? ORDER BY d.id DESC`).all(c.id).map(ctx.dealOut) : [];
