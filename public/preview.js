@@ -124,9 +124,7 @@
     if (d.pklog) { const p = await get('/projects/' + d.pklog, true); if (await logTime(p)) toast('Time logged'); const href = cur; if (href && page()) show(href); return; }
     if (d.pkpay) { const i = await get('/invoices/' + d.pkpay, true); if (await receivePayment(i.contact_id, { invoiceId: i.id, currency: i.currency, receiptsOn: i.receipts_on })) await changed(); return; }
     if (d.pkremind) {
-      if (!S.smtp_enabled) return toast('Email isn\'t set up yet. Connect an account under Settings, Email.', true);
-      const v = await modal('Send payment reminder', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea' }], await get(`/invoices/${d.pkremind}/email-draft?kind=reminder`, true), { submit: 'Send' });
-      if (v) { await post(`/invoices/${d.pkremind}/email`, { ...v, kind: 'reminder' }); await changed('Reminder sent'); }
+      if (await mailInvoice(d.pkremind, 'reminder')) await changed('Reminder sent');
     }
   }));
   box.addEventListener('submit', guard(async e => { e.preventDefault(); const f = e.target, text = f.elements.text.value.trim(); if (!text) return f.elements.text.focus();

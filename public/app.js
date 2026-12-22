@@ -484,6 +484,37 @@ function recentPanel(rows) {
   const icon = { call: 'Call', email: 'Email', meeting: 'Meeting', note: 'Note' };
   return `<div class="bar"><h2 class="grow">Recent activity</h2></div>${rows.length ? `<div class="card recent">${rows.slice(0, 8).map(a => `<a class="ritem" href="${esc(a.href)}"><span class="rtype t-${esc(a.type)}">${icon[a.type] || 'Note'}</span><span class="rbody"><b>${esc(a.about || '')}</b><span>${esc(String(a.text || '').replace(/\s+/g, ' ').slice(0, 110))}</span></span><span class="rwhen">${esc(fdate(a.date))}</span></a>`).join('')}</div>` : '<div class="empty">Notes, calls and emails you log show up here.</div>'}`;
 }
+// the reminder or invoice email, ready to check: nothing goes out until Send (used by the dashboard and the side preview)
+async function mailInvoice(id, kind) {
+  if (!S.smtp_enabled) { toast('Email isn\'t set up yet. Connect an account under Settings, Email.', true); return false; }
+  const v = await modal(kind === 'reminder' ? 'Send payment reminder' : 'Email invoice', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea' }], await get(`/invoices/${id}/email-draft?kind=${kind}`, true), { submit: 'Send' });
+  if (!v) return false;
+  await post(`/invoices/${id}/email`, { to: v.to, subject: v.subject, body: v.body, kind }); return true;
+}
+// Today rows that open in place: each lists what it counts, with the buttons to deal with it there
+const todayOpen = new Set();
+const TODAY = {
+  late: { area: 'invoices', all: '#/invoices?status=overdue', async rows(d) {
+    const full = await Promise.all(d.overdue_invoices.map(i => get('/invoices/' + i.id, true)));
+    return full.map(i => { const L = i.locale, rem = (i.events || []).filter(x => x.type === 'auto_reminder' || (x.type === 'emailed' && /^reminder/.test(x.detail))).map(x => x.at).sort().at(-1), days = Math.max(1, Math.round((Date.parse(today()) - Date.parse(i.due_date)) / 864e5));
+      return tdRow(`<a href="#/invoice/${i.id}">${esc(name(i))}</a> owes ${money(i.balance, i.currency, L)}`, `${esc(i.number)}, ${plural(days, 'day')} late, ${rem ? 'last reminded ' + esc(fdate(rem.slice(0, 10), L)) : 'no reminder yet'}${i.reminders_paused ? ', reminders paused' : ''}`,
+        `<button type="button" class="btn sm" data-tdpay="${i.id}">Record payment</button><button type="button" class="btn sm primary" data-tdremind="${i.id}">Send reminder</button>`); });
+  } },
+  fu: { area: 'contacts', all: '#/tasks', async rows(d) {
+    return d.tasks.filter(t => t.bucket === 'overdue' || t.bucket === 'today').map(t => tdRow(esc(String(t.text || '').split('\n')[0].slice(0, 160)), `${t.about ? `<a href="${esc(t.href)}">${esc(t.about)}</a>, ` : ''}<span class="${t.bucket === 'overdue' ? 'bad' : ''}">${t.bucket === 'today' ? 'today' : 'due ' + esc(fdate(t.due_date, appLocale()))}</span>`,
+      `<button type="button" class="btn sm" data-tdmove="a:${t.id}:1">Tomorrow</button><button type="button" class="btn sm" data-tdmove="a:${t.id}:7">Next week</button><button type="button" class="btn sm primary" data-tddone="a:${t.id}">Done</button>`));
+  } },
+  pt: { area: 'projects', all: '#/tasks', async rows() {
+    const r = await get('/project-tasks/due', true);
+    return r.rows.filter(t => t.bucket === 'overdue' || t.bucket === 'today').slice(0, 8).map(t => tdRow(esc(t.title), `<a href="${esc(t.href)}">${esc(t.project_name)}</a>, <span class="${t.bucket === 'overdue' ? 'bad' : ''}">${t.bucket === 'today' ? 'today' : 'due ' + esc(fdate(t.due_date, appLocale()))}</span>`,
+      `<button type="button" class="btn sm" data-tdmove="p:${t.id}:1:${t.project_id}">Tomorrow</button><button type="button" class="btn sm" data-tdmove="p:${t.id}:7:${t.project_id}">Next week</button><button type="button" class="btn sm primary" data-tddone="p:${t.id}:${t.project_id}">Done</button>`));
+  } },
+  draft: { area: 'invoices', all: '#/invoices?status=draft', async rows() {
+    return (await get('/invoices', true)).filter(i => i.status === 'draft').sort((a, b) => a.issue_date.localeCompare(b.issue_date)).slice(0, 8).map(i => tdRow(`<a href="#/invoice/${i.id}">${esc(name(i))}</a>, ${money(i.total, i.currency, i.locale)}`, `${esc(i.number)}, dated ${esc(fdate(i.issue_date, i.locale))}${i.send_on ? `, sends by itself on ${esc(fdate(i.send_on, i.locale))}` : ''}`,
+      `<a class="btn sm" href="#/invoice/${i.id}">Review</a>${i.total > 0 && !i.send_on ? `<button type="button" class="btn sm primary" data-tdsend="${i.id}">Send</button>` : ''}`));
+  } },
+};
+const tdRow = (what, more, acts) => `<div class="tdr"><span class="tdw"><b>${what}</b><small>${more}</small></span><span class="tda">${acts}</span></div>`;
 async function dashboard() {
   const [d, setup, recent] = await Promise.all([get('/dashboard'), ME.is_admin ? get('/setup-status', true).catch(() => null) : null, can('contacts') ? get('/activities?recent=1', true).catch(() => []) : []]);
   const todo = setup && !setup.dismissed && setup.steps.some(x => !x.done) ? setup : null;
@@ -501,6 +532,24 @@ async function dashboard() {
   if ($('#setupX')) $('#setupX').onclick = guard(async () => { await post('/setup-status/dismiss'); dashboard(); });
   $('#main').onchange = guard(async e => { if (e.target.dataset.done) { await put('/activities/' + e.target.dataset.done, { done: e.target.checked ? 1 : 0 }); dashboard(); } });
   refreshBadge();
+  const again = async msg => { if (msg) toast(msg); const y = scrollY; await dashboard(); requestAnimationFrame(() => scrollTo(0, y)); };
+  const expand = async (key, on) => {
+    const b = $(`[data-tdopen="${key}"]`), box = $('#td-' + key); if (!b) return todayOpen.delete(key);
+    todayOpen[on ? 'add' : 'delete'](key); b.setAttribute('aria-expanded', String(on)); box.hidden = !on; b.closest('li').classList.toggle('open', on); if (!on) return;
+    if (!box.innerHTML) box.innerHTML = '<p class="muted">Loading…</p>';
+    const rows = await TODAY[key].rows(d); if (!box.isConnected) return;
+    box.innerHTML = rows.join('') + (+b.dataset.n > rows.length || !rows.length ? `<p><a href="${TODAY[key].all}">See all ${b.dataset.n}</a></p>` : '');
+  };
+  const list = $('.todaylist'); if (list) list.onclick = guard(async e => {
+    const t = e.target.closest('button'); if (!t) return; const k = t.dataset;
+    if (k.tdopen) return expand(k.tdopen, t.getAttribute('aria-expanded') !== 'true');
+    if (k.tdremind) { if (await mailInvoice(k.tdremind, 'reminder')) await again('Reminder sent'); return; }
+    if (k.tdsend) { if (await mailInvoice(k.tdsend, 'invoice')) await again('Invoice sent'); return; }
+    if (k.tdpay) { const i = await get('/invoices/' + k.tdpay, true); if (await receivePayment(i.contact_id, { invoiceId: i.id, currency: i.currency, receiptsOn: i.receipts_on })) await again(); return; }
+    if (k.tddone) { const [w, id, pid] = k.tddone.split(':'); await put(w === 'a' ? '/activities/' + id : `/projects/${pid}/tasks/${id}`, { done: 1 }); return again('Done'); }
+    if (k.tdmove) { const [w, id, n, pid] = k.tdmove.split(':'), due_date = addDays(today(), +n); await put(w === 'a' ? '/activities/' + id : `/projects/${pid}/tasks/${id}`, { due_date }); return again('Moved to ' + fdate(due_date, appLocale())); }
+  });
+  await Promise.all([...todayOpen].map(k => expand(k, true)));       // what was open stays open after an action
 }
 // money at a glance: owed, overdue, received this month. Each currency on its own line, the biggest first, with one line of context
 function moneyPanel(d) {
@@ -520,27 +569,27 @@ function moneyPanel(d) {
 function todayItems(d) {
   const od = d.overdue_invoices.length ? (d.overdue_count || d.overdue_invoices.length) : 0, fu = d.followups_due || 0, ub = +(d.unbilled_hours || 0).toFixed(1), dr = d.drafts || 0, p = d.pipeline || {};
   const items = [
-    od && ['bad', plural(od, 'invoice is', 'invoices are') + ' overdue', d.oldest_late_days ? `The oldest is ${plural(d.oldest_late_days, 'day')} late` : 'Past their due date', '#/invoices?status=overdue', 'Chase payment'],
+    od && ['bad', plural(od, 'invoice is', 'invoices are') + ' overdue', d.oldest_late_days ? `The oldest is ${plural(d.oldest_late_days, 'day')} late` : 'Past their due date', '#/invoices?status=overdue', 'Chase payment', 'late', od],
     (d.backup_problems || []).length > 0 && ['bad', d.backup_problems.length === 1 ? `${d.backup_problems[0].name} isn't working` : plural(d.backup_problems.length, 'backup isn\'t', 'backups aren\'t') + ' working', d.backup_problems[0].why, '#/settings/data', 'Check backups'],
     (d.domain_problems || 0) > 0 && ['bad', plural(d.domain_problems, 'client domain has', 'client domains have') + ' a serious problem', 'Found in the latest domain check', '#/domains', 'Review domains'],
     (d.low_blocks || []).length > 0 && [d.low_blocks.some(b => b.used_up) ? 'bad' : 'warn', d.low_blocks.length === 1 ? `${d.low_blocks[0].client}: prepaid hours ${d.low_blocks[0].used_up ? 'used up' : 'running low'}` : plural(d.low_blocks.length, 'block') + ' of prepaid hours running low', 'Top up before more work is done', '#/contact/' + d.low_blocks[0].contact_id, 'Top up'],
     (d.over_budget || []).length > 0 && [d.over_budget.some(b => b.budget_state === 'over') ? 'bad' : 'warn', plural(d.over_budget.length, 'project is', 'projects are') + ' near or over budget', 'Time logged against the agreed budget', '#/projects?budget=1', 'Review'],
-    fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due today or overdue', 'Calls, emails and notes you planned', '#/tasks', 'Open follow-ups'],
-    (d.project_tasks_due || 0) > 0 && ['warn', plural(d.project_tasks_due, 'project task') + ' due today or overdue', 'On your active projects', '#/tasks', 'Open tasks'],
+    fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due today or overdue', 'Calls, emails and notes you planned', '#/tasks', 'Open follow-ups', 'fu', fu],
+    (d.project_tasks_due || 0) > 0 && ['warn', plural(d.project_tasks_due, 'project task') + ' due today or overdue', 'On your active projects', '#/tasks', 'Open tasks', 'pt', d.project_tasks_due],
     (p.overdue || 0) > 0 && ['warn', plural(p.overdue, 'lead has', 'leads have') + ' a late next step', 'The date you set has passed', '#/leads', 'Open leads'],
     (p.no_next_step || 0) > 0 && ['warn', plural(p.no_next_step, 'lead has', 'leads have') + ' no next step', 'Add a follow-up so it doesn\'t go cold', '#/leads', 'Open leads'],
     d.secure_signin === false && ['warn', 'Your sign-in has no second step', 'A passkey keeps your account safe if your password leaks', '#/account', 'Add a passkey'],
     (p.new_unseen || 0) > 0 && ['info', plural(p.new_unseen, 'new lead'), 'Not looked at yet', '#/leads', 'Open leads'],
     (d.time_to_log || 0) > 0 && ['info', plural(d.time_to_log, 'meeting or email', 'meetings and emails') + ' to log as time', 'From your calendar and email', '#/time/capture', 'Review'],
     ub > 0 && ['info', ub + ' unbilled hours', 'Ready to go on invoices', can('invoices', 'edit') ? '#/month-end' : '#/projects?unbilled=1', 'Bill them'],
-    dr && ['mute', plural(dr, 'draft invoice', 'draft invoices'), 'Not sent yet', '#/invoices?status=draft', 'Review and send']
+    dr && ['mute', plural(dr, 'draft invoice', 'draft invoices'), 'Not sent yet', '#/invoices?status=draft', 'Review and send', 'draft', dr]
   ].filter(Boolean);
   const rank = { bad: 0, warn: 1, info: 2, mute: 3 };
   return items.sort((a, b) => rank[a[0]] - rank[b[0]]);
 }
 function todayPanel(items) {
   return `<section class="dtoday" aria-labelledby="dtH"><div class="bar"><h2 class="grow" id="dtH">Today</h2></div>${items.length
-    ? `<ul class="card attnlist todaylist">${items.map(i => `<li class="${i[0]}"><i class="tdot" aria-hidden="true"></i><span class="tw"><span class="tt">${esc(i[1])}</span><span class="td">${esc(i[2])}</span></span><a class="btn sm" href="${i[3]}">${esc(i[4])}</a></li>`).join('')}</ul>`
+    ? `<ul class="card attnlist todaylist">${items.map(i => `<li class="${i[0]}"><i class="tdot" aria-hidden="true"></i><span class="tw"><span class="tt">${esc(i[1])}</span><span class="td">${esc(i[2])}</span></span>${TODAY[i[5]] && can(TODAY[i[5]].area, 'edit') ? `<button type="button" class="btn sm" data-tdopen="${i[5]}" data-n="${i[6]}" aria-expanded="false" aria-controls="td-${i[5]}">${esc(i[4])}</button><div class="tmore" id="td-${i[5]}" hidden></div>` : `<a class="btn sm" href="${i[3]}">${esc(i[4])}</a>`}</li>`).join('')}</ul>`
     : '<div class="card attnlist todaylist"><p class="muted" style="margin:0;padding:16px 20px">All caught up. Nothing overdue, unbilled or waiting on you.</p></div>'}</section>`;
 }
 function invTable(rows, emptyMsg = 'No invoices yet', pick = false) {

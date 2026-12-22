@@ -10,7 +10,7 @@ with sync_playwright() as p:
     pg.goto(B+'#/'); pg.wait_for_selector('.dash .todaylist')
     order=pg.evaluate("[...document.querySelectorAll('.todaylist li')].map(l=>l.className)"); print('order',order)
     rank={'bad':0,'warn':1,'info':2,'mute':3}; assert order and [rank[c] for c in order]==sorted(rank[c] for c in order), order
-    assert pg.evaluate("[...document.querySelectorAll('.todaylist li')].every(l=>l.querySelector('a.btn[href^=\"#/\"]') && l.querySelector('.td').textContent.trim())")
+    assert pg.evaluate("[...document.querySelectorAll('.todaylist li')].every(l=>l.querySelector('a.btn[href^=\"#/\"], button[data-tdopen][aria-expanded]') && l.querySelector('.td').textContent.trim())")
     first=pg.evaluate("[...document.querySelector('.dash').children].map(e=>e.className)"); print('sections',first)
     assert first.index('dtop')<first.index('dlower')
     tiles=pg.evaluate("[...document.querySelectorAll('.dmtiles a.dmt')].map(a=>[a.getAttribute('href'), a.querySelector('.dmn').textContent])"); print('tiles',tiles)
