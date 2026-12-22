@@ -433,7 +433,7 @@ const monthEnd = (req, through) => {
     return by.get(id);
   };
   for (const t of time) {
-    const g = get(t.contact_id), rate = t.rate || rateFor(t.project_id), amt = Math.round(t.hours * rate);
+    const g = get(t.contact_id), rate = t.rate || rateFor(t.project_id), amt = ctx.lineAmt(t.hours, rate);   // rounded as the invoice line will be
     g.entries.push({ ...t, rate }); g.hours += t.hours; g.time_total += amt;
     const p = g.projects.get(t.project_id) || { id: t.project_id, name: t.project_name, hours: 0, total: 0 }; p.hours += t.hours; p.total += amt; g.projects.set(t.project_id, p);
   }
