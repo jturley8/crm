@@ -166,7 +166,7 @@ const ENTITIES = {
       return db.prepare('SELECT p.*, c.name AS client, c.company, c.currency, c.company_id AS co FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=? OR c.company_id IS NULL)').all(co, co).map(p => {
         const tm = time.get(p.id) || [], open = tm.filter(t => !t.billed_invoice_id), r2 = n => Math.round(n * 100) / 100;
         return { ...p, _link: '#/project/' + p.id, _cur: p.currency, _hours: r2(tm.reduce((s, t) => s + t.hours, 0)), _unbilled: r2(open.reduce((s, t) => s + t.hours, 0)),
-          _unbilledValue: p.billing === 'fixed' ? 0 : Math.round(open.reduce((s, t) => s + t.hours * (t.rate || p.rate || 0), 0)), _lastTime: maxOf(tm.map(t => t.date)),
+          _unbilledValue: p.billing === 'fixed' ? 0 : open.reduce((s, t) => s + ctx.lineAmt(t.hours, t.rate || p.rate || 0), 0), _lastTime: maxOf(tm.map(t => t.date)),
           _openTasks: (tasks.get(p.id) || []).filter(t => !t.done).length };
       });
     },
@@ -177,7 +177,7 @@ const ENTITIES = {
     fields() {
       return {
         date: F('Date', 'date', r => r.date), hours: F('Hours', 'num', r => r.hours), description: F('Description', 'text', r => r.description),
-        rate: F('Rate', 'money', r => r._rate || null), value: F('Value', 'money', r => Math.round(r.hours * (r._rate || 0))), billed: F('Billed', 'bool', r => !!r.billed_invoice_id),
+        rate: F('Rate', 'money', r => r._rate || null), value: F('Value', 'money', r => ctx.lineAmt(r.hours, r._rate || 0)), billed: F('Billed', 'bool', r => !!r.billed_invoice_id),
         project: L('Project', 'text', r => r.project), project_status: L('Project status', 'enum', r => r.project_status, { options: PROJECT_STATUS }),
         client: L('Client', 'text', r => r.client), organization: L('Organization', 'text', r => r.company), task: L('Task', 'text', r => r.task),
       };
