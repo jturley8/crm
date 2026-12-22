@@ -84,6 +84,8 @@ document.addEventListener('keydown', e => {
   const box = $('#quick'); if (!box || box.classList.contains('hidden') || $('#shell').classList.contains('hidden')) return;
   e.preventDefault(); box.open = true; box.querySelector('button')?.focus();
 });
+// every menu marked data-shut closes on a click elsewhere: one listener for the whole app, not one per menu left behind on each page change
+document.addEventListener('click', e => { for (const d of document.querySelectorAll('details[data-shut][open]')) if (!d.contains(e.target)) d.open = false; });
 document.addEventListener('click', e => { const box = $('#quick'); if (box && box.open && !box.contains(e.target)) box.open = false; });
 document.addEventListener('click', e => { const m = $('#userMenu'); if (m && m.open && (!m.contains(e.target) || e.target.closest('#userPop a'))) m.open = false; });
 document.addEventListener('keydown', e => { const m = $('#userMenu'); if (e.key === 'Escape' && m?.open) { m.open = false; $('#userBtn').focus(); } });
@@ -635,7 +637,7 @@ function azBar(letters) {
   };
   $('#main').append(nav);
   const sync = () => { const th = document.querySelector('#main thead th[aria-sort=ascending], #main thead th[aria-sort=descending]'); nav.hidden = !!th && !(th.textContent.trim() === 'Name' && th.getAttribute('aria-sort') === 'ascending'); };   // only makes sense in name order
-  document.addEventListener('crm:sorted', sync); setTimeout(sync, 0);
+  document.addEventListener('crm:sorted', sync, { signal: viewAbort.signal }); setTimeout(sync, 0);
 }
 async function contactsView() {
   const [rows0, orgs0] = await Promise.all([get('/contacts'), get('/organizations')]);

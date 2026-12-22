@@ -13,7 +13,7 @@
   const menu = (cls, label) => {
     const d = document.createElement('details'); d.className = 'menu tbmenu ' + cls;
     d.innerHTML = `<summary class="btn">${label}</summary><div class="pop" role="menu"></div>`;
-    document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
+    d.dataset.shut = '';
     return d;
   };
   const keepOpen = det => { if (det.dataset.ko) return; det.dataset.ko = '1'; det.open = true; det.addEventListener('toggle', () => { if (!det.open && det.closest('.viewmenu')) det.open = true; }); };
@@ -89,7 +89,7 @@
             a.classList.remove('btn', 'sm'); a.classList.add('mi'); a.setAttribute('role', 'menuitem'); pop.append(a);
           }
           c.textContent = ''; c.append(d); c.classList.add('rmcell');
-          document.addEventListener('click', e => { if (d.isConnected && d.open && !d.contains(e.target)) d.open = false; });
+          d.dataset.shut = '';
         }
       });
     }
