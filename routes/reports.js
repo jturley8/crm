@@ -19,7 +19,7 @@ api.get('/dashboard', wrap((req, res) => {
     outstanding: byCur(open), overdue: byCur(open.filter(i => i.display_status === 'overdue')), paid_this_month: paidMonth,
     aging: (() => { const t = today(), o = {}; for (const i of open) { const late = Math.round((Date.parse(t) - Date.parse(i.due_date)) / 864e5), a = o[i.currency] ??= { current: 0, d30: 0, d60: 0, d90: 0 };   // what's owed, by how late it is
       a[late <= 0 ? 'current' : late <= 30 ? 'd30' : late <= 60 ? 'd60' : 'd90'] += i.balance; } return o; })(),
-    overdue_invoices: open.filter(i => i.display_status === 'overdue').slice(0, 8),
+    overdue_invoices: open.filter(i => i.display_status === 'overdue').sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id).slice(0, 8),       // the latest payers first
     open_count: open.length, overdue_count: open.filter(i => i.display_status === 'overdue').length,   // the money tiles' second lines
     next_due: open.filter(i => i.display_status !== 'overdue').map(i => i.due_date).filter(Boolean).sort()[0] || null,
     oldest_late_days: Math.max(0, ...open.filter(i => i.display_status === 'overdue' && i.due_date).map(i => Math.round((Date.parse(today()) - Date.parse(i.due_date)) / 864e5))),
