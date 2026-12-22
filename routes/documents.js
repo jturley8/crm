@@ -46,7 +46,9 @@ api.post('/invoices/:id/credit-notes', wrap((req, res) => {
   const date = blank(req.body.date) ? today() : S.date()(req.body.date);
   const tax_rate = inv.tax_rate, total = ctx.docTotals({ subtotal: items.reduce((a, i) => a + lineAmt(i.qty, i.unit_price), 0), taxable: items.reduce((a, i) => a + (i.notax ? 0 : lineAmt(i.qty, i.unit_price)), 0), tax_rate }).total;
   if (total <= 0) throw bad('The credit must be more than zero');
-  if (total > inv.total - inv.credited) throw bad(`That is more than can still be credited (${money(inv.total - inv.credited, inv.currency, inv.locale)})`);
+  const room = inv.total - inv.credited - (inv.written_off || 0);           // the written-off part is already off the client's bill
+  if (total > room) throw bad(room <= 0 && inv.written_off ? 'This invoice is already written off, so there is nothing left to credit. To credit it instead, remove the write-off from its payments first.'
+    : `That is more than can still be credited (${money(Math.max(0, room), inv.currency, inv.locale)}${inv.written_off ? `, after ${money(inv.written_off, inv.currency, inv.locale)} written off` : ''})`);
   const id = db.transaction(() => {
     const r = db.prepare('INSERT INTO credit_notes (company_id,number,invoice_id,contact_id,date,currency,tax_rate,tax_label,reason,notes,token) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
       .run(inv.company_id, nextCreditNumber(inv.company_id), inv.id, inv.contact_id, date, inv.currency, tax_rate, inv.tax_label, S.str(500)(req.body.reason), S.str(5000)(req.body.notes), token(16));
@@ -64,9 +66,9 @@ api.get('/credit-notes', wrap((req, res) => {
 api.get('/credit-notes/:id', wrap((req, res) => { const c = creditOut(req.params.id); if (!c) throw bad('Not found', 404); res.json(c); }));
 api.post('/credit-notes/:id/refund', wrap((req, res) => {
   const c = creditOut(req.params.id); if (!c) throw bad('Not found', 404);
-  const inv = getInvoiceBy('id', c.invoice_id), owed = Math.max(0, -inv.balance - (inv.written_off || 0)), amount = Math.round(+req.body.amount);   // cash received beyond what is owed: a write-off is not money in
+  const inv = getInvoiceBy('id', c.invoice_id), owed = Math.max(0, Math.min(-inv.balance, inv.paid - (inv.written_off || 0))), amount = Math.round(+req.body.amount);   // paid beyond what is owed, and never more than was really paid: a write-off is not money in
   if (!(amount > 0)) throw bad('Enter the amount you are refunding');
-  if (amount > owed) throw bad(`Only ${money(owed, inv.currency, inv.locale)} has been paid beyond what is now owed on ${inv.number}, so that is the most you can refund`);
+  if (amount > owed) throw bad(`Only ${money(owed, inv.currency, inv.locale)} has been paid beyond what is owed on ${inv.number}, so that is the most you can refund`);
   if (!blank(req.body.date) && !isoDate(req.body.date)) throw bad('Invalid date');
   db.prepare("INSERT INTO payments (invoice_id,date,amount,method,reference) VALUES (?,?,?,'refund',?)").run(inv.id, req.body.date || today(), -amount, `refund-${c.id}-${token(4)}`);
   logEvent(inv.id, 'refund', `${money(amount, inv.currency, inv.locale)} refunded (${c.number})`); resync(inv.id); res.json({ ok: true });

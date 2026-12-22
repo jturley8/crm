@@ -821,7 +821,7 @@ async function projectView(id) {
   crumbMore = `<a href="#/contact/${p.contact_id}">${esc(name(p))}</a>`;
   const main = fixed ? `<button class="btn primary" id="billFixed" ${g.fixed_remaining > 0 ? '' : 'disabled'}>${g.fixed_remaining > 0 ? 'Invoice the fixed fee' : 'Fee invoiced'}</button>`
     : un.length ? `<button class="btn primary" id="bill">Bill ${pmHours(un.reduce((a, t) => a + t.hours, 0))} h unbilled</button>` : '';
-  const unH = un.reduce((a, t) => a + t.hours, 0), unAmt = un.reduce((a, t) => a + Math.round(t.hours * (t.rate || p.rate || 0)), 0);
+  const unH = un.reduce((a, t) => a + t.hours, 0), unAmt = un.reduce((a, t) => a + lineAmt(t.hours, t.rate || p.rate || 0), 0);
   const tiles = [['Client', `<a href="#/contact/${p.contact_id}">${esc(name(p))}</a>`],
     fixed ? ['Fixed fee', p.fixed_fee ? money(p.fixed_fee, p.currency, L) : '<span class="muted">Not set</span>'] : ['Rate', p.rate ? money(p.rate, p.currency, L) + '<small>/h</small>' : '<span class="muted">Not set</span>'],
     ['Logged', `${pmHours(g.hours || 0)} h`],

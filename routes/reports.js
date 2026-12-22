@@ -129,7 +129,7 @@ api.get('/reports', wrap((req, res) => {
     GROUP BY lower(ii.description), i.currency ORDER BY a DESC LIMIT 40`).all(year, co, co);
   const kinds = Object.fromEntries(db.prepare('SELECT description, kind FROM catalog_items').all().map(r => [r.description.toLowerCase(), r.kind]));
   const byKey = new Map(itemRows.map(r => [r.d.toLowerCase() + '|' + r.c, { name: r.d, currency: r.c, qty: r.q, amount: r.a, invoices: r.n }]));
-  for (const r of db.prepare(`SELECT ci.description d, cn.currency c, SUM(ci.qty) q, SUM(ROUND(ci.qty*ci.unit_price)) a FROM credit_items ci JOIN credit_notes cn ON cn.id=ci.credit_id
+  for (const r of db.prepare(`SELECT ci.description d, cn.currency c, SUM(ci.qty) q, SUM(line_amt(ci.qty,ci.unit_price)) a FROM credit_items ci JOIN credit_notes cn ON cn.id=ci.credit_id
       WHERE substr(cn.date,1,4)=? AND (? IS NULL OR cn.company_id=?) GROUP BY lower(ci.description), cn.currency`).all(year, co, co)) {       // credit notes come off the items they credited
     const k = r.d.toLowerCase() + '|' + r.c, it = byKey.get(k) || (byKey.set(k, { name: r.d, currency: r.c, qty: 0, amount: 0, invoices: 0 }), byKey.get(k)); it.qty -= r.q; it.amount -= r.a;
   }

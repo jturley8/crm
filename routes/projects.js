@@ -13,7 +13,7 @@ const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDa
 
 // Budget and progress for one project, from its time, tasks and invoices. Money stays in the client's currency.
 function progressOf(p) {
-  const t = db.prepare('SELECT COALESCE(SUM(hours),0) h, COALESCE(SUM(ROUND(hours*rate)),0) v, COALESCE(SUM(CASE WHEN billed_invoice_id IS NULL THEN hours END),0) uh FROM time_entries WHERE project_id=?').get(p.id);
+  const t = db.prepare('SELECT COALESCE(SUM(hours),0) h, COALESCE(SUM(line_amt(hours,rate)),0) v, COALESCE(SUM(CASE WHEN billed_invoice_id IS NULL THEN hours END),0) uh FROM time_entries WHERE project_id=?').get(p.id);
   const k = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(done),0) d, COALESCE(SUM(estimate_hours),0) e FROM project_tasks WHERE project_id=?').get(p.id);
   const inv = ctx.listInvoices('WHERE i.project_id=?', p.id).filter(i => i.status !== 'void').reduce((n, i) => n + (i.net || 0), 0);   // after discounts, before tax: the fee is what was agreed, tax goes on top
   const fixed = p.billing === 'fixed';

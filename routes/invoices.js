@@ -253,6 +253,10 @@ api.post('/invoices/:id/status', wrap((req, res) => {
   if (!before) throw bad('Not found', 404);
   if (st === 'draft' && before.paid > 0) throw bad('An invoice with payments cannot go back to draft');
   if (st === 'draft' && before.status === 'void') throw bad('A void invoice cannot be reopened');
+  if (st === 'void' && before.status !== 'void') {         // money that really arrived must stay on the client's statement; credit used and write-offs are not money, and are undone by voiding
+    const cash = db.prepare("SELECT COALESCE(SUM(amount),0) n FROM payments WHERE invoice_id=? AND method NOT IN ('credit','writeoff')").get(before.id).n;
+    if (cash) throw bad(`${before.number} has ${money(cash, before.currency, before.locale)} of payments on it, and voiding it would hide them from the client's statement. To cancel the work, issue a credit note and refund it. If the payment was a mistake, remove it from the invoice first.`);
+  }
   db.prepare(`UPDATE invoices SET status=?${st === 'draft' ? '' : ", send_on='', send_mail=''"} WHERE id=?`).run(st, req.params.id);   // leaving draft cancels any scheduled send
   if (before && before.status !== st) logEvent(req.params.id, st === 'sent' ? 'sent' : st === 'void' ? 'void' : 'draft');
   if (st === 'void' && before.status !== 'void' && ctx.creditGiveBack) ctx.creditGiveBack(+req.params.id);

@@ -42,6 +42,8 @@ test('after deletes, merges and archives nothing points at a record that is gone
   await api.put('/contacts/' + d, { archived: 1 });
   const proj = (await api.get('/projects')).data.find(p => p.contact_id === d);
   assert.equal((await api.del('/projects/' + proj.id)).status, 200);
+  assert.equal((await api.post(`/invoices/${inv}/status`, { status: 'void' })).status, 400, 'a paid invoice is not voided');
+  for (const p of (await api.get('/invoices/' + inv)).data.payments) assert.equal((await api.del('/payments/' + p.id)).status, 200);
   assert.equal((await api.post(`/invoices/${inv}/status`, { status: 'void' })).status, 200);
   // now look inside the database
   const D = new (require('better-sqlite3'))(path.join(T.dir, fs.readdirSync(T.dir).find(n => /\.(db|sqlite)$/.test(n))), { readonly: true });
