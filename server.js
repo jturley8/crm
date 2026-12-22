@@ -55,6 +55,7 @@ require('./lib/calsync')(ctx);
 require('./routes/prospects')(ctx);
 require('./routes/quotes')(ctx);
 require('./routes/projects')(ctx);
+require('./routes/week')(ctx);
 require('./routes/statements')(ctx);
 require('./routes/assistant')(ctx);
 require('./routes/tools')(ctx);

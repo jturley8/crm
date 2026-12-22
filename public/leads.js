@@ -232,6 +232,13 @@ function followupsPanel(tasks) {
   if (!can('contacts')) return '';
   return `<div class="bar"><h2 class="grow">Follow-ups <small class="muted">next 7 days</small></h2><a href="#/tasks">All follow-ups</a></div>${tasks.length ? `<div class="card">${tasks.map(t => taskRow(t)).join('')}</div>` : '<div class="empty">Nothing due in the next 7 days. Add a follow-up date to any note to see it here.</div>'}`;
 }
+// asks for a new follow-up and saves it; true when one was added (the Follow-ups and Week screens)
+async function newFollowUp(due_date = addDays(today(), 1)) {
+  const [people, deals] = await Promise.all([get('/contacts'), get('/deals')]);
+  const v = await modal('New follow-up', [{ name: 'on', label: 'About', type: 'select', options: [...deals.filter(d => d.open).map(d => ['d' + d.id, `Lead: ${d.title}`]), ...people.map(c => ['c' + c.id, clientLabel(c)])] }, { name: 'text', label: 'What needs doing?', type: 'textarea' }, { name: 'due_date', label: 'When', type: 'date' }], { due_date });
+  if (!v || !v.text.trim()) return false;
+  await post('/activities', { text: v.text, type: 'task', due_date: v.due_date, date: today(), ...(v.on[0] === 'd' ? { deal_id: +v.on.slice(1) } : { contact_id: +v.on.slice(1) }) }); return true;
+}
 async function tasksView() {
   const done = qs().get('f') === 'done', r = await get('/tasks' + (done ? '?f=done' : '')), edit = can('contacts', 'edit');
   const groups = done ? [['done', r.rows]] : ['overdue', 'today', 'week', 'later', 'nodate'].map(b => [b, r.rows.filter(x => x.bucket === b)]).filter(g => g[1].length);
@@ -245,12 +252,7 @@ async function tasksView() {
     const sn = e.target.closest('[data-snooze]'); if (!sn) return;
     const t = r.rows.find(x => x.id == sn.dataset.snooze); await put('/activities/' + t.id, { due_date: addDays(t.due_date && t.due_date > today() ? t.due_date : today(), +sn.dataset.days) }); toast('Snoozed'); tasksView();
   });
-  if ($('#newTask')) $('#newTask').onclick = guard(async () => {
-    const [people, deals] = await Promise.all([get('/contacts'), get('/deals')]);
-    const v = await modal('New follow-up', [{ name: 'on', label: 'About', type: 'select', options: [...deals.filter(d => d.open).map(d => ['d' + d.id, `Lead: ${d.title}`]), ...people.map(c => ['c' + c.id, clientLabel(c)])] }, { name: 'text', label: 'What needs doing?', type: 'textarea' }, { name: 'due_date', label: 'When', type: 'date' }], { due_date: addDays(today(), 1) });
-    if (!v || !v.text.trim()) return;
-    await post('/activities', { text: v.text, type: 'task', due_date: v.due_date, date: today(), ...(v.on[0] === 'd' ? { deal_id: +v.on.slice(1) } : { contact_id: +v.on.slice(1) }) }); tasksView();
-  });
+  if ($('#newTask')) $('#newTask').onclick = guard(async () => { if (await newFollowUp()) tasksView(); });
 }
 
 /* ---------- leads ---------- */

@@ -3,8 +3,8 @@
 (() => {
   'use strict';
   const typing = el => !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
-  const GO = { d: '#/', c: '#/contacts', l: '#/leads', f: '#/tasks', e2: '#/emails', p: '#/projects', t: '#/time', q: '#/quotes', i: '#/invoices', r: '#/recurring', x: '#/expenses', o: '#/reports', s: '#/settings' };
-  const GO_LABEL = { d: 'Dashboard', c: 'Contacts', l: 'Leads', f: 'Follow-ups', p: 'Projects', t: 'Time', q: 'Quotes', i: 'Invoices', r: 'Recurring', x: 'Expenses', o: 'Reports', s: 'Settings' };
+  const GO = { d: '#/', w: '#/week', c: '#/contacts', l: '#/leads', f: '#/tasks', e2: '#/emails', p: '#/projects', t: '#/time', q: '#/quotes', i: '#/invoices', r: '#/recurring', x: '#/expenses', o: '#/reports', s: '#/settings' };
+  const GO_LABEL = { d: 'Dashboard', w: 'Week', c: 'Contacts', l: 'Leads', f: 'Follow-ups', p: 'Projects', t: 'Time', q: 'Quotes', i: 'Invoices', r: 'Recurring', x: 'Expenses', o: 'Reports', s: 'Settings' };
   const visibleLinks = () => [...document.querySelectorAll('#nav a[href^="#/"]:not(.pin)')].filter(a => !a.closest('.hidden') && a.offsetParent !== null || a.getClientRects().length).map(a => ({ label: a.textContent.replace(/\d+$/, '').trim(), href: a.getAttribute('href') }));
   const allowed = href => { const links = new Set(visibleLinks().map(l => l.href)); return links.has(href) || href === '#/settings' || href === '#/'; };
 

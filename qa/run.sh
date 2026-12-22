@@ -83,6 +83,7 @@ step idle-and-slow-clicks idle_and_slow_clicks.py
 step client-page client_page.py
 step invoice-document invoice_document.py
 step dashboard-actions dashboard_actions.py
+step week week.py
 step side-preview side_preview.py
 step menu-listeners menu_listeners.py
 step full-sweep sweep.py
