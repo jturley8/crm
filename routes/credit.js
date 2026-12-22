@@ -38,7 +38,7 @@ api.post('/payments/receive', wrap(async (req, res) => {
   const method = S.str(30)(b.method || 'bank') || 'bank', ref = S.str(200)(b.reference) || '';
   if (['credit', 'writeoff', 'stripe', 'refund'].includes(method)) throw bad('Choose how the money was paid');
   const open = new Map(openInvoices(c.id, cur).map(i => [i.id, i]));
-  const allocs = (Array.isArray(b.allocations) ? b.allocations : []).map(a => ({ invoice_id: +a.invoice_id, amount: Math.round(+a.amount || 0) })).filter(a => a.amount > 0);
+  const allocs = (Array.isArray(b.allocations) ? b.allocations : []).filter(a => a && typeof a === 'object').map(a => ({ invoice_id: +a.invoice_id, amount: Math.round(+a.amount || 0) })).filter(a => a.amount > 0);
   let used = 0;
   for (const a of allocs) {
     const inv = open.get(a.invoice_id); if (!inv) throw bad('One of those invoices is not open for this client in ' + cur);
