@@ -2,17 +2,17 @@
    Used by the project page (app.js), Follow-ups (leads.js) and its own Templates page. */
 
 const pmPct = n => Math.max(0, Math.min(100, n || 0));
-const pmBar = (pct, state) => `<span class="pmbar ${state || ''}" role="progressbar" aria-valuenow="${pmPct(pct)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pmPct(pct)}%"></i></span>`;
+const pmBar = (pct, state, label) => `<span class="pmbar ${state || ''}" role="progressbar" aria-label="${esc(label || 'Progress')}" aria-valuenow="${pmPct(pct)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pmPct(pct)}%"></i></span>`;
 const pmHours = h => (Math.round((+h || 0) * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 });
 const pmState = pct => pct == null ? '' : pct >= 100 ? 'over' : pct >= 80 ? 'warn' : '';
 
 // one line per measure: tasks done, hours against the hours budget, money against the money budget, fixed fee invoiced
 function pmProgressCard(p) {
   const g = p.progress, L = p.locale, rows = [];
-  if (g.tasks_total) rows.push(['Tasks', pmBar(g.tasks_pct), `${g.tasks_done} of ${g.tasks_total} done${g.estimate_hours ? ` · ${pmHours(g.estimate_hours)} h estimated` : ''}`]);
-  if (g.budget_hours) rows.push(['Hours', pmBar(g.hours_pct, pmState(g.hours_pct)), `${pmHours(g.hours)} of ${pmHours(g.budget_hours)} h (${g.hours_pct}%)`]);
+  if (g.tasks_total) rows.push(['Tasks', pmBar(g.tasks_pct, '', 'Tasks done'), `${g.tasks_done} of ${g.tasks_total} done${g.estimate_hours ? ` · ${pmHours(g.estimate_hours)} h estimated` : ''}`]);
+  if (g.budget_hours) rows.push(['Hours', pmBar(g.hours_pct, pmState(g.hours_pct), 'Hours used'), `${pmHours(g.hours)} of ${pmHours(g.budget_hours)} h (${g.hours_pct}%)`]);
   else if (g.hours) rows.push(['Hours', '', `${pmHours(g.hours)} h logged`]);
-  if (g.budget) rows.push(['Budget', pmBar(g.money_pct, pmState(g.money_pct)), `${money(g.value, p.currency, L)} of ${money(g.budget, p.currency, L)} (${g.money_pct}%)`]);
+  if (g.budget) rows.push(['Budget', pmBar(g.money_pct, pmState(g.money_pct), 'Budget used'), `${money(g.value, p.currency, L)} of ${money(g.budget, p.currency, L)} (${g.money_pct}%)`]);
   if (p.billing === 'fixed') {
     rows.push(['Fixed fee', pmBar(g.fixed_fee ? g.invoiced / g.fixed_fee * 100 : 0), g.fixed_fee ? `${money(g.invoiced, p.currency, L)} of ${money(g.fixed_fee, p.currency, L)} invoiced` : 'Set the fee under Edit']);
     if (g.effective_rate) rows.push(['Earning', '', `${money(g.effective_rate, p.currency, L)} per hour so far`]);
@@ -127,7 +127,7 @@ async function pmFollowups(el) {
 function blocksCard(blocks, L, edit) {
   const live = (blocks || []).filter(b => b.status === 'active');
   if (!live.length) return '';
-  const row = b => `<div class="pmrow"><span class="pml">${esc(b.project_name || 'All hourly work')}</span>${pmBar(b.pct * 100, b.used_up ? 'over' : b.low ? 'warn' : '')}<span class="pmv">${pmHours(b.used)} of ${pmHours(b.hours)} h used · <b>${pmHours(b.remaining)} h left</b></span></div>
+  const row = b => `<div class="pmrow"><span class="pml">${esc(b.project_name || 'All hourly work')}</span>${pmBar(b.pct * 100, b.used_up ? 'over' : b.low ? 'warn' : '', 'Prepaid hours used')}<span class="pmv">${pmHours(b.used)} of ${pmHours(b.hours)} h used · <b>${pmHours(b.remaining)} h left</b></span></div>
     <p class="muted blkmeta">From ${esc(fdate(b.start_date, L))}${b.invoice_id ? ` · <a href="#/invoice/${b.invoice_id}">${esc(b.invoice_number)}</a> ${esc(b.invoice_status)}` : ''}${edit && b.low ? ` · <span class="link" role="button" tabindex="0" data-topup="${b.id}">Top up</span>` : ''}${edit && b.invoice_status === 'draft' ? ` · <span class="link" role="button" tabindex="0" data-delblock="${b.id}">Remove</span>` : ''}</p>`;
   const low = live.filter(b => b.low);
   return `<div class="card pmprog"><h3>Prepaid hours</h3>${low.length ? `<p class="pmwarn ${low.some(b => b.used_up) ? 'over' : ''}" role="status">${low.some(b => b.used_up) ? 'A block is used up: new time is billed normally until you top it up.' : 'Running low: 80% or more used.'}</p>` : ''}${live.map(row).join('')}</div>`;

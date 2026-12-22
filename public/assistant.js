@@ -107,7 +107,7 @@ async function aiSettingsCard(el) {
   const pct = Math.min(100, Math.round(st.used / st.limit * 100));
   el.innerHTML = `<h3>Assistant</h3>
     ${st.configured ? `<p>Switched on. Ask questions from the <b>✦ Assistant</b> button at the top right. It reads your CRM data and drafts emails; it can't change or send anything.</p>`
-      : `<p>Switched off. To turn it on, create an API key at <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a>, then add it to the server:</p><pre class="aicmd">fly secrets set ANTHROPIC_API_KEY=sk-ant-… -a jturley8-crm</pre><p class="muted">Usage is billed by Anthropic per question, separately from any Claude subscription. You can also set a spending limit in the Anthropic console.</p>`}
+      : `<p>Switched off. To turn it on, create an API key at <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a>, then add it to the server:</p><pre class="aicmd" tabindex="0">fly secrets set ANTHROPIC_API_KEY=sk-ant-… -a jturley8-crm</pre><p class="muted">Usage is billed by Anthropic per question, separately from any Claude subscription. You can also set a spending limit in the Anthropic console.</p>`}
     ${st.can_manage ? `<div class="aiset">
       <label>Model<select id="aiModel">${Object.entries(st.models).map(([k, v]) => `<option value="${esc(k)}" ${k === st.model ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
       <label>Monthly limit (tokens)<input id="aiLimit" type="number" min="10000" step="100000" value="${st.limit}"></label>

@@ -24,5 +24,10 @@ with sync_playwright() as p:
         pg.focus(sel); pg.keyboard.press('Enter'); pg.wait_for_timeout(200)
         assert pg.evaluate("s=>document.activeElement===document.querySelector(s)&&document.activeElement.getAttribute('aria-pressed')==='true'",sel), ('focus lost after choosing',sel)
         assert pg.evaluate("s=>document.querySelector(s).parentElement.querySelectorAll('.on').length",sel)==1, ('one choice marked',sel)
+    # the Contrast buttons themselves must stay readable in dark mode (they once picked up the light colours)
+    pg.click('#modeSeg [data-mode="dark"]'); pg.wait_for_timeout(200)
+    cols=pg.evaluate("[...document.querySelectorAll('#contrastSeg button:not(.on)')].map(b=>getComputedStyle(b).color)"); plain=pg.evaluate("getComputedStyle(document.querySelector('#modeSeg button:not(.on)')).color"); print(cols,plain)
+    assert all(c==plain for c in cols), 'contrast buttons do not match the other buttons in dark mode'
+    pg.click('#modeSeg [data-mode="light"]')
     print('ERRS',errs); assert not errs
     print('contrast ok'); br.close()

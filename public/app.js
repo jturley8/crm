@@ -345,7 +345,7 @@ const qs = () => new URLSearchParams(location.hash.split('?')[1] || '');
 const listFilter = (entity, rows) => (window.LF ? window.LF.apply(entity, rows) : rows);   // listfilter.js narrows a list to its Filter conditions
 let ITEMS = [], viewAbort = null, ME = null, setTab = 'general', VERSION = null;
 const SET_TABS = () => [['general', 'General'], ['business', 'Business defaults'], ['email', 'Email & payments'], ...(ME.is_admin ? [['website', 'Website form']] : []), ['data', 'Data & backups'], ...(can('users') ? [['users', 'Users & groups']] : [])];
-const tabsHtml = (list, active, label) => `<div class="setnav" role="tablist" aria-label="${label}">${list.map(([k, l]) => `<button type="button" role="tab" id="t-${k}" aria-controls="s-${k}" data-tab="${k}" aria-selected="${k === active}" tabindex="${k === active ? 0 : -1}">${l}<i class="tdot" hidden></i></button>`).join('')}</div>`;
+const tabsHtml = (list, active, label, pre = 's') => `<div class="setnav" role="tablist" aria-label="${label}">${list.map(([k, l]) => `<button type="button" role="tab" id="t-${k}" ${k === 'users' ? '' : `aria-controls="${pre}-${k}"`} data-tab="${k}" aria-selected="${k === active}" tabindex="${k === active ? 0 : -1}">${l}<i class="tdot" hidden></i></button>`).join('')}</div>`;
 const settingsTabs = active => tabsHtml(SET_TABS(), active, 'Settings sections');
 // arrow-key and click handling shared by every tab strip
 const wireTabNav = show => { const nav = $('#main').querySelector('.setnav'); nav.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); }; nav.onkeydown = e => { const bs = [...nav.querySelectorAll('[data-tab]')], i = bs.indexOf(document.activeElement); if (i < 0 || !/^Arrow(Left|Right)$|^(Home|End)$/.test(e.key)) return; e.preventDefault(); const n = e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + bs.length) % bs.length; bs[n].focus(); show(bs[n].dataset.tab); }; };
@@ -2274,7 +2274,7 @@ async function companyView(id, tab) {
   if (!c) return view('<div class="empty">Company not found</div>');
   const F = (k, label, type = 'text') => `<div class="field"><label>${label}</label>${type === 'textarea' ? `<textarea data-k="${k}">${esc(c[k])}</textarea>` : `<input data-k="${k}" type="${type}" ${type === 'number' ? 'step="any"' : ''} value="${esc(c[k])}">`}</div>`;
   view(`<div class="bar"><h1 class="grow">${isNew ? 'New company' : esc(c.name)}</h1></div>
-  ${tabsHtml(CO_TABS, coTab, 'Company sections')}<div class="setcol">
+  ${tabsHtml(CO_TABS, coTab, 'Company sections', 'c')}<div class="setcol">
   <section class="sset" id="c-details" role="tabpanel" aria-labelledby="t-details" ${coTab === 'details' ? '' : 'hidden'}><h2>Business details</h2><p class="muted sd">Your name, address and contact details, and logo.</p>
     <div class="card"><h3>Business details (shown on invoices)</h3>${F('name', 'Company name')}${F('address', 'Address', 'textarea')}${F('email', 'Email')}${F('from_name', 'Sender name on emails (leave blank to use the company name)')}${F('reply_to', 'Replies go to (leave blank to use the email above)')}${F('tax_id', 'Tax / VAT / EIN number')}${F('invoice_footer', 'Invoice footer')}</div>
     ${isNew ? '<div class="card muted">Save the company first, then you can upload its logo.</div>' : `<div class="card"><h3>Logo</h3>${c.has_logo ? `<img class="logo-prev" src="/logo/${c.id}?v=${c.logo_v}" alt="Logo">` : '<p class="muted">No logo yet — the company name is shown instead.</p>'}
