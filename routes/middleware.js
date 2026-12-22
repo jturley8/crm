@@ -16,8 +16,13 @@ app.post('/stripe/webhook', express.raw({ type: 'application/json' }), (req, res
       try {
         const inv = ctx.getInvoiceBy('id', +s.metadata.invoice_id);
         if (inv && String(s.currency).toUpperCase() !== inv.currency) logEvent(inv.id, 'warning', `Stripe payment of ${(s.amount_total / 100).toFixed(2)} ${String(s.currency).toUpperCase()} NOT recorded: invoice is in ${inv.currency} — check Stripe`);
-        else ctx.recordPayment(+s.metadata.invoice_id, { amount: s.amount_total, date: today(), method: 'stripe', reference: s.payment_intent || s.id }, true);
-      } catch (e) { console.error('webhook payment', e.message); }
+        else ctx.db.transaction(() => ctx.recordPayment(+s.metadata.invoice_id, { amount: s.amount_total, date: today(), method: 'stripe', reference: s.payment_intent || s.id }, true))();   // all of it is saved or none, so a retry starts clean
+      } catch (e) {
+        console.error('webhook payment', e.message);
+        if (!e.status) return res.status(500).json({ error: 'The payment could not be saved. Please send this event again.' });   // Stripe keeps retrying for days; answering 200 here lost the payment
+        // the CRM refused it (a void or deleted invoice): sending it again can't help, so leave a warning on the invoice
+        try { logEvent(+s.metadata.invoice_id, 'warning', `Stripe payment of ${(s.amount_total / 100).toFixed(2)} ${String(s.currency).toUpperCase()} NOT recorded: ${e.message} — check Stripe`); } catch { }
+      }
     }
   }
   res.json({ received: true });
