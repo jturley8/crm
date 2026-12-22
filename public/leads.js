@@ -26,7 +26,8 @@ const LIST_META = {
 };
 async function loadLists() { try { const r = await get('/lists', true); LISTS = r.lists; CFIELDS = r.custom_fields || []; if (r.countries) COUNTRIES = r.countries; } catch { LISTS = LISTS || {}; } }
 const listOf = (name, cur) => { const l = [...(LISTS[name] || [])]; if (cur && !l.some(x => x.toLowerCase() === String(cur).toLowerCase())) l.push(String(cur)); return l; };
-const managedOptions = (name, cur) => listOf(name, cur).map(x => `<option value="${esc(x)}" ${String(x) === String(cur ?? '') ? 'selected' : ''}>${esc(x)}</option>`).join('') + '<option value="__add__">+ Add new…</option>';
+const LIST_AREA = { expense_categories: 'expenses|settings', payment_methods: 'invoices|settings', tax_labels: 'invoices|quotes|settings' };       // who may add to a list; the server checks the same (RULES in lib/auth.js)
+const managedOptions = (name, cur) => listOf(name, cur).map(x => `<option value="${esc(x)}" ${String(x) === String(cur ?? '') ? 'selected' : ''}>${esc(x)}</option>`).join('') + (can(LIST_AREA[name] || 'contacts|settings', 'edit') ? '<option value="__add__">+ Add new…</option>' : '');
 async function learnList(name, value) {        // a new word typed into a free-text box is remembered for next time
   value = String(value || '').trim();
   if (!value || (LISTS[name] || []).some(x => x.toLowerCase() === value.toLowerCase())) return;
@@ -392,12 +393,6 @@ async function dealView(id) {
 }
 
 /* ---------- dashboard & reports ---------- */
-function pipelineStrip(p) {
-  if (!p || !can('contacts')) return '';
-  const empty = !p.open && !p.new_unseen && !Object.keys(p.won_this_month || {}).length;
-  if (empty) return `<div class="card leadcta"><div class="grow"><b>Leads</b><div class="muted">Track enquiries from first contact to signed work.</div></div><a class="btn" href="#/leads">Open leads</a></div>`;
-  return `<div class="sumstrip leadstrip" style="margin-top:18px"><a href="#/leads"><span>Open leads</span><b>${p.open}</b><small>${esc(curTxt(p.open_value))}</small></a><a href="#/leads"><span>Weighted forecast</span><b>${esc(curTxt(p.weighted))}</b><small>by stage odds</small></a>${p.new_unseen ? `<a href="#/leads"><span>New enquiries</span><b>${p.new_unseen}</b><small>waiting for you</small></a>` : ''}${p.overdue + p.no_next_step ? `<a href="#/leads"><span>Need attention</span><b>${p.overdue + p.no_next_step}</b><small>${p.overdue} overdue · ${p.no_next_step} no next step</small></a>` : ''}<a href="#/leads"><span>Won this month</span><b>${esc(curTxt(p.won_this_month))}</b><small>&nbsp;</small></a></div>`;
-}
 function pipelineReport(r) {
   if (!r || (!r.open_count && !r.won && !r.lost && !r.by_source.length)) return '';
   const max = Math.max(1, ...r.months.map(m => m.leads));

@@ -1,7 +1,7 @@
 // Prepaid hour blocks: a client buys a block of hours up front (one invoice); hourly time logged for them then counts down the block
 // instead of being billed again. Time that would go past the block is split, so the rest stays unbilled. Loaded after invoices and records.
 module.exports = ctx => {
-const { S, api, bad, blank, createInvoice, db, getInvoiceBy, logEvent, today, wrap } = ctx;
+const { S, api, authUser, bad, can, blank, createInvoice, db, getInvoiceBy, logEvent, today, wrap } = ctx;
 
 db.exec(`CREATE TABLE IF NOT EXISTS hour_blocks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,7 +61,9 @@ api.get('/hour-blocks', wrap((req, res) => {
   let rows = db.prepare(`SELECT * FROM hour_blocks WHERE (? IS NULL OR contact_id=?) AND (? IS NULL OR project_id IS NULL OR project_id=?) ${cid || pid ? '' : "AND status='active'"} ORDER BY start_date DESC, id DESC`).all(cid, cid, pid, pid).map(blockOut);
   if (pid) rows = rows.filter(b => !b.project_id || b.project_id === pid || db.prepare('SELECT contact_id FROM projects WHERE id=?').get(pid)?.contact_id === b.contact_id);
   if (low) rows = rows.filter(b => b.low);
-  res.json(rows);
+  // hours used and left are for everyone who logs time; the price is for people who see projects or invoices, and the invoice itself for invoices
+  const u = authUser(req), money = can(u, 'projects|invoices'), inv = can(u, 'invoices');
+  res.json(rows.map(b => { const o = { ...b }; if (!money) delete o.rate; if (!inv) for (const k of ['invoice_id', 'invoice_number', 'invoice_status']) delete o[k]; return o; }));
 }));
 api.post('/hour-blocks', wrap((req, res) => {
   const b = req.body, c = db.prepare('SELECT * FROM contacts WHERE id=?').get(+b.contact_id); if (!c) throw bad('Client not found');
