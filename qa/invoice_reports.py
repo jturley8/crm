@@ -22,7 +22,7 @@ with sync_playwright() as p:
         assert d.value.suggested_filename.endswith('.'+ext)
         if ext=='xlsx': assert 'xl/worksheets/sheet1.xml' in zipfile.ZipFile(io.BytesIO(data)).namelist()
         else: assert b'Rep Client' in data
-    pg.goto(B+'#/reports/payments'); pg.wait_for_selector('.rptab'); assert 'QA-REF-991' in pg.inner_text('#main')
+    pg.goto(B+'#/reports/payments'); pg.wait_for_selector('.rptab >> text=QA-REF-991')      # not just any table: the last report's is still there until this one loads
     with pg.expect_download() as d: pg.click('#main a:has-text("Export to Excel")')
     assert len(zipfile.ZipFile(d.value.path()).namelist())>=8
     pg.goto(B+'#/invoices'); pg.wait_for_selector('#invFilt input[name=q]'); pg.fill('#invFilt input[name=q]','firewall'); pg.keyboard.press('Enter'); pg.wait_for_timeout(900)
