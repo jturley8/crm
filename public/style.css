@@ -1765,3 +1765,10 @@ body.wideapp #shell>#nav{box-shadow:1px 0 0 var(--border)}
 .sumstrip.glance .warn{background:color-mix(in srgb,var(--late) 8%,var(--surface))}
 @media (max-width:1050px){.cpage{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:700px){.sumstrip.glance{grid-template-columns:repeat(2,minmax(0,1fr))}.sumstrip.glance>div{padding:14px}.sumstrip.glance .big b{font-size:22px}.sumstrip.glance b{font-size:18px}.sumstrip.glance>div:nth-child(odd){border-right:1px solid var(--border)!important}}
+
+/* a sent invoice: the finished document beside its payments, notes and history */
+.ipaper{padding:0!important;overflow:hidden;background:#fff!important}.ipaper iframe{display:block;width:100%;min-height:320px;border:0;background:#fff;color-scheme:light}
+.idoc .cside table{border:0!important;box-shadow:none!important;margin:0;background:none;font-size:14px}.idoc .cside td{padding-left:0}
+.idoc .cside h2{font-size:15.5px;margin:0 0 -8px}.idoc .cside .timeline{margin:0;font-size:14px}.idoc .cside p{margin:4px 0}
+.idoc .cside .frow{flex-wrap:wrap}
+.editnote{margin:0 0 16px;padding:11px 16px;border-radius:12px;background:#fff3d6;color:#5c4300}[data-theme=dark] .editnote{background:#3a2e10;color:#f3d992}

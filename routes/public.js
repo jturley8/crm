@@ -10,6 +10,7 @@ const pageCss = acc => `:root{--ac:${acc}}
 body{font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#1c2330;background:#f3f5f8;margin:0;padding:24px}
 .sheet{max-width:780px;margin:0 auto;background:#fff;padding:40px;border-radius:10px;box-shadow:0 2px 12px #0001}
 h1{margin:0;font-size:28px}.top .r h1{color:var(--ac)}.top{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+@media(max-width:560px){.top .r{text-align:left;width:100%}}
 .badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#e8edf5}
 .badge.PAID{background:#d6f5df;color:#14703a}.badge.OVERDUE{background:#fde0e0;color:#a01919}
 table{width:100%;border-collapse:collapse;margin:28px 0 8px}th{text-align:left;font-size:12px;text-transform:uppercase;color:#667;border-bottom:2px solid var(--ac);padding:8px 6px}
@@ -34,7 +35,7 @@ th{letter-spacing:.04em}
 const depositDue = inv => inv.deposit > 0 && inv.paid === 0 && inv.status === 'sent' && inv.deposit < inv.balance ? inv.deposit : 0;
 // the contact as printed on documents: a person without an address of their own uses their organization's
 const billTo = id => { const c = db.prepare('SELECT * FROM contacts WHERE id=?').get(id); if (c && !String(c.address || '').trim() && c.organization_id) { const o = db.prepare('SELECT address FROM organizations WHERE id=?').get(c.organization_id); if (o && o.address) c.address = o.address; } return c; };
-function renderInvoicePage(inv, { paidFlag, cancelled, admin } = {}) {
+function renderInvoicePage(inv, { paidFlag, cancelled, admin, embed } = {}) {      // embed: shown inside the CRM's own invoice screen, so without the pay buttons and links
   const co = getCompany(inv.company_id), L = inv.locale, cur = inv.currency;
   const LO = ctx.layoutOf(co), bank = LO.show_bank ? ctx.bankLines(co['bank_' + cur]) : '';
   const acc = LO.style === 'minimal' ? '#1c2330' : ctx.hexOk(co.accent) ? co.accent : '#3b6cf6';
@@ -45,7 +46,7 @@ function renderInvoicePage(inv, { paidFlag, cancelled, admin } = {}) {
   const badge = inv.display_status.toUpperCase();
   return `<!doctype html><html lang="${esc(L)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Invoice ${esc(inv.number)}</title>
-<style>${pageCss(acc)}</style></head><body><div class="sheet">${admin ? `<p class="noprint" style="margin:0 0 14px"><a href="/#/invoice/${inv.id}" target="_top">← Back to the CRM</a> <span class="muted">· this is what your client sees</span></p>` : ''}
+<style>${pageCss(acc)}${embed ? 'body{background:#fff;padding:0;margin:0}.sheet{box-shadow:none;border:0;border-radius:0;margin:0;max-width:none}.noprint{display:none!important}' : ''}</style></head><body><div class="sheet">${admin ? `<p class="noprint" style="margin:0 0 14px"><a href="/#/invoice/${inv.id}" target="_top">← Back to the CRM</a> <span class="muted">· this is what your client sees</span></p>` : ''}
 ${paidFlag ? '<div class="note ok noprint">Thank you — your payment is being processed and this invoice will update shortly.</div>' : ''}
 ${cancelled ? '<div class="note warn noprint">Payment was cancelled. You can try again below.</div>' : ''}
 <div class="top"><div>${co.logo && LO.show_logo ? `<img src="/logo/${co.id}?v=${co.logo_v}" alt="${esc(co.name)}" style="max-height:70px;max-width:240px;display:block;margin-bottom:8px">` : `<h1>${esc(co.name)}</h1>`}${LO.show_company_details ? `<div class="muted" style="white-space:pre-line">${co.logo && LO.show_logo ? '<b>' + esc(co.name) + '</b>\n' : ''}${esc(co.address)}${co.email ? '\n' + esc(co.email) : ''}${LO.show_company_tax_id && co.tax_id ? '\nTax ID: ' + esc(co.tax_id) : ''}</div>` : ''}</div>
@@ -80,7 +81,7 @@ app.get('/pay/:token', wrap((req, res) => {
     const co = getCompany(inv.company_id);
     if (first && +co.notify_viewed && inv.status !== 'draft') ctx.notifyOwner(co, `${inv.contact_company || inv.contact_name} opened invoice ${inv.number}`, `${inv.contact_company || inv.contact_name} has just opened invoice ${inv.number} (${money(inv.total, inv.currency, inv.locale)}).\n\n${cfg.BASE_URL}/#/invoice/${inv.id}`);
   }
-  res.send(renderInvoicePage(inv, { paidFlag: req.query.paid, cancelled: req.query.cancelled, admin: authed(req) }));
+  res.send(renderInvoicePage(inv, { paidFlag: req.query.paid, cancelled: req.query.cancelled, admin: authed(req), embed: authed(req) && req.query.embed === '1' }));
 }));
 // ---------- client portal: one private link per client, listing their invoices, quotes and payments ----------
 const portalLink = c => `${cfg.BASE_URL}/portal/${c.portal_token}`;
