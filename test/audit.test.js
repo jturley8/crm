@@ -65,7 +65,7 @@ test('saved list views live in the account: validated, per person, size-limited'
 test('payments on a void invoice cannot be removed', async () => {
   const i = await inv(A); await api.post(`/invoices/${i}/status`, { status: 'sent' });
   await api.post(`/invoices/${i}/payments`, { amount: 2000, method: 'bank', reference: 'void-keep-1' });
-  await api.post(`/invoices/${i}/status`, { status: 'void' });
+  { const d = new (require('better-sqlite3'))(require('path').join(T.dir, 'crm.db')); d.prepare("UPDATE invoices SET status='void' WHERE id=?").run(i); d.close(); }      // voided before voiding a paid invoice was blocked
   const pid = (await api.get('/invoices/' + i)).data.payments[0].id;
   const r = await api.del('/payments/' + pid); assert.equal(r.status, 400); assert.match(r.data.error, /void/);
   assert.equal((await api.get('/invoices/' + i)).data.payments.length, 1);
