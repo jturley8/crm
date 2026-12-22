@@ -155,7 +155,7 @@
   /* ---------- 3. keyboard ---------- */
   let at = -1;
   const rows = () => [...main.querySelectorAll('tbody tr[data-href]:not([hidden]), .vcard[data-href]')].filter(r => r.offsetParent !== null);
-  const mark = i => { const r = rows(); if (!r.length) return; at = Math.max(0, Math.min(r.length - 1, i)); r.forEach((x, k) => x.classList.toggle('kbsel', k === at)); r[at].scrollIntoView({ block: 'nearest' }); };
+  const mark = i => { const r = rows(); if (!r.length) return; at = Math.max(0, Math.min(r.length - 1, i)); r.forEach((x, k) => x.classList.toggle('kbsel', k === at)); r[at].scrollIntoView({ block: 'nearest' }); if (window.peek?.current) window.peek.open(r[at].dataset.href); };
   document.addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector('#modalRoot .back, .cmdk') || !pageOf()) return;
     const r = rows(); if (!r.length) return;
@@ -205,7 +205,7 @@
     const td = e.target.closest('table.sheetgrid td'); if (!td || e.target.closest('a,button,input,select') || !editInfo(td)) return;
     e.stopPropagation(); clearTimeout(openTimer);
     if (e.detail > 1) return;
-    const href = td.closest('tr').dataset.href; openTimer = setTimeout(() => { if (!td.querySelector('.ined')) location.hash = href; }, 280);
+    const href = td.closest('tr').dataset.href; openTimer = setTimeout(() => { if (!td.querySelector('.ined') && !window.peek?.open(href)) location.hash = href; }, 280);
   }, true);
   main.addEventListener('dblclick', () => clearTimeout(openTimer), true);
 

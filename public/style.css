@@ -1665,3 +1665,21 @@ body.wideapp #shell>#nav{box-shadow:1px 0 0 var(--border)}
 /* a link inside a sentence or a table cell has a light underline, so it doesn't rely on colour alone */
 #main .task span a,#main td a:not(.btn):not(:has(b)),#main .vv a,.cinv .bar a,.idoc .bar a{text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:2px}
 .dhopen{font:inherit;color:inherit;background:none;border:0;padding:0;min-height:0;box-shadow:none;cursor:pointer;text-align:left}
+
+/* side preview on the Contacts, Invoices and Projects lists (preview.js) */
+body.withpeek #main{margin-right:400px}body.withpeek #main .peekoff{display:none!important}
+#peek{position:fixed;top:60px;right:0;bottom:0;width:400px;z-index:24;display:flex;flex-direction:column;background:var(--surface);border-left:1px solid var(--border);box-shadow:-6px 0 20px rgba(20,32,27,.05);font-size:14.5px}#peek[hidden]{display:none}
+.pkbar .grow{flex:1}.pkbar{display:flex;align-items:center;gap:6px;padding:12px 14px;border-bottom:1px solid var(--border)}.pkbar .btn.sm{min-width:34px;justify-content:center;font-size:16px;line-height:1}.pkbar a{font-weight:600;text-decoration:none;padding:6px 8px}
+.pkbody{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 20px 32px}
+#peek h2{margin:0;font-size:21px;line-height:1.3;overflow-wrap:anywhere}#peek h3{margin:22px 0 8px;font-size:15.5px}#peek h3 .muted{font-weight:400;font-size:13.5px}
+#peek p{margin:0;overflow-wrap:anywhere}.pksub{margin-top:3px!important}.pktiles+.pksub{margin-top:12px!important}
+.pkacts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.pktiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:14px 0 0;background:var(--border);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.pktiles>div{padding:12px 14px;background:var(--surface);min-width:0}.pktiles .full,.pktiles>div:last-child:nth-child(odd){grid-column:1/-1}.pktiles .warn{background:color-mix(in srgb,var(--late) 8%,var(--surface))}
+.pktiles span:first-child{display:block;font-size:13px;color:var(--muted)}.pktiles b{display:block;font-size:18px;overflow-wrap:anywhere}.pktiles .full b{font-size:15px;font-weight:600}.pktiles small{font-size:13.5px;color:var(--muted)}
+#peek .bad{color:var(--bad-fg);font-weight:600;display:inline;font-size:inherit}#peek small .link{border:0;background:none;padding:0;min-height:0;font:inherit;font-weight:600;color:var(--accent-ink);margin-left:8px}
+.pkinv{border:1px solid var(--border);border-radius:10px;padding:6px 16px}.pkline{display:flex;justify-content:space-between;gap:16px;padding:9px 0;font-variant-numeric:tabular-nums}.pkline+.pkline{border-top:1px solid var(--border)}.pkline>:first-child{min-width:0;overflow-wrap:anywhere}.pkline.tot{font-weight:700}
+.pknote{display:flex;gap:8px;margin-bottom:12px}.pknote input{flex:1;min-width:0}.pkact+.pkact{margin-top:10px!important}
+.pkhist{display:flex;gap:14px;padding:5px 0}.pkhist .muted{flex:0 0 84px}.pktask{display:flex;gap:10px;align-items:flex-start;padding:7px 0;cursor:pointer}.pktask input{flex:none;width:16px;height:16px;margin:4px 0 0}
+#main tr.peeked td,#main .vcard.peeked,#main .pcard.peeked{background:color-mix(in srgb,var(--area-now,var(--accent)) 12%,var(--surface))!important}
+@media print{#peek{display:none}body.withpeek #main{margin-right:0}}
