@@ -5,12 +5,12 @@ const {
   DUMMY_HASH, VERSION, app, attempts, audit, authUser, bad, bcrypt, cfg, cookie, crypto, db, intConf, sha256, token, totpVerify, useRecovery, wrap
 } = ctx;
 function startSession(req, res, u, how = '') {
-  const now = Date.now(), t = token(32), ip = req.ip;
+  const now = Date.now(), t = token(32), ip = req.ip, days = ctx.sessionDays();
   db.prepare('DELETE FROM sessions WHERE expires<?').run(now);
-  db.prepare("INSERT INTO sessions (token,expires,user_id,created,ip,ua) VALUES (?,?,?,datetime('now'),?,?)").run(sha256(t), now + 14 * 864e5, u.id, ip, String(req.headers['user-agent'] || '').slice(0, 200));
+  db.prepare("INSERT INTO sessions (token,expires,seen,user_id,created,ip,ua) VALUES (?,?,?,?,datetime('now'),?,?)").run(sha256(t), now + days * 864e5, now, u.id, ip, String(req.headers['user-agent'] || '').slice(0, 200));
   db.prepare("UPDATE users SET last_login=datetime('now') WHERE id=?").run(u.id);
   audit('login', { user: u, ip, status: 200, ...(how ? { detail: how } : {}) });
-  res.setHeader('Set-Cookie', `sid=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${14 * 86400}${cfg.SECURE || req.secure ? '; Secure' : ''}`);
+  res.setHeader('Set-Cookie', `sid=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${days * 86400}${cfg.SECURE || req.secure ? '; Secure' : ''}`);
 }
 // ---- sign in with Google / Microsoft: only for people who already have a user here (matched by verified email); never creates accounts ----
 const SSO = {
@@ -85,12 +85,12 @@ app.post('/api/login', wrap((req, res) => {
   res.json({ ok: true });
 }));
 app.post('/api/logout', (req, res) => {
-  const t = cookie(req).sid; if (t) { audit('logout', { user: authUser(req), ip: req.ip, status: 200 }); db.prepare('DELETE FROM sessions WHERE token=?').run(sha256(t)); }
+  const t = cookie(req).sid; if (t) { const u = authUser(req); if (u) audit('logout', { user: u, ip: req.ip, status: 200, detail: req.body?.idle ? 'left idle' : '' }); db.prepare('DELETE FROM sessions WHERE token=?').run(sha256(t)); }
   res.setHeader('Set-Cookie', 'sid=; HttpOnly; Path=/; Max-Age=0'); res.json({ ok: true });
 });
 app.get('/api/me', (req, res) => {
   const u = authUser(req);
-  res.json(u ? { authed: true, version: { version: VERSION.version, build: VERSION.build }, user: { id: u.id, name: u.name, first_name: ctx.firstOf(u), email: u.email, group: u.group_name, is_admin: u.is_admin, owner: u.owner, perms: u.perms, mail_links: !!(ctx.canMailLinks && ctx.canMailLinks()) } } : { authed: false, sso: { google: !!ssoConf('google'), microsoft: !!ssoConf('microsoft') }, reset: !!(ctx.canMailLinks && ctx.canMailLinks()) });
+  res.json(u ? { authed: true, version: { version: VERSION.version, build: VERSION.build }, user: { id: u.id, name: u.name, first_name: ctx.firstOf(u), email: u.email, group: u.group_name, is_admin: u.is_admin, owner: u.owner, idle: ctx.idleMinutes(), perms: u.perms, mail_links: !!(ctx.canMailLinks && ctx.canMailLinks()) } } : { authed: false, idled: !!req._idledOut, idle: ctx.idleMinutes(), sso: { google: !!ssoConf('google'), microsoft: !!ssoConf('microsoft') }, reset: !!(ctx.canMailLinks && ctx.canMailLinks()) });
 });
 
 Object.assign(ctx, {

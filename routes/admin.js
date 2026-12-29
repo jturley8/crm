@@ -37,6 +37,10 @@ api.put('/settings', wrap((req, res) => {
   if (b.quote_accept_deposit !== undefined) out.quote_accept_deposit = String(S.int(0, 99)(b.quote_accept_deposit));
   if (b.quote_accept_balance_days !== undefined) out.quote_accept_balance_days = String(S.int(0, 365)(b.quote_accept_balance_days));
   if (b.simple_mode !== undefined) out.simple_mode = S.bool(b.simple_mode) ? '1' : '0';
+  for (const [k, list] of [['idle_minutes', ctx.IDLE_CHOICES], ['session_days', ctx.DAY_CHOICES]]) if (b[k] !== undefined) {
+    if (!authUser(req).is_admin) throw bad('Only an administrator can change when people are signed out', 403);
+    if (!list.includes(+b[k]) || b[k] === '' || b[k] === null) throw bad('Choose one of the listed times'); out[k] = String(+b[k]);
+  }
   if (b.backup_keep !== undefined) out.backup_keep = String(S.int(1, 3650)(b.backup_keep));
   if (b.timezone !== undefined) { try { new Intl.DateTimeFormat('en-US', { timeZone: b.timezone }); } catch { throw bad('Unknown timezone (use a name like America/Los_Angeles)'); } out.timezone = b.timezone; }
   if (b.fx !== undefined) {
@@ -45,6 +49,7 @@ api.put('/settings', wrap((req, res) => {
     out.fx = JSON.stringify(clean);
   }
   for (const [k, v] of Object.entries(out)) setSetting(k, v);
+  if (out.session_days) db.prepare("UPDATE sessions SET expires=MIN(expires, (CAST(strftime('%s', created) AS INTEGER) + ?) * 1000) WHERE created IS NOT NULL").run(out.session_days * 86400);   // a shorter limit covers people who are already signed in
   cfg.tzCache.at = 0;
   res.json({ ok: true });
 }));
@@ -80,7 +85,7 @@ api.put('/account/views', wrap((req, res) => { const u = authUser(req); if (!u.i
 api.get('/account', wrap((req, res) => {
   const u = myRow(req), cur = cookie(req).sid;
   res.json({ name: u.name, first_name: u.first_name || '', last_name: u.last_name || '', phone: u.phone || '', job_title: u.job_title || '', email: u.email, email_verified: !!u.email_verified, email_is_address: /@/.test(u.email), can_mail: ctx.canMailLinks(), totp_enabled: !!u.totp_enabled, recovery_left: JSON.parse(u.recovery_codes || '[]').length,
-    sessions: db.prepare('SELECT token,created,ip,ua,expires FROM sessions WHERE user_id=? AND expires>? ORDER BY created DESC').all(u.id, Date.now()).map(s => ({ id: s.token.slice(0, 16), created: s.created, ip: s.ip, ua: s.ua, current: !!cur && s.token === sha256(cur) })) });
+    sessions: db.prepare('SELECT token,created,ip,ua,expires FROM sessions WHERE user_id=? AND expires>? AND seen>=? ORDER BY created DESC').all(u.id, Date.now(), ctx.idleSince()).map(s => ({ id: s.token.slice(0, 16), created: s.created, ip: s.ip, ua: s.ua, current: !!cur && s.token === sha256(cur) })) });
 }));
 // your own name, email (your sign-in), phone and job title; changing the email needs your current password
 api.put('/account/profile', wrap((req, res) => {
@@ -126,6 +131,7 @@ api.post('/account/2fa/disable', wrap((req, res) => {
   audit('2fa_disabled', { user: authUser(req), ip: req.ip, status: 200 });
   res.json({ ok: true });
 }));
+api.get('/account/active', wrap((req, res) => res.json({ idle: ctx.idleMinutes() })));      // someone is working on a page without saving anything; being asked is enough to keep the sign-in going
 api.post('/account/sessions/revoke-others', wrap((req, res) => { db.prepare('DELETE FROM sessions WHERE user_id=? AND token<>?').run(authUser(req).id, sha256(cookie(req).sid || '')); res.json({ ok: true }); }));
 
 // ---------- user & group administration ----------

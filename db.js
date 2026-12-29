@@ -346,6 +346,8 @@ addCol('sessions', 'user_id', 'INTEGER');
 addCol('sessions', 'created', 'TEXT');
 addCol('sessions', 'ip', 'TEXT');
 addCol('sessions', 'ua', 'TEXT');
+addCol('sessions', 'seen', 'INTEGER');      // when this sign-in was last used, for signing out idle ones
+db.prepare('UPDATE sessions SET seen=? WHERE seen IS NULL').run(Date.now());   // sign-ins from before this existed start counting now
 addCol('users', 'totp_secret', 'TEXT');
 addCol('users', 'saved_views', "TEXT DEFAULT '{}'");           // each person's saved list views (filters, columns, sort), so they follow them to every device
 addCol('users', 'totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
