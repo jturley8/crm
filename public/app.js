@@ -228,7 +228,7 @@ function subline(parts) {
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const SIMPLE_HIDE = ['#/quotes', '#/expenses', '#/recurring', '#/reports'];
 function applyNav() {
-  const simple = S && S.simple_mode === '1';
+  const simple = S && S.simple_mode === '1', gu = $('#userGuide'), gl = S && S.guide_url || ''; if (gl) gu.href = gl; gu.classList.toggle('hidden', !gl);
   document.querySelectorAll('#nav a[href^="#/"]').forEach(a => { const h = a.getAttribute('href'), ar = NAV_AREA[h]; a.classList.toggle('hidden', (!!ar && !can(ar)) || (simple && SIMPLE_HIDE.includes(h))); });
   document.querySelectorAll('#nav .navgrp').forEach(g => { let n = g.nextElementSibling, any = false; while (n && !n.classList.contains('navgrp') && !n.classList.contains('spacer')) { if (n.tagName === 'A' && !n.classList.contains('hidden')) any = true; n = n.nextElementSibling; } g.classList.toggle('hidden', !any); });      // hide a group's label when none of its links show
 }
@@ -1761,6 +1761,8 @@ async function settingsView(tab) {
   <div class="card" id="aboutCard"><h3>About this CRM</h3><div class="kv" id="aboutKv"><div>Version</div><div>Loading…</div></div><p><button type="button" class="btn sm" id="aboutCopy">Copy details</button></p></div>
   <div class="card"><h3>Credit on client pages</h3><p>Built by <a href="https://boxtobox.tech" target="_blank" rel="noopener">BoxToBox.tech</a>.</p><div class="field cb"><label><input type="checkbox" id="poweredBy" ${S.powered_by === '0' ? '' : 'checked'}> Show “Powered by BoxToBox.tech” on client pages and emails</label></div><p class="muted">A small credit at the bottom of the invoice, quote, client portal and enquiry pages, and in invoice emails.</p></div>
   <div class="card" id="aiCard"></div>
+  ${ME.is_admin ? `<div class="card"><h3>Guide</h3><p class="muted">The how-to guide everyone can open from their name at the top right. Leave it blank to hide the link. People also need the guide itself shared with them.</p>
+  <div class="field"><label for="guideUrl">Guide address</label><input id="guideUrl" type="url" value="${esc(S.guide_url || '')}" placeholder="https://"></div><button class="btn" id="guideSave">Save guide link</button></div>` : ''}
   <div class="card"><h3>Simple mode</h3><div class="field cb"><label><input type="checkbox" id="simpleMode" ${S.simple_mode === '1' ? 'checked' : ''}> Show only the essentials</label></div><p class="muted">Hides Quotes, Expenses, Recurring and Reports from the menu so you see just the essentials. Nothing is deleted, and you can switch it off any time.</p></div>
   ${ME.is_admin ? `<div class="card" id="outCard"><h3>Signing out</h3><div class="two">
     <div class="field"><label for="idleSel">Sign out when idle</label><select id="idleSel">${[15, 30, 60, 120, 240, 480, 720, 1440, 0].map(m => `<option value="${m}" ${m === +(S.idle_minutes ?? 120) ? 'selected' : ''}>${m ? 'After ' + window.idle.lengthOf(m) : 'Never'}</option>`).join('')}</select></div>
@@ -1826,6 +1828,7 @@ async function settingsView(tab) {
   if ($('#aiCard') && window.aiSettingsCard) aiSettingsCard($('#aiCard'));
   if ($('#poweredBy')) $('#poweredBy').onchange = guard(async e => { await put('/settings', { powered_by: e.target.checked ? 1 : 0 }); S = await get('/settings'); toast(e.target.checked ? 'Credit shown' : 'Credit hidden'); });
   if ($('#outCard')) $('#outCard').onchange = guard(async () => { await put('/settings', { idle_minutes: +$('#idleSel').value, session_days: +$('#daysSel').value }); S = await get('/settings'); ME.idle = +S.idle_minutes; window.idle.start(ME.idle); toast('Saved'); });
+  if ($('#guideSave')) $('#guideSave').onclick = guard(async () => { await put('/settings', { guide_url: $('#guideUrl').value }); S = await get('/settings'); applyNav(); toast(S.guide_url ? 'Guide link saved' : 'Guide link hidden'); });
   if ($('#simpleMode')) $('#simpleMode').onchange = guard(async e => { await put('/settings', { simple_mode: e.target.checked ? 1 : 0 }); S = await get('/settings'); applyNav(); toast(e.target.checked ? 'Simple mode on' : 'Simple mode off'); settingsView(); });
   if ($('#intBox')) integrationsUi();
   if ($('#mailSyncBox')) mailSyncUi();

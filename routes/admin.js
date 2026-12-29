@@ -18,7 +18,9 @@ api.get('/about', wrap((req, res) => {
 
 // never sent to the browser: key hashes, tokens, secrets, private calendar addresses and sync bookkeeping (every signed-in person reads /settings)
 const SECRET_SETTING = /(_hash|_token|_secret|_refresh|_pw|_key)$|^(calsync_feeds|mailsync_state|calsync_last|mailsync_last|mail_sending|mail_queue)$/;
-api.get('/settings', wrap((req, res) => { const s = getSettings(); delete s.admin_hash; delete s.owner_env_pw; delete s.cal_token; s.stripe_enabled = !!cfg.stripe; s.smtp_enabled = mailAvailable(); s.smtp_from = cfg.MAIL_FROM || ''; s.base_url = cfg.BASE_URL; for (const k of Object.keys(s)) if (k.startsWith('int_') || /^(mc\d+_|bkd_)/.test(k) || SECRET_SETTING.test(k)) delete s[k]; res.json(s); }));
+// the how-to guide opened from the account menu; Settings can point it somewhere else, or clear it to hide the link
+const GUIDE_URL = 'https://claude.ai/artifact/HAA7ZRhNAot2KENtfivZbM';
+api.get('/settings', wrap((req, res) => { const s = getSettings(); delete s.admin_hash; delete s.owner_env_pw; delete s.cal_token; s.stripe_enabled = !!cfg.stripe; s.smtp_enabled = mailAvailable(); s.smtp_from = cfg.MAIL_FROM || ''; s.base_url = cfg.BASE_URL; s.guide_url ??= GUIDE_URL; for (const k of Object.keys(s)) if (k.startsWith('int_') || /^(mc\d+_|bkd_)/.test(k) || SECRET_SETTING.test(k)) delete s[k]; res.json(s); }));
 api.put('/settings', wrap((req, res) => {
   const b = req.body, out = {};
   if (b.base_currency !== undefined) out.base_currency = S.enm(...CURRENCIES)(b.base_currency);
@@ -36,6 +38,11 @@ api.put('/settings', wrap((req, res) => {
   if (b.quote_accept_invoice !== undefined) out.quote_accept_invoice = S.bool(b.quote_accept_invoice) ? '1' : '0';
   if (b.quote_accept_deposit !== undefined) out.quote_accept_deposit = String(S.int(0, 99)(b.quote_accept_deposit));
   if (b.quote_accept_balance_days !== undefined) out.quote_accept_balance_days = String(S.int(0, 365)(b.quote_accept_balance_days));
+  if (b.guide_url !== undefined) {
+    if (!authUser(req).is_admin) throw bad('Only an administrator can change the guide link', 403);
+    const u = String(b.guide_url || '').trim(); let ok = !u; try { ok = ok || (new URL(u).protocol === 'https:' && u.length <= 500); } catch { }
+    if (!ok) throw bad('Enter a full address that starts with https://'); out.guide_url = u;
+  }
   if (b.simple_mode !== undefined) out.simple_mode = S.bool(b.simple_mode) ? '1' : '0';
   for (const [k, list] of [['idle_minutes', ctx.IDLE_CHOICES], ['session_days', ctx.DAY_CHOICES]]) if (b[k] !== undefined) {
     if (!authUser(req).is_admin) throw bad('Only an administrator can change when people are signed out', 403);
