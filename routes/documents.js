@@ -111,9 +111,9 @@ function sendInvoicePdf(res, inv) {
   const topBar = () => { if (LO.top_bar) doc.rect(0, 0, doc.page.width, 7).fill(acc); };
   topBar();
   // letterhead: logo or company name on the left, document type and number on the right
-  let ly = 44;
-  if (co.logo && LO.show_logo) { try { doc.image(co.logo, 50, 38, { fit: [180, 56] }); ly = 100; } catch (e) { console.error('logo render', e.message); } }
-  if (ly === 44) { doc.font(F.b).fontSize(18).fillColor(INK).text(co.name, 50, 42, { width: 280 }); ly = doc.y + 4; }
+  let ly = 44, drawn = false;
+  if (co.logo && LO.show_logo) { try { const im = doc.openImage(co.logo), k = Math.min(180 / im.width, 56 / im.height); doc.image(im, 50, 38, { width: im.width * k }); ly = 38 + im.height * k + 15; drawn = true; } catch (e) { console.error('logo render', e.message); } }
+  if (!drawn) { doc.font(F.b).fontSize(18).fillColor(INK).text(co.name, 50, 42, { width: 280 }); ly = doc.y + 4; }
   else doc.font(F.b).fontSize(10).fillColor(INK).text(co.name, 50, ly - 2, { width: 280 });
   if (LO.show_company_details) doc.font(F.r).fontSize(8.5).fillColor(SOFT).text([co.address, co.email, LO.show_company_tax_id && co.tax_id && 'Tax ID: ' + co.tax_id].filter(Boolean).join('\n'), 50, doc.y + 2, { width: 260, lineGap: 1.5 });
   const headEnd = doc.y;
