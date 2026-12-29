@@ -47,7 +47,7 @@ function statementDoc(c, period) {
   const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: `Statement – ${c.company || c.name}`, Author: co.name } });
   const F = setupFonts(doc, co.name, co.address, c.name, c.company, c.address, d.open.map(i => i.number).join(' '), ...d.sections.flatMap(s => s.lines.map(l => l.detail)), co.bank_USD, co.bank_GBP, co.bank_EUR);
   let y = 50;
-  if (co.logo) { try { doc.image(co.logo, 50, 45, { fit: [170, 55] }); y = 108; } catch { /* unreadable logo: name instead */ } }
+  if (co.logo) { try { const im = doc.openImage(co.logo), k = Math.min(170 / im.width, 55 / im.height); doc.image(im, 50, 45, { width: im.width * k }); y = 45 + im.height * k + 13; } catch { /* unreadable logo: name instead */ } }
   if (y === 50) { doc.font(F.b).fontSize(18).fillColor('#000').text(co.name, 50, 50); y = 76; }
   doc.font(F.r).fontSize(9).fillColor('#555').text([co.address, co.email].filter(Boolean).join('\n'), 50, y, { width: 250 });
   doc.fillColor(acc).font(F.b).fontSize(22).text('STATEMENT', 300, 50, { width: 245, align: 'right' });

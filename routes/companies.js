@@ -5,7 +5,7 @@ const {
   S, actor, api, app, bad, blank, cfg, clean, crypto, db, getSettings, mailers, setSetting, taskRows, token, wrap
 } = ctx;
 // ---------- companies (the businesses you invoice from) ----------
-const { layoutClean, layoutOf } = require('../lib/invoicelayout');
+const { layoutClean, layoutOf } = require('../lib/invoicelayout'), { trimLogo } = require('../lib/trimlogo');
 const COMPANY_SCHEMA = { invoice_layout: v => { if (blank(v)) return ''; let o; try { o = typeof v === 'string' ? JSON.parse(v) : v; } catch { throw bad('The layout could not be read'); } return JSON.stringify(layoutClean(o)); }, name: S.str(200, true), address: S.str(1000), email: S.email, tax_id: S.str(60), invoice_prefix: S.str(20), next_invoice_number: S.int(1, 1e9), default_terms_days: S.int(0, 365),
   us_tax_label: S.str(40), us_tax_rate: S.num(0, 100), gb_tax_label: S.str(40), gb_tax_rate: S.num(0, 100), bank_USD: S.str(2000), bank_GBP: S.str(2000), bank_EUR: S.str(2000), invoice_footer: S.str(2000),
   accent: v => { if (!hexOk(v)) throw bad('Invalid colour'); return v; }, email_subject: S.str(300), email_body: S.str(5000), reminder_subject: S.str(300), reminder_body: S.str(5000),
@@ -52,6 +52,11 @@ api.delete('/companies/:id', wrap((req, res) => {
   if (['invoices', 'contacts', 'expenses', 'quotes'].some(t => db.prepare(`SELECT 1 FROM ${t} WHERE company_id=?`).get(id))) throw bad('This company has clients, invoices, quotes or expenses — move or remove them first');
   db.prepare('DELETE FROM companies WHERE id=?').run(id); db.prepare("DELETE FROM settings WHERE key LIKE ? ESCAPE '\\'").run(`mc${id}\\_%`); mailers.clear(); res.json({ ok: true });
 }));
+// logos uploaded before margins were trimmed: once
+if (!getSettings().logos_trimmed) {
+  for (const c of db.prepare('SELECT id, logo FROM companies WHERE logo IS NOT NULL').all()) { const t = trimLogo(c.logo); if (t !== c.logo) db.prepare('UPDATE companies SET logo=?, logo_v=? WHERE id=?').run(t, Date.now(), c.id); }
+  setSetting('logos_trimmed', '1');
+}
 api.put('/companies/:id/logo', wrap((req, res) => {
   const m = String(req.body.data_url || '').match(/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/);
   if (!m) throw bad('Logo must be a PNG or JPEG');
@@ -59,7 +64,7 @@ api.put('/companies/:id/logo', wrap((req, res) => {
   const okMagic = m[1] === 'image/png' ? buf.slice(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) : buf.slice(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
   if (!okMagic) throw bad('File is not a valid image');
   if (buf.length > 1.5e6) throw bad('Logo is too large (max 1.5 MB)');
-  db.prepare('UPDATE companies SET logo=?, logo_mime=?, logo_v=? WHERE id=?').run(buf, m[1], Date.now(), req.params.id);
+  db.prepare('UPDATE companies SET logo=?, logo_mime=?, logo_v=? WHERE id=?').run(trimLogo(buf), m[1], Date.now(), req.params.id);
   res.json({ ok: true });
 }));
 api.delete('/companies/:id/logo', wrap((req, res) => { db.prepare('UPDATE companies SET logo=NULL, logo_mime=NULL, logo_v=? WHERE id=?').run(Date.now(), req.params.id); res.json({ ok: true }); }));
