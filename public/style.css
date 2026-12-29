@@ -1725,11 +1725,12 @@ body.withpeek #main{margin-right:400px}body.withpeek #main .peekoff{display:none
 
 /* Prospects: tabs, extra columns and the board */
 .ptabs{margin:0 0 14px;flex-wrap:wrap}.ptabs .muted{font-variant-numeric:tabular-nums;margin-left:3px}
-#pTable .why{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#main #pTable:not(.sheetgrid) :is(th,td){padding-left:8px;padding-right:8px}#main #pTable:not(.sheetgrid) tr>:first-child{padding-left:18px}
-#pTable:not(.sheetgrid) :is(.pc-phone,.pc-size,.pc-lastcontact,.pc-added){white-space:nowrap}#pTable:not(.sheetgrid) :is(.pc-email,.pc-website,.pc-source)>a{display:block;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#pTable:not(.sheetgrid) .pc-website>a{max-width:120px}
-#pTable:not(.sheetgrid) .pc-prospect{min-width:180px}#pTable .pc-followup .pl{display:block}
-#main #pTable.wide{display:block;overflow-x:auto}
-#pTable.sheetgrid .pl{display:none!important}
+table.flist .why{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#main table.flist:not(.sheetgrid) :is(th,td){padding-left:8px;padding-right:8px}#main table.flist:not(.sheetgrid) tr>:first-child{padding-left:18px}
+#main table.flist:not(.sheetgrid) :is(.pc-phone,.pc-size,.pc-lastcontact,.pc-added){white-space:nowrap}#main table.flist:not(.sheetgrid) :is(.pc-email,.pc-website,.pc-source)>a{display:block;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#main table.flist:not(.sheetgrid) .pc-website>a{max-width:120px}
+#main table.flist:not(.sheetgrid) :is(.pc-prospect,.pc-lead){min-width:180px}#main table.flist .pc-followup .pl{display:block}
+#main table.flist .chipn{white-space:nowrap}
+#main table.flist.wide{display:block;overflow-x:auto}
+#main table.flist.sheetgrid .pl{display:none!important}
 .mvb .vcard .vt{font-size:15px}.mvb .vcard .vt .muted{font-size:13.5px}.mvb .vf{justify-content:flex-start;flex-wrap:wrap;gap:0 6px;font-size:13.5px}.mvb .vf .vl{font-size:13px}.mvb .vf .vv{text-align:left}
 .mvb .vcard[draggable=true]{cursor:grab}#main .mvb .vcard .mv{display:block;opacity:1;position:static;width:100%;font:inherit;font-size:13.5px;min-height:34px}

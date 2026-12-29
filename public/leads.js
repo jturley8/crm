@@ -307,20 +307,50 @@ async function editDeal(d = {}) {
   if (v.stage !== d.stage && v.stage === 'lost' && !d.lost_reason) { const r = await askLost({ ...d, title: v.title || d.title }); if (r === null) return; v.lost_reason = r; }
   await put('/deals/' + d.id, v); return d.id;
 }
+const LTABS = [['all', 'All', () => true], ['open', 'Open', d => d.open], ['due', 'Due now', d => d.open && !!d.next_step_date && d.next_step_date <= today()], ['none', 'No next step', d => d.no_next], ['won', 'Won', d => d.stage === 'won'], ['lost', 'Lost', d => d.stage === 'lost'],
+  ['attn', '', d => d.open && (d.overdue || d.no_next)]];       // the last is the "Needs attention" box, not a tab
+// column, what its cell holds, and its class; views.js says which ones List starts with
+const LCOLS = L => [['Lead', d => `<b>${esc(d.title)}</b> ${dealChips(d)}${[d.who, d.org].some(x => x && x !== d.title) ? `<div class="muted pl">${esc([d.who, d.org].filter(x => x && x !== d.title).join(' · '))}</div>` : ''}`, 'pc-lead'],
+  ['Contact', d => esc(d.who)], ['Company', d => esc(d.org)], ['Email', d => d.email ? `<a href="mailto:${esc(d.email)}">${esc(d.email)}</a>` : '', 'pc-email'], ['Phone', d => d.phone ? `<a href="tel:${esc(d.phone.replace(/[^\d+]/g, ''))}">${esc(d.phone)}</a>` : '', 'pc-phone'],
+  ['Stage', d => stageBadge(d.stage)], ['Value', d => d.value ? money(d.value, d.currency) : '', 'r'], ['Source', d => esc(d.source)],
+  ['Next step', d => `${esc(d.next_step)}${d.next_step_date ? ` <span class="${d.overdue ? 'neg' : 'muted'}">${esc(fdate(d.next_step_date, L))}</span>` : ''}`], ['Expected close', d => esc(fdate(d.expected_close, L))], ['Tags', d => tagChips(d)], ['In stage', d => `${d.days_in_stage}d`, 'r'], ['Added', d => esc(fdate(String(d.created_at || '').slice(0, 10), L))],
+  ...CFIELDS.map(f => [f.label, d => esc(f.type === 'date' ? fdate(cfData(d)[f.key], L) : cfData(d)[f.key] ?? '')])];
+// shared by the Prospects and Leads lists: show only the rows that fit. A ticked row that is filtered out is no longer ticked, so a bulk action only touches what you can see
+function showOnly(ids, idOf) {
+  let n = 0;
+  document.querySelectorAll('#main table.flist tbody tr, #main .vcard').forEach(tr => { const out = !ids.has(idOf(tr)); tr.classList.toggle('hidden', out); if (!out) n++; const c = out && tr.querySelector('.cpick:checked'); if (c) { c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); } });
+  document.dispatchEvent(new CustomEvent('crm:filtered')); fitList(); return n;
+}
+function fitList() {             // a List with more columns than fit scrolls sideways instead of losing the last ones
+  const t = document.querySelector('#main > table.flist'); if (!t) return; t.classList.remove('wide');
+  const m = t.parentElement, r = m.getBoundingClientRect().right - parseFloat(getComputedStyle(m).paddingRight); t.classList.toggle('wide', t.getBoundingClientRect().right > r + 1);
+}
+const wireFit = () => { const sig = { signal: viewAbort.signal }; addEventListener('resize', fitList, sig); $('#main').addEventListener('change', e => { if (e.target.closest('.colpick')) fitList(); }, sig); $('#main').addEventListener('click', e => { if (e.target.closest('.colpick [data-reset]')) fitList(); }, sig); };
 async function leadsView() {
-  let deals = await get('/deals'); const edit = can('contacts', 'edit');
-  let mode = getPref('leadView', 'board'), q = '', src = '', tag = '', attn = false, showClosed = getPref('leadClosed', '1') === '1';
+  let deals = await get('/deals'); const edit = can('contacts', 'edit'), Q = qs();
+  const mode = getPref('leadView', 'board'), list = mode === 'list' || mode === 'grid'; let showClosed = getPref('leadClosed', '1') === '1';
   const sources = () => [...new Set([...listOf('lead_sources'), ...deals.map(d => d.source).filter(Boolean)])];
-  view(`<div class="bar"><h1 class="grow">Leads</h1><div class="seg" role="group" aria-label="View"><button data-v="board">Board</button><button data-v="list">List</button></div><input id="q" placeholder="Search leads…" aria-label="Search leads"><select id="src" aria-label="Source"><option value="">All sources</option>${sources().map(s => `<option>${esc(s)}</option>`).join('')}</select>${tagSelect(deals)}${edit ? '<button class="btn primary" id="newLead">+ New lead</button>' : ''}</div>
-  <div id="strip"></div><div id="leadBody"></div>`);
+  const F = { tab: LTABS.some(t => t[0] === Q.get('tab')) ? Q.get('tab') : 'all', q: Q.get('q') || '', src: Q.get('src') || '', tag: Q.get('tag') || '' };
+  view(`<div class="bar"><h1 class="grow">Leads</h1><input id="q" placeholder="Search leads…" aria-label="Search leads" value="${esc(F.q)}"><select id="src" aria-label="Source"><option value="">All sources</option>${sources().map(s => `<option>${esc(s)}</option>`).join('')}</select>${tagSelect(deals)}${edit ? '<button class="btn primary" id="newLead">+ New lead</button>' : ''}</div>
+  <div id="strip"></div><div class="seg ptabs" role="group" aria-label="Show"></div><div id="leadBody"></div>`);
+  $('#src').value = F.src; if ($('#src').value !== F.src) { $('#src').value = ''; F.src = ''; }
+  if ($('#tagf')) $('#tagf').value = F.tag; if (F.tag && $('#tagf')?.value !== F.tag) { F.tag = ''; if ($('#tagf')) $('#tagf').value = ''; }
+  if (list && deals.length) {
+    const C = LCOLS(S.default_locale), at = d => STAGES.findIndex(s => s[0] === d.stage);
+    $('#leadBody').insertAdjacentHTML('afterend', `<table id="lTable" class="flist"><thead><tr>${C.map(c => `<th${c[2] === 'r' ? ' class="r"' : ''}>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${[...deals].sort((a, b) => at(a) - at(b) || a.pos - b.pos).map(d => `<tr data-href="#/deal/${d.id}">${C.map(c => `<td${c[2] ? ` class="${c[2]}"` : ''}>${c[1](d)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+  }
+  const text = d => [d.title, d.who, d.org, d.email, d.phone, d.source, d.next_step, d.tags, d.notes, cfText(d)].join(' ').toLowerCase();
   const paint = () => {
-    const vis = deals.filter(d => (!src || d.source === src) && hasTag(d, tag) && (!q || [d.title, d.who, d.org, d.email, d.tags, cfText(d)].join(' ').toLowerCase().includes(q)) && (!attn || (d.open && (d.overdue || d.no_next))));
+    const words = F.q.toLowerCase().split(/\s+/).filter(Boolean), tab = LTABS.find(t => t[0] === F.tab)[2];
+    const vis = deals.filter(d => tab(d) && (!F.src || d.source === F.src) && hasTag(d, F.tag) && (!words.length || (t => words.every(w => t.includes(w)))(text(d))));
     const open = deals.filter(d => d.open), needs = open.filter(d => d.overdue || d.no_next), fresh = deals.filter(d => +d.seen === 0 && d.stage === 'new');
-    $('#strip').innerHTML = deals.length ? `<div class="sumstrip leadstrip"><div><span>Open pipeline</span><b>${esc(curTxt(sumCur(open)))}</b><small>${open.length} lead${open.length === 1 ? '' : 's'}</small></div><div><span>Weighted forecast</span><b>${esc(curTxt(sumCur(open, d => Math.round(d.value * STAGE_P[d.stage]))))}</b><small>by stage odds</small></div>${fresh.length ? `<div><span>New enquiries</span><b>${fresh.length}</b><small>from your website</small></div>` : ''}<button class="strbtn ${attn ? 'on' : ''}" id="attn"><span>Needs attention</span><b>${needs.length}</b><small>${attn ? 'showing these · click to clear' : 'no next step, or overdue'}</small></button></div>` : '';
-    $('.seg [data-v]', $('#main')); document.querySelectorAll('.seg [data-v]').forEach(b => { b.classList.toggle('on', b.dataset.v === mode); b.setAttribute('aria-pressed', b.dataset.v === mode); });
+    $('#strip').innerHTML = deals.length ? `<div class="sumstrip leadstrip"><div><span>Open pipeline</span><b>${esc(curTxt(sumCur(open)))}</b><small>${open.length} lead${open.length === 1 ? '' : 's'}</small></div><div><span>Weighted forecast</span><b>${esc(curTxt(sumCur(open, d => Math.round(d.value * STAGE_P[d.stage]))))}</b><small>by stage odds</small></div>${fresh.length ? `<div><span>New enquiries</span><b>${fresh.length}</b><small>from your website</small></div>` : ''}<button class="strbtn ${F.tab === 'attn' ? 'on' : ''}" id="attn"><span>Needs attention</span><b>${needs.length}</b><small>${F.tab === 'attn' ? 'showing these · click to clear' : 'no next step, or overdue'}</small></button></div>` : '';
+    document.querySelector('.ptabs').hidden = !deals.length;
+    document.querySelector('.ptabs').innerHTML = LTABS.slice(0, -1).map(([k, l, f]) => `<button type="button" data-tab="${k}" class="${k === F.tab ? 'on' : ''}" aria-pressed="${k === F.tab}">${l} <span class="muted">${deals.filter(f).length}</span></button>`).join('');
     if (!deals.length) { $('#leadBody').innerHTML = `<div class="empty big"><h3>Track every enquiry in one place</h3><p>Add a lead when someone shows interest, set a next step, and move it along until it is won. Won leads become clients, with a quote or project in one click.</p>${edit ? '<p><button class="btn primary" id="newLead2">+ Add your first lead</button></p>' : ''}<p class="muted">Tip: turn on the website enquiry form in Settings and new leads will arrive here by themselves.</p></div>`; if ($('#newLead2')) $('#newLead2').onclick = addLead; if ($('#newLead')) $('#newLead').onclick = addLead; return; }
-    if (mode === 'list') {
-      $('#leadBody').innerHTML = vis.length ? `<table><thead><tr><th>Lead</th><th>Who</th><th>Stage</th><th class="r">Value</th><th>Source</th><th>Next step</th><th class="r">In stage</th></tr></thead><tbody>${[...vis].sort((a, b) => STAGES.findIndex(s => s[0] === a.stage) - STAGES.findIndex(s => s[0] === b.stage) || a.pos - b.pos).map(d => `<tr data-href="#/deal/${d.id}"><td><b>${esc(d.title)}</b> ${dealChips(d)}</td><td>${esc([d.who, d.org].filter(Boolean).join(' · '))}</td><td>${stageBadge(d.stage)}</td><td class="r">${d.value ? money(d.value, d.currency) : ''}</td><td>${esc(d.source)}</td><td>${esc(d.next_step)}${d.next_step_date ? ` <span class="${d.overdue ? 'neg' : 'muted'}">${esc(fdate(d.next_step_date, S.default_locale))}</span>` : ''}</td><td class="r">${d.days_in_stage}d</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No leads match.</div>';
+    if (list) {
+      const n = showOnly(new Set(vis.map(d => '#/deal/' + d.id)), tr => tr.dataset.href);
+      $('#leadBody').innerHTML = n ? '' : '<div class="empty">No leads match. <button type="button" class="btn sm" id="lClear">Clear filters</button></div>'; (document.querySelector('#main > .gridwrap') || $('#lTable')).classList.toggle('hidden', !n);
       return;
     }
     const col = ([k, label], closed) => { const rows = vis.filter(d => d.stage === k); const shown = closed ? rows.filter(d => Date.parse(today()) - Date.parse((d.closed_at || '').slice(0, 10) || today()) < 90 * 864e5) : rows;
@@ -330,15 +360,22 @@ async function leadsView() {
       ${showClosed ? `<div class="board two">${STAGES.slice(4).map(s => col(s, true)).join('')}</div>` : ''}</div>${edit ? '<p class="muted">Drag a card to another column, or use the menu on the card. Focus a card and press ← or → to move it.</p>' : ''}`;
     if ($('#togClosed')) $('#togClosed').onclick = () => { showClosed = !showClosed; setPref('leadClosed', showClosed ? '1' : '0'); paint(); };
   };
-  paint();
   const main = $('#main'), sig = { signal: viewAbort.signal };
+  const set = o => {              // the filters live in the address, so Back, a refresh and saved views keep them
+    Object.assign(F, o); const p = new URLSearchParams(); for (const [k, v] of Object.entries(F)) if (v && v !== 'all') p.set(k, v);
+    const t = p.toString(); history.replaceState(null, '', '#/leads' + (t ? '?' + t : '')); paint();
+  };
+  paint(); wireFit(); setTimeout(() => { if (list && $('#lTable')) paint(); }, 0);          // again once the columns have been chosen
   const reload = async () => { deals = await get('/deals'); paint(); };
-  document.querySelectorAll('.seg [data-v]').forEach(b => b.onclick = () => { mode = b.dataset.v; setPref('leadView', mode); paint(); });
-  $('#q').oninput = e => { q = e.target.value.trim().toLowerCase(); paint(); };
-  $('#src').onchange = e => { src = e.target.value; paint(); };
-  if ($('#tagf')) $('#tagf').onchange = e => { tag = e.target.value; paint(); };
+  $('#q').oninput = e => set({ q: e.target.value.trim() });
+  $('#src').onchange = e => set({ src: e.target.value });
+  if ($('#tagf')) $('#tagf').onchange = e => set({ tag: e.target.value });
   if ($('#newLead')) $('#newLead').onclick = addLead;
-  main.addEventListener('click', e => { if (e.target.closest('#attn')) { attn = !attn; paint(); } }, sig);
+  main.addEventListener('click', e => {
+    const t = e.target.closest('.ptabs [data-tab]'); if (t) { set({ tab: t.dataset.tab }); main.querySelector(`.ptabs [data-tab="${F.tab}"]`)?.focus(); }
+    if (e.target.closest('#attn')) { set({ tab: F.tab === 'attn' ? 'all' : 'attn' }); $('#attn')?.focus(); }
+    if (e.target.closest('#lClear')) { set({ tab: 'all', q: '', src: '', tag: '' }); $('#q').value = $('#src').value = ''; if ($('#tagf')) $('#tagf').value = ''; }
+  }, sig);
   main.addEventListener('click', e => { if (e.target.closest('select.mv')) e.preventDefault(); }, sig);
   main.addEventListener('change', guard(async e => { const s = e.target.closest('select.mv'); if (!s) return; const d = deals.find(x => x.id == s.dataset.mv); if (!(await moveStage(d, s.value))) s.value = d.stage; else await reload(); }), sig);
   let dragId = null;

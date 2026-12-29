@@ -71,7 +71,7 @@
   function rowMenus() {
     if (!LISTS.test(location.hash)) return;
     for (const t of main.querySelectorAll(':scope > table, :scope > .gridwrap > table')) {
-      if (t.dataset.rm || !t.tHead || !t.tBodies[0]) continue; t.dataset.rm = '1';
+      if (t.dataset.rowmenus || !t.tHead || !t.tBodies[0]) continue; t.dataset.rowmenus = '1';
       const heads = [...t.tHead.rows[0].cells];
       heads.forEach((th, i) => {
         if (th.textContent.trim() || th.querySelector('input')) return;

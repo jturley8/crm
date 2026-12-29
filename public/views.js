@@ -22,11 +22,12 @@
       board: { move: 'pstatus', get cols() { return PSTAT; } } },
     credits: { modes: [L, G, C] },
     recurring: { modes: [L, G, C] },
-    leads: { modes: [L, ['board', 'Board']], pref: 'leadView', own: true },      // has its own Board/List switcher; density applies to the list
+    leads: { modes: [['board', 'Board'], L, G], pref: 'leadView', def: 'board', key: () => 'leads:' + modeOf(PAGES.leads, 'leads'),          // the board is drawn by leads.js
+      hide: { get list() { return ['Contact', 'Company', 'Tags', 'Added', ...CFIELDS.map(f => f.label), ...(innerWidth < 1360 ? ['Source', 'Expected close'] : []), ...(innerWidth < 1160 ? ['Phone'] : [])]; } } },
   };
   const narrow = () => matchMedia('(max-width:640px)').matches;
   const prefName = (P, page) => P.pref || 'view:' + (P.key ? P.key() : page);
-  const modeOf = (P, page) => { const s = getPref(prefName(P, page), ''); return P.modes.some(m => m[0] === s) ? s : (narrow() && P.modes.some(m => m[0] === 'cards') ? 'cards' : 'list'); };
+  const modeOf = (P, page) => { const s = getPref(prefName(P, page), ''); return P.modes.some(m => m[0] === s) ? s : P.def || (narrow() && P.modes.some(m => m[0] === 'cards') ? 'cards' : 'list'); };
   window.vwMode = (pref, def = 'list') => getPref(pref, '') || (narrow() && def === 'list' ? 'cards' : def);   // used by the Projects screen's own switcher
 
   /* ---------- helpers ---------- */

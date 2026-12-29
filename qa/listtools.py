@@ -51,7 +51,7 @@ with sync_playwright() as p:
     pg.evaluate("""async()=>{const j=(u,b)=>fetch('/api'+u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
       for(const n of ['Bk One','Bk Two']) await j('/deals',{lead_name:n}); const c=(await j('/contacts',{name:'Bk Client'})).id;
       for(const n of ['Bk P1','Bk P2']) await j('/projects',{contact_id:c,name:n}); for(const v of ['Bk V1','Bk V2']) await j('/expenses',{vendor:v,amount:1234});}""")
-    pg.evaluate("localStorage.setItem('leadView','list')"); pg.goto(B+'#/leads'); pg.wait_for_selector('#leadBody .cpick'); pg.fill('#q','Bk'); pg.wait_for_timeout(500)
+    pg.evaluate("localStorage.setItem('leadView','list')"); pg.goto(B+'#/leads'); pg.wait_for_selector('#lTable .cpick'); pg.fill('#q','Bk'); pg.wait_for_timeout(500)
     pg.check('#cpAll'); pg.click('#cbulk [data-b=stage]'); pg.select_option('#modalRoot select[name=stage]','meeting'); pg.click('#modalRoot button:has-text("Move")'); pg.wait_for_timeout(900)
     st=pg.evaluate("fetch('/api/deals').then(r=>r.json()).then(a=>a.filter(d=>d.title.startsWith('Bk ')).map(d=>d.stage).sort().join(','))"); print('lead stages',st); assert st=='meeting,meeting', st
     pg.evaluate("localStorage.setItem('projView','list')"); pg.goto(B+'#/projects'); pg.wait_for_selector('.cpick'); pg.wait_for_timeout(300)

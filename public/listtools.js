@@ -88,10 +88,10 @@
       deleteNote: 'and their projects, time and notes? People with invoices are kept.',
     },
     leads: {
-      table: () => hashIs(/^#\/leads/) ? main.querySelector('#leadBody > table') : null,
+      table: () => hashIs(/^#\/leads/) ? main.querySelector('#lTable') : null,
       id: hrefId, area: 'contacts', noun: ['lead', 'leads'], list: () => get('/deals'), api: '/deals/',
       cols: ['title', 'who', 'org', 'email', 'phone', 'stage', 'value', 'currency', 'source', 'expected_close', 'next_step', 'next_step_date', 'tags'],
-      actions: [['stage', 'Move to stage'], ['tag', 'Add tag'], ['csv', 'Export CSV'], ['delete', 'Delete']],
+      actions: [['stage', 'Move to stage'], ['lnext', 'Set next step'], ['tag', 'Add tag'], ['csv', 'Export CSV'], ['delete', 'Delete']],
     },
     projects: {
       table: () => hashIs(/^#\/projects(\?|$)/) && main.querySelector(':scope > table tr[data-href^="#/project/"]') ? main.querySelector(':scope > table') : null,
@@ -134,6 +134,7 @@
       if (act === 'status') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: (LISTS.contact_statuses || ['lead', 'client', 'inactive']).map(x => [x, x]) }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
       if (act === 'prstatus') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: [['new', 'New'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['meeting', 'Meeting'], ['not_interested', 'Not interested'], ['do_not_contact', 'Do not contact']] }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
       if (act === 'prfollow') { const v = await ask('Set follow-up', { name: 'date', label: `Follow up with ${n} ${noun} on (leave empty to clear)`, type: 'date', default: addDays(today(), 1) }, 'Set follow-up'); if (v) await each(r => put(c.api + r.id, { next_follow_up: v.date || '' }), 'Updated'); return; }
+      if (act === 'lnext') { const v = await ask('Set next step', { name: 'date', label: `Next step for ${n} ${noun} on (leave empty to clear the date)`, type: 'date', default: addDays(today(), 1) }, 'Set date'); if (v) await each(r => { if (!r.open) throw new Error('closed leads have no next step'); return put(c.api + r.id, { next_step_date: v.date || '' }); }, 'Updated'); return; }
       if (act === 'pstatus') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: [['proposed', 'Proposed'], ['active', 'Active'], ['on_hold', 'On hold'], ['done', 'Done']] }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
       if (act === 'stage') {
         const v = await modal('Move to stage', [{ name: 'stage', label: 'Stage', type: 'select', options: STAGES }, { name: 'lost_reason', label: 'Why were they lost? (only for Lost)' }], { stage: 'contacted' }, { submit: 'Move' });
