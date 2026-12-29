@@ -1710,6 +1710,38 @@ async function loadAbout() {
   box.innerHTML = rows.map(([k, v]) => `<div>${esc(k)}</div><div>${esc(v)}</div>`).join('');
   $('#aboutCopy').onclick = async () => { try { await navigator.clipboard.writeText(rows.map(([k, v]) => k + ': ' + v).join('\n')); toast('Copied'); } catch { toast('Could not copy', true); } };
 }
+// Settings › Data & backups › Start fresh: tick what to clear, choose the next numbers, type the phrase
+async function freshStart() {
+  const d = await get('/data/fresh'), box = $('#freshCard'), many = { 'time entry': 'time entries', entry: 'entries' };
+  const list = g => g.counts.filter(c => c[1]).map(([l, n]) => plural(n, l, many[l])).join(', ') || 'nothing to clear';
+  box.innerHTML = `<h3>Start fresh</h3><form id="freshForm"><fieldset class="fresh"><legend>What to clear, for all companies</legend>${d.groups.map(g => `<label class="chk"><input type="checkbox" name="g" value="${g.key}"><span><b>${esc(g.label)}</b><small>${esc(list(g))}</small></span></label>`).join('')}</fieldset>
+    <div id="freshNums" hidden><h4>Next numbers</h4>${d.companies.map(c => `<fieldset class="fresh"><legend>${esc(c.name)}</legend><div class="frnum">${[['invoice', 'Invoice', c.invoice_prefix, 1001], ['quote', 'Quote', c.quote_prefix, 1001], ['credit', 'Credit note', c.credit_prefix, 1]].map(([k, l, px, n]) => `<div class="field"><label for="fr_${k}${c.id}">${l}</label><input id="fr_${k}${c.id}" type="number" min="1" max="1000000000" step="1" required data-co="${c.id}" data-num="${k}" data-px="${esc(px)}" data-dg="${c.number_digits}" value="${n}"><small class="muted"></small></div>`).join('')}</div></fieldset>`).join('')}</div>
+    <p id="freshSum" role="status"></p>
+    <p class="muted">A backup is made first and listed under Backups above. Backups are kept for the newest ${d.keep} only, so download this one if you may want it later. Restoring it brings everything back. People who asked not to be emailed stay on the do-not-contact list.</p>
+    <div class="field"><label for="freshSure">Type START FRESH to confirm</label><input id="freshSure" autocomplete="off" autocapitalize="characters"></div>
+    <div class="actions"><button class="btn danger" id="freshDo" disabled>Clear</button><button type="button" class="btn" id="freshNo">Cancel</button></div></form>`;
+  const form = $('#freshForm'), boxes = [...form.querySelectorAll('[name=g]')], on = () => new Set(boxes.filter(x => x.checked).map(x => x.value));
+  const paint = () => {
+    const forced = new Set(); for (const g of d.groups) if (boxes.find(x => x.value === g.key).checked) g.needs.forEach(n => forced.add(n));
+    boxes.forEach(x => { if (forced.has(x.value)) x.checked = true; x.disabled = forced.has(x.value); });          // these go with something else that is ticked
+    const sel = on(), n = d.groups.filter(g => sel.has(g.key)).reduce((t, g) => t + g.counts.reduce((a, c) => a + c[1], 0), 0);
+    $('#freshNums').hidden = !sel.has('money'); form.querySelectorAll('[data-num]').forEach(i => { i.disabled = !sel.has('money'); i.nextElementSibling.textContent = 'First one: ' + docNo(i.dataset.px, i.value, i.dataset.dg); });
+    $('#freshSum').innerHTML = sel.size ? `<b>${plural(n, 'record')} will be cleared.</b>` : 'Nothing is ticked yet.';
+    $('#freshDo').textContent = sel.size ? `Clear ${plural(n, 'record')}` : 'Clear'; $('#freshDo').disabled = !sel.size || $('#freshSure').value.trim().toUpperCase() !== 'START FRESH';
+  };
+  form.oninput = e => { e.stopPropagation(); paint(); }; form.onchange = e => { e.stopPropagation(); paint(); }; paint(); boxes[0].focus();
+  $('#freshNo').onclick = () => settingsView('data');
+  form.onsubmit = guard(async e => {
+    e.preventDefault(); if ($('#freshDo').disabled) return; const numbers = {}, sel = on();
+    form.querySelectorAll('[data-num]').forEach(i => { (numbers[i.dataset.co] ||= {})[i.dataset.num] = +i.value; });
+    $('#freshDo').disabled = true; $('#freshDo').textContent = 'Clearing…';
+    let r; try { r = await post('/data/fresh', { groups: [...sel], confirm: $('#freshSure').value, numbers }); } catch (err) { paint(); throw err; }
+    try { if (sel.has('projects')) tset(null); Object.keys(localStorage).filter(k => k.startsWith('recent:')).forEach(k => localStorage.removeItem(k)); } catch { /* nothing kept here */ }      // this browser's timer and recent list point at records that are gone
+    timerUi(); refreshBadge(); loadLists();
+    box.innerHTML = `<h3>Start fresh</h3><p role="status"><b>Done. ${plural(r.cleared, 'record')} cleared.</b></p><p>The backup made just before is <b>${esc(r.backup)}</b>. <a href="/api/backups/${esc(r.backup)}">Download a copy</a></p>`; loadBackupList?.();
+  });
+}
+let loadBackupList = null;
 async function settingsView(tab) {
   if (tab === 'users') { location.hash = '#/users'; return; }
   if (typeof tab === 'string' && SET_TABS().some(t => t[0] === tab)) setTab = tab;
@@ -1771,7 +1803,8 @@ async function settingsView(tab) {
     <div class="field"><label>Old database file (crm.db)</label><input type="file" id="impFile"></div>
     <div class="field"><label>Old <code>.secret</code> file <span class="muted">(optional — keeps saved email and Stripe settings; it is in the same folder, and may be hidden)</span></label><input type="file" id="impSecret"></div>
     <button class="btn" id="impGo">Check the file</button>
-    <p class="muted">Nothing changes until you confirm. This copy is backed up first, and that backup can be restored from the Backups list above.</p></div>` : ''}
+    <p class="muted">Nothing changes until you confirm. This copy is backed up first, and that backup can be restored from the Backups list above.</p></div>
+  <div class="card" id="freshCard"><h3>Start fresh</h3><p class="muted">Clear out what you entered while trying the CRM. You choose what goes. Your companies, logos, settings, email, templates, products and users stay, and a backup is made first.</p><button class="btn" id="freshGo">Choose what to clear</button></div>` : ''}
   </section>` : ''}
   </div>
   <div class="savebar"><button class="btn primary" id="save">Save settings</button><span class="muted">Applies to the defaults, currency and backup fields on this page. Switches and lists save as you change them.</span></div>`);
@@ -1801,7 +1834,7 @@ async function settingsView(tab) {
     const b = await get('/backups'); $('#bdir').textContent = b.dir;
     $('#blist').innerHTML = b.backups.length ? `<table><tbody>${b.backups.slice(0, 8).map(x => `<tr><td>${esc(new Date(x.created).toLocaleString())}</td><td>${(x.size / 1024).toFixed(0)} KB</td><td class="r"><a href="/api/backups/${esc(x.name)}">download</a>${ME.is_admin ? ` · <span class="link" data-restore="${esc(x.name)}">restore</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '<span class="muted">No backups yet</span>';
   });
-  if ($('#blist')) loadBackups();
+  loadBackupList = $('#blist') ? loadBackups : null; if ($('#blist')) loadBackups();
   const pc = $('.prodlink .muted'); if (pc) get('/catalog', true).then(r => { pc.textContent = `${r.length} saved · open the page to add or edit`; }).catch(() => { });
   const IMP_LABEL = { users: 'Users', companies: 'Companies', contacts: 'Contacts', projects: 'Projects', time_entries: 'Time entries', quotes: 'Quotes', invoices: 'Invoices', payments: 'Payments', expenses: 'Expenses', recurring: 'Recurring', activities: 'Notes', deals: 'Leads', contact_points: 'Extra phones & emails' };
   const importFlow = guard(async ({ file, secret, backup }) => {
@@ -1825,6 +1858,7 @@ async function settingsView(tab) {
     const sf = $('#impSecret').files[0]; let secret = ''; if (sf) { if (sf.size > 1000) return toast('That does not look like a .secret file', true); secret = (await sf.text()).trim(); }
     importFlow({ file: f, secret });
   };
+  if ($('#freshGo')) $('#freshGo').onclick = guard(freshStart);
   if ($('#blist')) $('#blist').addEventListener('click', e => { const n = e.target.dataset.restore; if (n) importFlow({ backup: n }); });
   if ($('#bnow')) $('#bnow').onclick = guard(async () => { await post('/backups'); toast('Backup created'); loadBackups(); });
   $('#save').onclick = guard(async () => {
