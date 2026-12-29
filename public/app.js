@@ -524,7 +524,9 @@ const TODAY = {
 };
 const tdRow = (what, more, acts) => `<div class="tdr"><span class="tdw"><b>${what}</b><small>${more}</small></span><span class="tda">${acts}</span></div>`;
 async function dashboard() {
+  const seq = routeSeq;
   const [d, setup, recent] = await Promise.all([get('/dashboard'), ME.is_admin ? get('/setup-status', true).catch(() => null) : null, can('contacts') ? get('/activities?recent=1', true).catch(() => []) : []]);
+  if (seq !== routeSeq && !/^#?\/?(\?|$)/.test(location.hash)) return;                 // they have moved on to another page while this loaded: don't draw over it
   const todo = setup && !setup.dismissed && setup.steps.some(x => !x.done) ? setup : null;
   const hr = new Date().getHours(), hi = (hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening') + (ME.first_name ? ', ' + esc(ME.first_name) : '');
   const items = todayItems(d);

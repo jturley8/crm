@@ -17,7 +17,9 @@
     expenses: { modes: [L, G, C, ['categories', 'Categories']] },
     tasks: { modes: [L, ['calendar', 'Calendar']] },
     products: { modes: [L, G, C] },
-    prospects: { modes: [L, G, C] },
+    prospects: { modes: [L, G, C, ['board', 'Board']], pref: 'view:prospects', key: () => 'prospects:' + modeOf(PAGES.prospects, 'prospects'),      // List and Grid each remember their own columns
+      hide: { get list() { return ['Contact', 'Role', 'Country', 'Emails sent', 'Last contact', 'Why', 'Source', 'Added', ...(innerWidth < 1360 ? ['Website', 'Size'] : []), ...(innerWidth < 1160 ? ['Sector', 'City'] : [])]; } },      // fewer to start with on a narrow window
+      board: { move: 'pstatus', get cols() { return PSTAT; } } },
     credits: { modes: [L, G, C] },
     recurring: { modes: [L, G, C] },
     leads: { modes: [L, ['board', 'Board']], pref: 'leadView', own: true },      // has its own Board/List switcher; density applies to the list
@@ -33,7 +35,7 @@
   const plusDays = (s, n) => { const d = parseIso(s); d.setDate(d.getDate() + n); return iso(d); };
   const mondayOf = s => plusDays(s, -((parseIso(s).getDay() + 6) % 7));
   const loc = () => (typeof S !== 'undefined' && S.default_locale) || undefined;
-  const heads = tbl => [...tbl.tHead.rows[0].cells].map(th => ({ t: th.textContent.trim(), chk: !!th.querySelector('input') }));
+  const heads = tbl => [...tbl.tHead.rows[0].cells].map(th => ({ t: th.textContent.trim(), chk: !!th.querySelector('input'), only: th.dataset.only || '' }));      // only: the views besides List and Grid that show this column
   const bodyRows = tbl => [...tbl.tBodies[0].rows];
 
   /* ---------- sorting ---------- */
@@ -84,10 +86,10 @@
   }
 
   /* ---------- column chooser ---------- */
-  function colPicker(bar, tbl, key) {
+  function colPicker(bar, tbl, key, def = []) {          // def: columns that start out hidden
     const H = heads(tbl), opts = H.map((h, i) => ({ n: h.t, i })).filter(o => o.n && !H[o.i].chk);
     if (opts.length < 5) return;
-    const pk = 'cols:' + key; let hidden; try { hidden = JSON.parse(getPref(pk, '[]')); } catch { hidden = []; }
+    const pk = 'cols:' + key; let hidden; try { hidden = JSON.parse(getPref(pk, '') || JSON.stringify(def)); } catch { hidden = []; }
     const apply = () => {
       const off = new Set(opts.filter(o => hidden.includes(o.n) && o !== opts[0]).map(o => o.i));
       for (const r of [...tbl.tHead.rows, ...bodyRows(tbl)]) [...r.cells].forEach((c, i) => c.style.display = off.has(i) ? 'none' : '');
@@ -136,10 +138,11 @@
   }
 
   /* ---------- cards and boards (re-presenting the rendered table) ---------- */
-  function cardHtml(tr, H, pi, skip = -1) {
+  function cardHtml(tr, H, pi, skip = -1, cfg = null) {          // cfg: the board's settings, on a board
     const c = [...tr.cells], fields = [], acts = [];
     c.forEach((td, i) => {
-      if (i === pi || H[i].chk || i === skip) return;
+      if (i === pi || H[i].chk || i === skip || (H[i].only && !H[i].only.includes(cfg ? 'board' : 'cards'))) return;
+      if (!H[i].t && cfg?.move) return;
       if (!H[i].t) { if (td.textContent.trim()) acts.push(td.innerHTML); return; }
       const txt = td.textContent.trim(); if (!txt || txt === '—') return;
       fields.push(td.querySelector('.badge') ? `<div class="vf vb">${td.innerHTML}</div>` : `<div class="vf"><span class="vl">${esc(H[i].t)}</span><span class="vv">${td.innerHTML}</span></div>`);
@@ -154,13 +157,13 @@
   function toBoard(tbl, cfg) {
     const H = heads(tbl), pi = H.findIndex(h => h.t && !h.chk), si = H.findIndex(h => h.t === 'Status');
     if (si < 0) return toCards(tbl);
-    const cols = cfg.cols.map(([k, l]) => ({ k, l, h: [] })), other = { k: 'other', l: 'Other', h: [] };
+    const cols = cfg.cols.map(([k, l]) => ({ k, l, h: [] })), edit = cfg.move && can('contacts', 'edit'), other = { k: 'other', l: 'Other', h: [] };
     for (const tr of bodyRows(tbl)) {
-      const b = tr.cells[si].querySelector('.badge'), st = b ? (b.classList[1] || '') : '', key = cfg.map ? cfg.map(st) : st;
-      (cols.find(c => c.k === key) || other).h.push(cardHtml(tr, H, pi, si));
+      const b = tr.cells[si].querySelector('.badge'), st = cfg.move ? tr.dataset.st : b ? (b.classList[1] || '') : '', key = cfg.map ? cfg.map(st) : st;
+      (cols.find(c => c.k === key) || other).h.push(!cfg.move ? cardHtml(tr, H, pi, si) : cardHtml(tr, H, pi, si, cfg).replace('<div class="vcard', `<div ${edit ? 'draggable="true" ' : ''}class="vcard`).replace(/<\/div>$/, edit ? `<select class="mv" data-mv aria-label="Status">${cfg.cols.map(([k, l]) => `<option value="${k}" ${k === st ? 'selected' : ''}>${k === st ? '' : 'Move to '}${esc(l)}</option>`).join('')}</select></div>` : '</div>'));
     }
     const all = other.h.length ? [...cols, other] : cols;
-    tbl.outerHTML = `<div class="board vb" style="--n:${all.length}">${all.map(c => `<section class="col" aria-label="${esc(c.l)}"><h3>${esc(c.l)} <span class="muted">${c.h.length}</span></h3>${c.h.join('') || '<p class="muted empty-col">Nothing here</p>'}</section>`).join('')}</div><p class="muted">Open an item to change its status.</p>`;
+    tbl.outerHTML = `<div class="board vb${cfg.move ? ' mvb' : ''}" style="--n:${all.length}">${all.map(c => `<section class="col" data-col="${esc(c.k)}" aria-label="${esc(c.l)}"><h3>${esc(c.l)} <span class="muted">${c.h.length}</span></h3>${c.h.join('') || '<p class="muted empty-col">Nothing here</p>'}</section>`).join('')}</div>${cfg.move ? edit ? '<p class="muted">Drag a card to another column, or use the menu on the card.</p>' : '' : '<p class="muted">Open an item to change its status.</p>'}`;
   }
 
   /* ---------- weekly timesheet ---------- */
@@ -261,7 +264,7 @@
     if (page === 'tasks' && qs().get('f') === 'done') return;
     bar.dataset.vw = '1';
     const pref = prefName(P, page), mode = modeOf(P, page), h1 = bar.querySelector('h1');
-    window.vwCurrent = { page, key: P.key ? P.key() : page, pref, mode, modes: P.modes.map(x => x[0]) };    // read by saved views (listtools.js)
+    window.vwCurrent = { page, key: P.key ? P.key() : page, pref, mode, modes: P.modes.map(x => x[0]), cols: JSON.stringify(P.hide?.[mode] || []) };    // read by saved views (listtools.js)
     if (!P.own && h1) {
       h1.insertAdjacentHTML('afterend', `<div class="seg" role="group" aria-label="View">${P.modes.map(([k, l]) => `<button type="button" data-v="${k}" class="${k === mode ? 'on' : ''}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div>`);
       bar.querySelector('.seg[aria-label="View"]').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && b.dataset.v !== mode) { setPref(pref, b.dataset.v); route(); } };
@@ -276,7 +279,7 @@
     else if (!tbl) return;
     else if (mode === 'cards') toCards(tbl);
     else if (mode === 'board' && P.board) toBoard(tbl, P.board);
-    else if (mode === 'list') { wireSort(tbl, key); colPicker(bar, tbl, key); }
+    else if (mode === 'list') { wireSort(tbl, key); colPicker(bar, tbl, key, P.hide?.list); }
     else if (mode === 'grid') { wireSort(tbl, key); colPicker(bar, tbl, key); toGrid(tbl, key); }
     if (page === 'products' && mode === 'cards') m.querySelector('#pq')?.dispatchEvent(new Event('input'));   // keep the search box working on cards
   }
