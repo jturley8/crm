@@ -32,23 +32,18 @@ async function prospectsView() {
   const row = p => `<tr data-id="${p.id}" data-href="#/prospect/${p.id}" data-st="${esc(p.status)}">${C.map(c => `<td class="pc-${c[0].toLowerCase().replace(' ', '')}">${c[1](p)}</td>`).join('')}
         <td class="r">${edit ? `${p.email && !p.blocked ? '<button class="btn sm" data-act="email">Email</button> ' : ''}${p.deal_id ? `<a class="btn sm" href="#/deal/${p.deal_id}">Lead</a> ` : p.blocked ? '' : '<button class="btn sm" data-act="promote">Make lead</button> '}<button class="btn sm" data-act="edit">Edit</button>` : ''}</td></tr>`;
   $('#main').insertAdjacentHTML('beforeend', !rows.length ? `<div class="empty big" id="pEmpty"><h3>Find your next clients</h3><p>Add the companies you want to approach, or import a researched list. Email them from here with your booking link, set follow-ups, and turn a reply into a lead.</p></div>`
-    : `<table id="pTable"><thead><tr>${C.map(c => `<th ${c[2] ? `data-only="${c[2]}"` : ''}>${c[0]}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table><div class="empty hidden" id="pNone">No prospects match. <button type="button" class="btn sm" id="pClear">Clear filters</button></div>`);
+    : `<table id="pTable" class="flist"><thead><tr>${C.map(c => `<th ${c[2] ? `data-only="${c[2]}"` : ''}>${c[0]}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table><div class="empty hidden" id="pNone">No prospects match. <button type="button" class="btn sm" id="pClear">Clear filters</button></div>`);
   const byId = new Map(rows.map(p => [String(p.id), p])), text = new Map(rows.map(p => [p.id, [p.org_name, p.who, p.role, p.email, p.phone, p.website, p.sector, p.city, p.fit_reason, p.notes].join(' ').toLowerCase()]));
   const filt = () => {
-    const words = norm(F.q).split(/\s+/).filter(Boolean), tab = PTABS.find(t => t[0] === F.tab)[2]; let n = 0;
+    const words = norm(F.q).split(/\s+/).filter(Boolean), tab = PTABS.find(t => t[0] === F.tab)[2];
     const fits = new Set(rows.filter(p => tab(p) && (!F.st || p.status === F.st) && (!F.sector || norm(p.sector) === F.sector) && (!F.city || norm(p.city) === F.city) && words.every(w => text.get(p.id).includes(w))).map(p => String(p.id)));
-    document.querySelectorAll('#pTable tbody tr, #main .vcard').forEach(tr => { const out = !fits.has(tr.dataset.id); tr.classList.toggle('hidden', out); if (!out) n++; const c = out && tr.querySelector('.cpick:checked'); if (c) { c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); } });      // a ticked row that is filtered out is no longer ticked, so a bulk action only touches what you can see
+    const n = showOnly(fits, tr => tr.dataset.id);
     document.querySelectorAll('#main .board .col').forEach(c => { const k = c.querySelectorAll('.vcard:not(.hidden)').length; c.querySelector('h3 .muted').textContent = k; });
     document.querySelectorAll('.ptabs button').forEach(b => { const on = b.dataset.tab === F.tab; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     $('#pNone')?.classList.toggle('hidden', !!n); document.querySelector('#main table#pTable, #main .vcards, #main .board')?.classList.toggle('hidden', !n);
     subline([n === rows.length ? plural(n, 'prospect') : `${n} of ${plural(rows.length, 'prospect')}`]);
-    document.dispatchEvent(new CustomEvent('crm:filtered')); fit();
   };
-  const fit = () => {             // List with more columns than fit scrolls sideways instead of losing the last ones
-    const t = document.querySelector('#main > #pTable'); if (!t) return; t.classList.remove('wide');
-    const m = t.parentElement, r = m.getBoundingClientRect().right - parseFloat(getComputedStyle(m).paddingRight); t.classList.toggle('wide', t.getBoundingClientRect().right > r + 1);
-  };
-  addEventListener('resize', fit, { signal: viewAbort.signal });
+  wireFit();
   const set = o => {              // the filters live in the address, so Back, a refresh and saved views keep them
     Object.assign(F, o); const p = new URLSearchParams(); for (const [k, v] of Object.entries(F)) if (v && v !== 'all') p.set(k, v);
     const t = p.toString(); history.replaceState(null, '', '#/prospects' + (t ? '?' + t : '')); filt();
@@ -57,10 +52,10 @@ async function prospectsView() {
   const reload = async () => route(), sig = { signal: viewAbort.signal }, main = $('#main');
   $('#q').oninput = e => set({ q: e.target.value.trim() });
   main.addEventListener('change', guard(async e => {
-    const f = e.target.dataset.f; if (f) return set({ [f]: e.target.value }); if (e.target.closest('.colpick')) return fit();
+    const f = e.target.dataset.f; if (f) return set({ [f]: e.target.value });
     if (e.target.matches('[data-mv]')) { const p = byId.get(e.target.closest('.vcard').dataset.id), to = e.target.value; e.target.value = p.status; await move(p, to); }
   }), sig);
-  main.addEventListener('click', e => { const t = e.target.closest('.ptabs [data-tab]'); if (t) set({ tab: t.dataset.tab }); if (e.target.closest('.colpick [data-reset]')) fit(); if (e.target.closest('#pClear')) { set({ q: '', tab: 'all', st: '', sector: '', city: '' }); $('#q').value = ''; main.querySelectorAll('select[data-f]').forEach(x => { x.value = ''; }); } }, sig);
+  main.addEventListener('click', e => { const t = e.target.closest('.ptabs [data-tab]'); if (t) set({ tab: t.dataset.tab }); if (e.target.closest('#pClear')) { set({ q: '', tab: 'all', st: '', sector: '', city: '' }); $('#q').value = ''; main.querySelectorAll('select[data-f]').forEach(x => { x.value = ''; }); } }, sig);
   // Board: drag a card, or use the menu on it
   const move = async (p, to) => {
     if (!edit || !p || p.status === to) return;
