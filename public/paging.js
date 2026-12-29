@@ -10,15 +10,16 @@
     t.dataset.pg = '1'; let shown = LIMIT;
     const bar = document.createElement('div'); bar.className = 'pgmore noprint';
     const paint = () => {
-      const rows = rowsOf(t); rows.forEach((r, i) => { r.hidden = i >= shown; });
+      const all = rowsOf(t), rows = all.filter(r => !r.classList.contains('hidden')); all.forEach(r => { r.hidden = false; }); rows.forEach((r, i) => { r.hidden = i >= shown; });      // rows a filter left out don't use up the limit
       const left = rows.length - shown; bar.hidden = left <= 0;
       bar.innerHTML = `<span class="muted">Showing ${Math.min(shown, rows.length)} of ${rows.length}</span><button type="button" class="btn sm" data-m="more">Show ${Math.min(LIMIT, Math.max(left, 0))} more</button><button type="button" class="btn sm" data-m="all">Show all</button>`;
     };
     bar.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; shown = b.dataset.m === 'all' ? Infinity : shown + LIMIT; paint(); });
     t.after(bar);
     if (t.tHead) t.tHead.addEventListener('click', () => setTimeout(paint, 0));      // a column sort moved the rows around
-    paint();
+    t._pg = paint; paint();
   }
+  document.addEventListener('crm:filtered', () => main.querySelectorAll('table').forEach(t => t._pg?.()));
   let queued = false;
   new MutationObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; main.querySelectorAll('table').forEach(setup); }); }).observe(main, { childList: true, subtree: true });
 })();

@@ -28,7 +28,7 @@
   function capture() {
     const cur = window.vwCurrent || {}, th = main.querySelector('thead th[aria-sort=ascending], thead th[aria-sort=descending]');
     return {
-      hash: location.hash, mode: cur.mode || 'list', modePref: cur.pref, colsPref: 'cols:' + (cur.key || pageOf()), cols: getPref('cols:' + (cur.key || pageOf()), '[]'),
+      hash: location.hash, mode: cur.mode || 'list', modePref: cur.pref, colsPref: 'cols:' + (cur.key || pageOf()), cols: getPref('cols:' + (cur.key || pageOf()), '') || cur.cols || '[]',
       density: getPref('density', 'standard'), sort: th ? { col: th.firstChild ? th.firstChild.textContent.trim() : th.textContent.trim(), dir: th.getAttribute('aria-sort') } : null,
     };
   }
@@ -104,7 +104,7 @@
       table: () => hashIs(/^#\/prospects(\?|$)/) ? main.querySelector(':scope > table#pTable') : null,
       id: tr => +tr.dataset.id || 0, area: 'contacts', noun: ['prospect', 'prospects'], list: () => get('/prospects'), api: '/prospects/',
       cols: ['org_name', 'first_name', 'last_name', 'role', 'email', 'phone', 'website', 'city', 'country', 'sector', 'size_note', 'status', 'last_contacted', 'next_follow_up', 'fit_reason', 'source_url', 'notes'],
-      actions: [['prstatus', 'Set status'], ['csv', 'Export CSV'], ['delete', 'Delete']],
+      actions: [['prstatus', 'Set status'], ['prfollow', 'Set follow-up'], ['csv', 'Export CSV'], ['delete', 'Delete']],
     },
     expenses: {
       table: () => hashIs(/^#\/expenses(\?|$)/) && main.querySelector(':scope > table tr[data-eid]') ? main.querySelector(':scope > table') : null,
@@ -133,6 +133,7 @@
       if (act === 'tag') { const v = await ask('Add a tag', { name: 'tag', label: `Tag to add to ${n} ${noun}` }, 'Add tag'); const t = String(v?.tag || '').trim(); if (t) await each(r => put(c.api + r.id, { tags: [...String(r.tags || '').split(',').filter(Boolean), t].join(',') }), 'Tagged'); return; }
       if (act === 'status') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: (LISTS.contact_statuses || ['lead', 'client', 'inactive']).map(x => [x, x]) }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
       if (act === 'prstatus') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: [['new', 'New'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['meeting', 'Meeting'], ['not_interested', 'Not interested'], ['do_not_contact', 'Do not contact']] }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
+      if (act === 'prfollow') { const v = await ask('Set follow-up', { name: 'date', label: `Follow up with ${n} ${noun} on (leave empty to clear)`, type: 'date', default: addDays(today(), 1) }, 'Set follow-up'); if (v) await each(r => put(c.api + r.id, { next_follow_up: v.date || '' }), 'Updated'); return; }
       if (act === 'pstatus') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: [['proposed', 'Proposed'], ['active', 'Active'], ['on_hold', 'On hold'], ['done', 'Done']] }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
       if (act === 'stage') {
         const v = await modal('Move to stage', [{ name: 'stage', label: 'Stage', type: 'select', options: STAGES }, { name: 'lost_reason', label: 'Why were they lost? (only for Lost)' }], { stage: 'contacted' }, { submit: 'Move' });
