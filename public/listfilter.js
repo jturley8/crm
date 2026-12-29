@@ -20,7 +20,7 @@
   // which kind of record the open list shows
   const entityHere = () => {
     const h = location.hash, Q = new URLSearchParams(h.split('?')[1] || '');
-    if (/^#\/contacts(\?|$)/.test(h)) { const tab = Q.get('tab') || getPref('contactsTab2', 'people'); return tab === 'organizations' ? 'organizations' : tab === 'people' ? 'people' : null; }
+    if (/^#\/contacts(\?|$)/.test(h)) { const tab = Q.get('tab') || getPref('contactsTab2', 'people'); return /^org/.test(tab) ? 'organizations' : tab === 'people' ? 'people' : null; }
     const m = h.match(/^#\/(invoices|projects|time)(\?|$)/); return m && can({ invoices: 'invoices', projects: 'projects', time: 'time' }[m[1]]) ? m[1] : null;
   };
   const current = () => { const f = qs().get('f'); if (!f) return null; try { const s = JSON.parse(f); return s && Array.isArray(s.rules) ? s : null; } catch { return null; } };
@@ -103,7 +103,9 @@
     const s = current(), on = s && s.e === entity && filled(s).length;
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn lfbtn' + (on ? ' on' : ''); btn.setAttribute('aria-expanded', 'false');
     btn.innerHTML = on ? `Filter <span class="lfn">${filled(s).length}</span>` : 'Filter';
-    row.insertBefore(btn, row.querySelector(':scope > .grow') || null);
+    const quick = row.querySelector('.filtmenu');          // Invoices: one Filter menu, with the common choices first and this at the foot
+    if (quick) { btn.textContent = on ? 'Change your conditions' : 'More conditions…'; quick.querySelector('.pop').append(btn); if (on) { const c = quick.querySelector('.fcount'), n = filled(s).length; if (c) c.textContent = +c.textContent + n; else quick.querySelector('summary').insertAdjacentHTML('beforeend', ` <span class="fcount">${n}</span>`); } }
+    else row.insertBefore(btn, row.querySelector(':scope > .grow') || null);
     let chip = null;
     const M = await meta().catch(() => null); if (!M || !btn.isConnected) return;
     const E = M.entities.find(e => e.key === entity); if (!E) { btn.remove(); return; }
@@ -131,7 +133,7 @@
       count();
       if (!on) panel.querySelector('select')?.focus();
     }
-    btn.onclick = () => toggle();
+    btn.onclick = () => { if (quick) quick.open = false; toggle(quick ? true : undefined); };
     if (openFor === entity) toggle(true);
   }
   let q = 0;
@@ -139,7 +141,7 @@
   window.addEventListener('hashchange', () => { if (!entityHere()) openFor = ''; });
 
   /* ---------- the old Find page and its saved searches ---------- */
-  const PAGE = { people: ['#/contacts', 'tab=people&'], organizations: ['#/contacts', 'tab=organizations&'], invoices: ['#/invoices', ''], projects: ['#/projects', ''], time: ['#/time', ''] };
+  const PAGE = { people: ['#/contacts', 'tab=people&'], organizations: ['#/contacts', 'tab=orgs&'], invoices: ['#/invoices', ''], projects: ['#/projects', ''], time: ['#/time', ''] };
   const listHash = (entity, search) => { const [p, pre] = PAGE[entity] || PAGE.people; return search && search.rules && search.rules.length ? `${p}?${pre}f=${encodeURIComponent(JSON.stringify({ e: entity, match: search.match, rules: search.rules }))}` : p + (pre ? '?' + pre.slice(0, -1) : ''); };
   routes.push([/^\/find$/, async () => {
     const Q = qs(); let entity = Q.get('e') || 'people', search = null;

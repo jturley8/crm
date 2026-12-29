@@ -720,7 +720,7 @@ const glanceCols = (g, L) => ({
 async function contactsView() {
   const [rows0, orgs0, gl] = await Promise.all([get('/contacts'), get('/organizations'), can('contacts') ? get('/contacts/glance') : { people: {}, orgs: {} }]);
   const [rows, orgs] = await Promise.all([listFilter('people', rows0), listFilter('organizations', orgs0)]);   // the Filter button's conditions, if any
-  const q = qs().get('q') || '', st = qs().get('status') || '', tg = qs().get('tag') || '', tab = qs().get('tab') || getPref('contactsTab2', 'people'), has = (...t) => t.join(' ').toLowerCase().includes(q.toLowerCase());
+  const q = qs().get('q') || '', st = qs().get('status') || '', tg = qs().get('tag') || '', tab = (qs().get('tab') || getPref('contactsTab2', 'people')).replace('organizations', 'orgs'), has = (...t) => t.join(' ').toLowerCase().includes(q.toLowerCase());
   setPref('contactsTab2', tab); if (!getPref('cols:v2:contacts', '')) { setPref('cols:v2:contacts', '1'); for (const k of ['people', 'orgs']) setPref('cols:contacts:' + k, ''); }   // new columns arrived in Dec 2026: start again from the new choice
   const orgTab = tab === 'orgs', L = S.default_locale, edit = can('contacts', 'edit'), G = id => (orgTab ? gl.orgs : gl.people)[id] || NO_GLANCE, pg = id => gl.people[id] || NO_GLANCE;
   const TABS = can('contacts') ? CTABS[orgTab ? 'orgs' : 'people'].filter(t => !t[3] || can(t[3])) : [], show = TABS.some(t => t[0] === qs().get('show')) ? qs().get('show') : 'all', keep = (TABS.find(t => t[0] === show) || [0, 0, () => true])[2];
@@ -1063,7 +1063,7 @@ const DATE_PRESETS = () => {
 function invFiltHtml(Q) {
   const n = [Q.get('company_id'), Q.get('currency'), Q.get('from') || Q.get('to'), Q.get('min') || Q.get('max'), Q.get('client'), Q.get('paid_from') || Q.get('paid_to'), Q.get('late')].filter(Boolean).length, preset = DATE_PRESETS().find(p => p[2] === Q.get('from') && p[3] === Q.get('to'));
   return `<form class="invfilt" id="invFilt" role="search" aria-label="Search and filter invoices"><input type="search" name="q" placeholder="Search number, client, line items, notes or payment reference…" value="${esc(Q.get('q') || '')}" aria-label="Search invoices">
-    <details class="menu filtmenu"><summary class="btn">Filters${n ? ` <span class="fcount">${n}</span>` : ''}</summary><div class="pop">
+    <details class="menu filtmenu"><summary class="btn">Filter${n ? ` <span class="fcount">${n}</span>` : ''}</summary><div class="pop">
       ${COS.length > 1 ? `<div class="field"><label>Issued by</label><select name="company_id"><option value="">All companies</option>${COS.map(c => `<option value="${c.id}" ${Q.get('company_id') == c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>` : ''}
       <div class="field"><label>Client</label><select name="client"><option value="">Any client</option>${[...(window.CONTACTS || [])].filter(c => !+c.archived || Q.get('client') == c.id).sort((a, b) => name(a).localeCompare(name(b))).map(c => `<option value="${c.id}" ${Q.get('client') == c.id ? 'selected' : ''}>${esc(name(c))}</option>`).join('')}</select></div>
       <div class="field"><label>Currency</label><select name="currency"><option value="">Any currency</option>${CURRENCIES.map(c => `<option ${Q.get('currency') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
@@ -1506,13 +1506,70 @@ async function invoiceEditor(id) {
 }
 
 /* ---------- quotes ---------- */
+// quick tabs on Quotes, in the order a quote moves
+const qWaiting = q => q.display_status === 'sent', qToInvoice = q => q.status === 'accepted' && !q.converted_invoice_id;
+const QTABS = [['all', 'All', () => true], ['draft', 'Draft', q => q.status === 'draft'], ['waiting', 'Waiting', qWaiting, 'Sent, with no answer yet'],
+  ['soon', 'Expiring soon', q => qWaiting(q) && q.valid_until <= addDays(today(), 7), 'No answer yet, and valid for a week or less'],
+  ['toinvoice', 'To invoice', qToInvoice, 'Accepted, but not turned into an invoice yet'], ['closed', 'Declined or expired', q => ['declined', 'expired'].includes(q.display_status)]];
 async function quotesView() {
-  const rows = await get('/quotes');
-  view(`<div class="bar"><h1 class="grow">Quotes</h1><a class="btn primary" href="#/quote/new">+ New quote</a></div>
-  ${rows.length ? `<table><thead><tr><th>Number</th><th>Client</th><th>Issued</th><th>Valid until</th><th>Status</th><th class="r">Total</th></tr></thead><tbody>${rows.map(q =>
-    `<tr data-href="#/quote/${q.id}"><td><b>${esc(q.number)}</b></td><td>${esc(name(q))}</td><td data-sort="${esc(q.issue_date)}">${esc(fdate(q.issue_date, q.locale))}</td><td data-sort="${esc(q.valid_until)}">${esc(fdate(q.valid_until, q.locale))}</td><td>${badge(q.display_status)}${q.invoice_number ? ` <small class="muted">→ ${esc(q.invoice_number)}</small>` : ''}</td><td class="r">${money(q.total, q.currency, q.locale)}</td></tr>`).join('')}</tbody></table>`
+  const rows = await get('/quotes'), edit = can('quotes', 'edit'), Q = qs(), t0 = today();
+  const F = { tab: QTABS.some(t => t[0] === Q.get('tab')) ? Q.get('tab') : 'all', q: Q.get('q') || '' };
+  const left = q => { const n = Math.round((Date.parse(q.valid_until) - Date.parse(t0)) / 864e5); return !qWaiting(q) || n > 7 ? '' : `<div class="pl ${n <= 2 ? 'bad' : 'muted'}">${n === 0 ? 'last day' : plural(n, 'day') + ' left'}</div>`; };
+  const seen = q => q.viewed_at ? esc(agoDay(q.viewed_at)) : qWaiting(q) ? '<span class="muted">Not yet</span>' : '';
+  const b = (a, l) => `<button type="button" class="btn sm" data-qa="${a}">${l}</button> `, copy = b('copy', 'Copy client link');
+  const acts = q => !edit ? '' : q.converted_invoice_id ? `<a class="btn sm" href="#/invoice/${q.converted_invoice_id}">Open invoice</a> ${copy}` : q.status === 'draft' ? b('send', 'Send quote') + `<a class="btn sm" href="#/quote/${q.id}">Edit</a>`
+    : q.status === 'accepted' ? b('convert', 'Convert to invoice') + copy : q.status === 'declined' ? b('reopen', 'Reopen') + copy : b('mail', 'Email again') + b('accept', 'Mark accepted') + b('decline', 'Mark declined') + copy;
+  view(`<div class="bar"><h1 class="grow">Quotes</h1>${rows.length ? `<input id="q" placeholder="Search quotes…" aria-label="Search quotes" value="${esc(F.q)}">${can('data') ? '<a class="btn" href="/api/export/quotes.csv">Export CSV</a>' : ''}` : ''}${edit ? '<a class="btn primary" href="#/quote/new">+ New quote</a>' : ''}</div>
+  ${rows.length ? `<div class="seg ptabs" role="group" aria-label="Show">${QTABS.map(([k, l, f, hint]) => `<button type="button" data-tab="${k}" aria-pressed="false"${hint ? ` title="${hint}"` : ''}>${l} <span class="muted">${rows.filter(f).length}</span></button>`).join('')}</div>
+  <table class="flist"><thead><tr><th>Number</th><th>Client</th><th>Issued</th><th>Valid until</th><th>Opened</th><th>Status</th><th class="r">Total</th><th></th></tr></thead><tbody>${rows.map(q =>
+    `<tr data-href="#/quote/${q.id}"><td><b>${esc(q.number)}</b></td><td>${esc(name(q))}</td><td data-sort="${esc(q.issue_date)}">${esc(fdate(q.issue_date, q.locale))}</td><td data-sort="${esc(q.valid_until)}">${esc(fdate(q.valid_until, q.locale))}${left(q)}</td><td data-sort="${esc(String(q.viewed_at || '').slice(0, 10))}">${seen(q)}</td><td>${badge(q.display_status)}${q.invoice_number ? ` <small class="muted">→ ${esc(q.invoice_number)}</small>` : ''}</td><td class="r">${money(q.total, q.currency, q.locale)}</td><td class="r">${acts(q)}</td></tr>`).join('')}</tbody></table><div class="empty hidden" id="qNone">No quotes match. <button type="button" class="btn sm" id="qClear">Show all quotes</button></div>`
     : '<div class="empty">No quotes yet. Create one and convert it to an invoice once the client accepts.</div>'}`);
-  { const op = rows.filter(q => ['sent', 'viewed'].includes(q.display_status)).length, ac = rows.filter(q => q.display_status === 'accepted').length; subline([plural(rows.length, 'quote'), op && op + ' waiting for an answer', ac && ac + ' accepted']); }
+  { const op = rows.filter(qWaiting).length, ac = rows.filter(qToInvoice).length; subline([plural(rows.length, 'quote'), op && op + ' waiting for an answer', ac && ac + ' to invoice']); }
+  if (!rows.length) return;
+  const byHref = new Map(rows.map(q => ['#/quote/' + q.id, q])), text = new Map(rows.map(q => [q.id, [q.number, q.contact_name, q.contact_company, q.invoice_number, q.notes, q.total / 100, money(q.total, q.currency, q.locale)].join(' ').toLowerCase()])), main = $('#main'), sig = { signal: viewAbort.signal };
+  const filt = () => {
+    const words = F.q.toLowerCase().split(/\s+/).filter(Boolean), tab = QTABS.find(t => t[0] === F.tab)[2], n = showOnly(new Set(rows.filter(q => tab(q) && words.every(w => text.get(q.id).includes(w))).map(q => '#/quote/' + q.id)), tr => tr.dataset.href);
+    main.querySelectorAll('.board .col').forEach(c => { c.querySelector('h3 .muted').textContent = c.querySelectorAll('.vcard:not(.hidden)').length; });
+    main.querySelectorAll('.ptabs button').forEach(x => { const on = x.dataset.tab === F.tab; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+    $('#qNone').classList.toggle('hidden', !!n); main.querySelector(':scope > table.flist, .gridwrap, .vcards, .board')?.classList.toggle('hidden', !n);
+  };
+  const set = o => { Object.assign(F, o); const p = new URLSearchParams(); if (F.tab !== 'all') p.set('tab', F.tab); if (F.q) p.set('q', F.q); const t = p.toString(); history.replaceState(null, '', '#/quotes' + (t ? '?' + t : '')); filt(); };
+  wireFit(); filt(); setTimeout(() => { if (main.querySelector('#qNone')) filt(); }, 0);          // again once Cards or Board has been laid out
+  $('#q').oninput = e => set({ q: e.target.value.trim() });
+  main.addEventListener('click', guard(async e => {
+    const t = e.target.closest('.ptabs [data-tab]'); if (t) return set({ tab: t.dataset.tab });
+    if (e.target.closest('#qClear')) { $('#q').value = ''; return set({ tab: 'all', q: '' }); }
+    const x = e.target.closest('[data-qa]'); if (!x) return; const q = byHref.get(x.closest('[data-href]').dataset.href), a = x.dataset.qa, y = scrollY; let done = false;
+    if (a === 'copy') { await navigator.clipboard.writeText(`${S.base_url || location.origin}/quote/${q.token}`); return toast('Link copied'); }
+    if (a === 'convert') return convertQuote(q);
+    if (a === 'send') done = await sendQuote(q); else if (a === 'mail') done = await mailQuote(q.id);
+    else { const st = { accept: 'accepted', decline: 'declined', reopen: 'sent' }[a]; await post(`/quotes/${q.id}/status`, { status: st }); toast(`${q.number}: ${st === 'sent' ? 'reopened' : st}`); done = true; }
+    if (done) { await quotesView(); requestAnimationFrame(() => scrollTo(0, y)); }
+  }), sig);
+}
+// what you can do with a quote, from the list or from its own page. Each returns true when something changed
+async function mailQuote(id) {
+  if (!S.smtp_enabled) { toast('Email isn\'t set up yet — connect an account under Settings → Email', true); return false; }
+  const d = await get(`/quotes/${id}/email-draft`);
+  const v = await modal('Email quote', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea' }], d, { submit: 'Send' });
+  if (!v) return false; await post(`/quotes/${id}/email`, v); toast('Email sent'); return true;
+}
+async function sendQuote(q) {            // emailed, or marked sent with the link copied when email is not set up
+  if (S.smtp_enabled) return mailQuote(q.id);
+  const v = await modal('Send this quote', [{ type: 'note', html: "Email isn't connected yet, so the app can't send it for you. You can mark it as sent and share the client link yourself (it is copied for you), or connect email under Settings → Email." }], {}, { submit: 'Mark as sent and copy link' });
+  if (!v) return false;
+  await post(`/quotes/${q.id}/status`, { status: 'sent' }); await navigator.clipboard.writeText(q.view_url || `${S.base_url || location.origin}/quote/${q.token}`).catch(() => { }); toast('Marked as sent. The client link is copied.'); return true;
+}
+async function convertQuote(q) {         // opens the new invoice
+  const fields = [{ name: 'plan', label: 'How should it be billed?', type: 'select', options: [['single', 'One invoice for the full amount'], ['deposit', 'A deposit now and the balance later'], ['installments', 'Equal instalments']] },
+    { name: 'pct', label: 'Deposit % (deposit plan)', type: 'text' }, { name: 'balance_days', label: 'Days until the balance invoice is dated (deposit plan)', type: 'text' },
+    { name: 'count', label: 'Number of instalments (2 to 12)', type: 'text' }, { name: 'every_days', label: 'Days between instalments', type: 'text' },
+    { type: 'note', html: 'Each part becomes its own draft invoice, dated on its schedule, so you can send them one at a time. The amounts add up to the quote, with any rounding on the last one.' },
+    ...(q.project_id ? [] : [{ name: 'create_project', label: 'Also create a project for this work', type: 'checkbox' }])];
+  const v = await modal('Convert to invoice', fields, { create_project: 1, plan: 'single', pct: 30, balance_days: 30, count: 3, every_days: 30 }, { submit: 'Create invoice' });
+  if (!v) return false;
+  const plan = v.plan === 'deposit' ? { type: 'deposit', pct: v.pct, balance_days: v.balance_days } : v.plan === 'installments' ? { type: 'installments', count: v.count, every_days: v.every_days } : null;
+  const r = await post(`/quotes/${q.id}/convert`, { create_project: !!v.create_project, plan }); toast(r.ids.length > 1 ? `${r.ids.length} draft invoices created` : 'Invoice created (draft)'); location.hash = '#/invoice/' + r.id; return true;
 }
 async function quoteEditor(id) {
   const isNew = id === 'new';
@@ -1574,12 +1631,8 @@ async function quoteEditor(id) {
   }
   async function sendFlow() {            // draft -> saved -> emailed, or marked sent with the link copied when email is not set up
     if (!(await save(false, true))) return;
-    if (S.smtp_enabled) return mailQuoteFlow();
-    const v = await modal('Send this quote', [{ type: 'note', html: "Email isn't connected yet, so the app can't send it for you. You can mark it as sent and share the client link yourself (it is copied for you), or connect email under Settings → Email." }], {}, { submit: 'Mark as sent and copy link' });
-    if (!v) return;
-    await post(`/quotes/${id}/status`, { status: 'sent' }); await navigator.clipboard.writeText(q.view_url).catch(() => { }); toast('Marked as sent. The client link is copied.'); quoteEditor(id);
+    if (await sendQuote({ ...q, id })) quoteEditor(id);
   }
-  let mailQuoteFlow = () => { };
   function wire() {
     const m = $('#main');
     m.oninput = recalc;
@@ -1603,24 +1656,11 @@ async function quoteEditor(id) {
     $('#copy') && ($('#copy').onclick = () => navigator.clipboard.writeText(q.view_url).then(() => toast('Link copied')));
     const convertFlow = guard(async () => {
       if (!isNew && !frozen) await put('/quotes/' + id, readForm());
-      const fields = [{ name: 'plan', label: 'How should it be billed?', type: 'select', options: [['single', 'One invoice for the full amount'], ['deposit', 'A deposit now and the balance later'], ['installments', 'Equal instalments']] },
-        { name: 'pct', label: 'Deposit % (deposit plan)', type: 'text' }, { name: 'balance_days', label: 'Days until the balance invoice is dated (deposit plan)', type: 'text' },
-        { name: 'count', label: 'Number of instalments (2 to 12)', type: 'text' }, { name: 'every_days', label: 'Days between instalments', type: 'text' },
-        { type: 'note', html: 'Each part becomes its own draft invoice, dated on its schedule, so you can send them one at a time. The amounts add up to the quote, with any rounding on the last one.' },
-        ...(q.project_id ? [] : [{ name: 'create_project', label: 'Also create a project for this work', type: 'checkbox' }])];
-      const v = await modal('Convert to invoice', fields, { create_project: 1, plan: 'single', pct: 30, balance_days: 30, count: 3, every_days: 30 }, { submit: 'Create invoice' });
-      if (!v) return;
-      const plan = v.plan === 'deposit' ? { type: 'deposit', pct: v.pct, balance_days: v.balance_days } : v.plan === 'installments' ? { type: 'installments', count: v.count, every_days: v.every_days } : null;
-      const r = await post(`/quotes/${id}/convert`, { create_project: !!v.create_project, plan }); toast(r.ids.length > 1 ? `${r.ids.length} draft invoices created` : 'Invoice created (draft)'); location.hash = '#/invoice/' + r.id;
+      await convertQuote(q);
     });
     $('#convert') && ($('#convert').onclick = convertFlow); $('#convert2') && ($('#convert2').onclick = convertFlow);
-    const mailQ = guard(async () => {
-      if (!S.smtp_enabled) return toast('Email isn\'t set up yet — connect an account under Settings → Email', true);
-      const d = await get(`/quotes/${id}/email-draft`);
-      const v = await modal('Email quote', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea' }], d, { submit: 'Send' });
-      if (v) { await post(`/quotes/${id}/email`, v); toast('Email sent'); quoteEditor(id); }
-    });
-    mailQuoteFlow = mailQ; $('#mailQuote') && ($('#mailQuote').onclick = mailQ);
+    const mailQ = guard(async () => { if (await mailQuote(id)) quoteEditor(id); });
+    $('#mailQuote') && ($('#mailQuote').onclick = mailQ);
   }
   render();
   if (!isNew && q.status === 'draft' && qs().get('send') === '1') { history.replaceState(null, '', '#/quote/' + id); guard(sendFlow)(); }

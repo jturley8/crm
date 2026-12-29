@@ -28,7 +28,7 @@ with sync_playwright() as p:
         pg.reload(); pg.wait_for_selector('.lfchip'); assert tag+' Beta' not in pg.inner_text('#main'), 'filter kept in the address'
         pg.click('.lfchip button'); pg.wait_for_timeout(900); assert not pg.locator('.lfchip').count(); assert 'f=' not in pg.url, pg.url
         # invoices: a pick-list condition
-        pg.goto(B+'#/invoices'); pg.wait_for_selector('.lfbtn'); pg.click('.lfbtn'); pg.wait_for_selector('.lfpanel .fdrule')
+        pg.goto(B+'#/invoices'); pg.wait_for_selector('.lfbtn',state='attached'); pg.click('.filtmenu > summary'); pg.click('.lfbtn'); pg.wait_for_selector('.lfpanel .fdrule')
         rule(0).locator('select[data-k=field]').select_option('lines'); rule(0).locator('input[data-k=value]').fill(tag+' work'); pg.wait_for_timeout(700)
         assert pg.text_content('.lfcount').startswith('1 invoice'), pg.text_content('.lfcount')
         pg.keyboard.press('Enter'); pg.wait_for_selector('.lfchip'); pg.wait_for_timeout(500)

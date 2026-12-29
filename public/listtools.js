@@ -77,7 +77,7 @@
   const hashIs = re => re.test(location.hash);
   const hrefId = tr => +((tr.dataset.href || '').split('/').pop()) || 0;
   const csvCell = v => { const s = String(v ?? ''); return /[",\n\r]|^[=+\-@]/.test(s) ? '"' + (/^[=+\-@]/.test(s) ? "'" : '') + s.replace(/"/g, '""') + '"' : s; };
-  const csvOf = (rows, cols) => '﻿' + [cols.join(','), ...rows.map(r => cols.map(k => csvCell(r[k] && typeof r[k] === 'number' && /value|amount/.test(k) ? r[k] / 100 : r[k])).join(','))].join('\r\n');
+  const csvOf = (rows, cols) => '﻿' + [cols.join(','), ...rows.map(r => cols.map(k => csvCell(r[k] && typeof r[k] === 'number' && /value|amount|^total$/.test(k) ? r[k] / 100 : r[k])).join(','))].join('\r\n');
   const ask = async (title, field, submit) => (await modal(title, [field], {}, { submit })) || null;
   const BULK = {
     people: {
@@ -112,6 +112,12 @@
       id: tr => +tr.dataset.id || 0, area: 'contacts', noun: ['prospect', 'prospects'], list: () => get('/prospects'), api: '/prospects/',
       cols: ['org_name', 'first_name', 'last_name', 'role', 'email', 'phone', 'website', 'city', 'country', 'sector', 'size_note', 'status', 'last_contacted', 'next_follow_up', 'fit_reason', 'source_url', 'notes'],
       actions: [['prstatus', 'Set status'], ['prfollow', 'Set follow-up'], ['csv', 'Export CSV'], ['delete', 'Delete']],
+    },
+    quotes: {
+      table: () => hashIs(/^#\/quotes(\?|$)/) ? main.querySelector(':scope > table.flist') : null,
+      id: hrefId, area: 'quotes', noun: ['quote', 'quotes'], list: () => get('/quotes'), api: '/quotes/',
+      cols: ['number', 'contact_name', 'contact_company', 'issue_date', 'valid_until', 'display_status', 'currency', 'total', 'invoice_number'],
+      actions: [['csv', 'Export CSV'], ['delete', 'Delete']],
     },
     expenses: {
       table: () => hashIs(/^#\/expenses(\?|$)/) && main.querySelector(':scope > table tr[data-eid]') ? main.querySelector(':scope > table') : null,

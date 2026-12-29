@@ -89,7 +89,7 @@
             a.classList.remove('btn', 'sm'); a.classList.add('mi'); a.setAttribute('role', 'menuitem'); pop.append(a);
           }
           c.textContent = ''; c.append(d); c.classList.add('rmcell');
-          d.dataset.shut = '';
+          d.dataset.shut = ''; pop.addEventListener('click', e => { if (e.target.closest('.mi')) d.open = false; });      // choosing something closes the menu
         }
       });
     }
