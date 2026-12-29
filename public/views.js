@@ -9,7 +9,8 @@
   'use strict';
   const L = ['list', 'List'], G = ['grid', 'Grid'], C = ['cards', 'Cards'];
   const PAGES = {
-    contacts: { modes: [L, G, C], key: () => 'contacts:' + (qs().get('tab') || getPref('contactsTab2', 'people')) },
+    contacts: { modes: [L, G, C], key: () => 'contacts:' + (qs().get('tab') || getPref('contactsTab2', 'people')),
+      hide: { get list() { return ['City', 'Tags', 'Country', 'Unbilled', 'Open projects', 'Website', ...(innerWidth < 1360 ? ['Phone', 'Billed by'] : [])]; } } },
     projects: { modes: [L, ['board', 'Board'], C], pref: 'projView', own: true },        // has its own switcher; density still applies
     invoices: { modes: [L, G, C, ['board', 'Board']], board: { cols: [['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid']] } },
     quotes: { modes: [L, G, C, ['board', 'Board']], board: { cols: [['draft', 'Draft'], ['sent', 'Sent'], ['accepted', 'Accepted'], ['declined', 'Declined']], map: s => s === 'viewed' ? 'sent' : s === 'expired' ? 'declined' : s } },
@@ -265,7 +266,8 @@
     if (page === 'tasks' && qs().get('f') === 'done') return;
     bar.dataset.vw = '1';
     const pref = prefName(P, page), mode = modeOf(P, page), h1 = bar.querySelector('h1');
-    window.vwCurrent = { page, key: P.key ? P.key() : page, pref, mode, modes: P.modes.map(x => x[0]), cols: JSON.stringify(P.hide?.[mode] || []) };    // read by saved views (listtools.js)
+    const colKey = (P.key ? P.key() : page) + (page === 'contacts' && mode === 'grid' ? ':grid' : '');       // Grid keeps its own choice of columns
+    window.vwCurrent = { page, key: colKey, pref, mode, modes: P.modes.map(x => x[0]), cols: JSON.stringify(P.hide?.[mode] || []) };    // read by saved views (listtools.js)
     if (!P.own && h1) {
       h1.insertAdjacentHTML('afterend', `<div class="seg" role="group" aria-label="View">${P.modes.map(([k, l]) => `<button type="button" data-v="${k}" class="${k === mode ? 'on' : ''}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div>`);
       bar.querySelector('.seg[aria-label="View"]').onclick = e => { const b = e.target.closest('button[data-v]'); if (b && b.dataset.v !== mode) { setPref(pref, b.dataset.v); route(); } };
@@ -281,7 +283,7 @@
     else if (mode === 'cards') toCards(tbl);
     else if (mode === 'board' && P.board) toBoard(tbl, P.board);
     else if (mode === 'list') { wireSort(tbl, key); colPicker(bar, tbl, key, P.hide?.list); }
-    else if (mode === 'grid') { wireSort(tbl, key); colPicker(bar, tbl, key); toGrid(tbl, key); }
+    else if (mode === 'grid') { wireSort(tbl, key); colPicker(bar, tbl, colKey); toGrid(tbl, key); }
     if (page === 'products' && mode === 'cards') m.querySelector('#pq')?.dispatchEvent(new Event('input'));   // keep the search box working on cards
   }
   applyDensity();                                    // the chosen density applies to every table in the app

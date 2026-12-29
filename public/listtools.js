@@ -84,8 +84,15 @@
       table: () => hashIs(/^#\/contacts/) && (new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || getPref('contactsTab2', 'people')) === 'people' ? main.querySelector(':scope > table') : null,
       id: hrefId, area: 'contacts', noun: ['person', 'people'], list: () => get('/contacts'), api: '/contacts/',
       cols: ['name', 'first_name', 'last_name', 'company', 'job_title', 'email', 'phone', 'status', 'tags', 'street', 'address2', 'city', 'region', 'postcode', 'country'],
-      actions: [['tag', 'Add tag'], ['status', 'Set status'], ['email', 'Email'], ['csv', 'Export CSV'], ['vcf', 'Export vCard'], ['delete', 'Delete']],
+      actions: [['cnext', 'Set next step'], ['tag', 'Add tag'], ['status', 'Set status'], ['email', 'Email'], ['csv', 'Export CSV'], ['vcf', 'Export vCard'], ['delete', 'Delete']],
       deleteNote: 'and their projects, time and notes? People with invoices are kept.',
+    },
+    orgs: {
+      table: () => hashIs(/^#\/contacts/) && (new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || getPref('contactsTab2', 'people')) === 'orgs' ? main.querySelector(':scope > table') : null,
+      id: hrefId, area: 'contacts', noun: ['organization', 'organizations'], list: () => get('/organizations'), api: '/organizations/',
+      cols: ['name', 'website', 'phone', 'street', 'address2', 'city', 'region', 'postcode', 'country', 'tax_id', 'people'],
+      actions: [['cnext', 'Set next step'], ['csv', 'Export CSV'], ['delete', 'Delete']],
+      deleteNote: '? Organizations that still have people are kept.',
     },
     leads: {
       table: () => hashIs(/^#\/leads/) ? main.querySelector('#lTable') : null,
@@ -129,9 +136,14 @@
       const recs = (await c.list()).filter(r => ids.includes(r.id)), n = recs.length, noun = c.noun[n === 1 ? 0 : 1];
       const each = async (fn, done) => { let ok = 0, bad = 0, why = ''; for (const r of recs) { try { await fn(r); ok++; } catch (err) { bad++; why = why || err.message; } } toast(`${done} ${ok}${bad ? `. ${bad} not changed: ${why}` : ''}`, !!bad); route(); };
           if (act === 'csv') return download(new Blob([csvOf(recs, c.cols)], { type: 'text/csv' }), `${c.noun[1]}-${today()}.csv`);
-      if (act === 'delete') { if (await confirmBox(`Delete ${n} ${noun}${c.deleteNote ? ' ' + c.deleteNote : '?'}`)) await each(r => del(c.api + r.id), 'Deleted'); return; }
+      if (act === 'delete') { if (await confirmBox(`Delete ${n} ${noun}${c.deleteNote ? (/^[?]/.test(c.deleteNote) ? '' : ' ') + c.deleteNote : '?'}`)) await each(r => del(c.api + r.id), 'Deleted'); return; }
       if (act === 'tag') { const v = await ask('Add a tag', { name: 'tag', label: `Tag to add to ${n} ${noun}` }, 'Add tag'); const t = String(v?.tag || '').trim(); if (t) await each(r => put(c.api + r.id, { tags: [...String(r.tags || '').split(',').filter(Boolean), t].join(',') }), 'Tagged'); return; }
       if (act === 'status') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: (LISTS.contact_statuses || ['lead', 'client', 'inactive']).map(x => [x, x]) }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
+      if (act === 'cnext') {
+        const v = await modal('Set next step', [{ type: 'note', html: `Adds this follow-up to ${n} ${noun}.` }, { name: 'text', label: 'What needs doing?' }, { name: 'due_date', label: 'When', type: 'date' }], { due_date: addDays(today(), 1) }, { submit: 'Set next step' }); if (!v) return;
+        const text = String(v.text || '').trim(); if (!text || !v.due_date) return toast('Say what needs doing and when', true);
+        await each(r => post('/activities', { [kind === 'orgs' ? 'organization_id' : 'contact_id']: r.id, type: 'task', text, date: today(), due_date: v.due_date }), 'Set for'); return;
+      }
       if (act === 'prstatus') { const v = await ask('Set status', { name: 'status', label: 'New status', type: 'select', options: [['new', 'New'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['meeting', 'Meeting'], ['not_interested', 'Not interested'], ['do_not_contact', 'Do not contact']] }, 'Set status'); if (v) await each(r => put(c.api + r.id, { status: v.status }), 'Updated'); return; }
       if (act === 'prfollow') { const v = await ask('Set follow-up', { name: 'date', label: `Follow up with ${n} ${noun} on (leave empty to clear)`, type: 'date', default: addDays(today(), 1) }, 'Set follow-up'); if (v) await each(r => put(c.api + r.id, { next_follow_up: v.date || '' }), 'Updated'); return; }
       if (act === 'lnext') { const v = await ask('Set next step', { name: 'date', label: `Next step for ${n} ${noun} on (leave empty to clear the date)`, type: 'date', default: addDays(today(), 1) }, 'Set date'); if (v) await each(r => { if (!r.open) throw new Error('closed leads have no next step'); return put(c.api + r.id, { next_step_date: v.date || '' }); }, 'Updated'); return; }

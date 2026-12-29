@@ -6,7 +6,7 @@
   const main = document.getElementById('main'), wide = matchMedia('(min-width:1100px)');
   const LIST = /^#\/(contacts|invoices|projects)(?:\?|$)/, REC = /^#\/(contact|organization|invoice|project)\/(\d+)$/;
   // the columns worth keeping while the list shares the screen; the rest come back when the preview closes
-  const KEEP = { contacts: ['Name', 'Status', 'Open projects', 'Organization', 'People'], invoices: ['Number', 'Client', 'Due', 'Status', 'Balance'], projects: ['Project', 'Client', 'Status', 'Unbilled'] };
+  const KEEP = { contacts: ['Name', 'Status', 'Owes you', 'Next step', 'Organization'], invoices: ['Number', 'Client', 'Due', 'Status', 'Balance'], projects: ['Project', 'Client', 'Status', 'Unbilled'] };
   let cur = null, seq = 0;
   const page = () => (location.hash.match(LIST) || [])[1] || '', on = () => getPref('peek', '1') === '1';
   const box = document.createElement('aside'); box.id = 'peek'; box.hidden = true; box.setAttribute('aria-label', 'Preview'); document.body.append(box);
@@ -31,7 +31,7 @@
   function open(href, e) {
     if (!REC.test(href)) return false;
     if (e && (e.metaKey || e.ctrlKey)) { window.open(href, '_blank', 'noopener'); return true; }
-    if (!wide.matches || !on() || !page()) return false;
+    if (!wide.matches || !on() || !page() || window.crmHelp?.isOpen) return false;
     if (e) picked = { x: e.clientX, y: e.clientY, at: Date.now() };
     show(href); return true;
   }
