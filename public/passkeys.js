@@ -18,6 +18,7 @@
   async function signIn() {
     const err = $('#loginErr'), btn = $('#pkLogin'); err.textContent = ''; btn.disabled = true;
     try {
+      await window.idle?.leaving;
       const r1 = await fetch('/api/login/passkey/options', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), j1 = await r1.json();
       if (!r1.ok) throw new Error(j1.error || 'Passkey sign-in is not available');
       const o = j1.options, cred = await navigator.credentials.get({ publicKey: { ...o, challenge: b2a(o.challenge), allowCredentials: list(o.allowCredentials) } });

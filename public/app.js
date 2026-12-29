@@ -195,7 +195,12 @@ async function loginOptions() {
   const e = new URLSearchParams(location.search).get('sso_error');
   if (e) { $('#loginErr').textContent = e; history.replaceState(null, '', location.pathname + location.hash); }
 }
-function showLogin() { loginOptions(); ME = null; $('#shell').classList.add('hidden'); $('#login').classList.remove('hidden'); try { $('#email').value ||= localStorage.getItem('lastUser') || ''; } catch { } ($('#email').value ? $('#pw') : $('#email')).focus(); }
+let held = null;        // the page someone was typing on when they were signed out: shown again, as it was, if they sign straight back in
+function showLogin(note = '', wipe = false) {
+  if (ME) { held = !wipe && window.idle?.typing() ? { id: ME.id, hash: location.hash } : null; if (!held) { $('#main').innerHTML = ''; $('#modalRoot').innerHTML = ''; } }      // otherwise nothing is left behind the sign-in screen
+  if (note || ME) { $('#loginNote').textContent = note; $('#loginNote').classList.toggle('hidden', !note); }
+  window.idle?.stop(); document.body.classList.add('signedout');
+  loginOptions(); ME = null; $('#shell').classList.add('hidden'); $('#login').classList.remove('hidden'); try { $('#email').value ||= localStorage.getItem('lastUser') || ''; } catch { } ($('#email').value ? $('#pw') : $('#email')).focus(); }
 $('#pwToggle').onclick = () => { const p = $('#pw'), show = p.type === 'password'; p.type = show ? 'text' : 'password'; $('#pwToggle').textContent = show ? 'Hide' : 'Show'; $('#pwToggle').setAttribute('aria-label', show ? 'Hide password' : 'Show password'); p.focus(); };
 $('#loginForm').onsubmit = async e => {
   e.preventDefault();
@@ -203,6 +208,7 @@ $('#loginForm').onsubmit = async e => {
   if (!$('#pw').value) { err.textContent = 'Enter your password.'; return $('#pw').focus(); }
   btn.disabled = true; btn.textContent = 'Signing in…'; err.textContent = '';
   try {
+    await window.idle?.leaving;
     const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('#email').value, password: $('#pw').value, code: $('#code').value.trim() || undefined }) });
     if (r.ok) {
       try { localStorage.setItem('lastUser', $('#email').value.trim()); } catch { } $('#pw').value = ''; $('#code').value = ''; $('#codeRow').classList.add('hidden'); $('#pw').type = 'password'; $('#pwToggle').textContent = 'Show'; boot(); }
@@ -210,7 +216,7 @@ $('#loginForm').onsubmit = async e => {
   } catch { err.textContent = 'Could not reach the server. Check your connection.'; }
   btn.disabled = false; btn.textContent = 'Sign in';
 };
-$('#logout').onclick = async e => { e.preventDefault(); await post('/logout'); showLogin(); };
+$('#logout').onclick = async e => { e.preventDefault(); await post('/logout'); showLogin('', true); };
 // round initials badge with a colour taken from the name, so people and companies are quick to tell apart
 const avatar = (n, cls = '') => { const t = String(n || '?').trim(), w = t.split(/\s+/).filter(Boolean); let h = 0; for (const ch of t) h = (h * 31 + ch.charCodeAt(0)) % 360; return `<i class="av2 ${cls}" style="--h:${h}" aria-hidden="true">${esc(((w[0] || '?')[0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase())}</i>`; };
 // a one-line summary under a page title, e.g. "12 clients · 3 overdue"
@@ -290,15 +296,17 @@ window.addEventListener('hashchange', () => { if (/^#(reset|verify)=/.test(locat
 async function boot() {
   if (/^#(reset|verify)=/.test(location.hash) && await linkLanding()) return;
   const me = await (await fetch('/api/me')).json();
-  if (!me.authed) return showLogin();
-  ME = me.user; buildQuick(); { const h = location.hostname, tag = $('#envTag'); if (tag && /staging/.test(h)) { tag.textContent = 'Staging'; tag.className = ''; } } if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; }
+  if (!me.authed) return showLogin(me.idled ? window.idle.note(me.idle) : '');
+  const back = held && held.id === me.user.id && held.hash === location.hash; held = null;
+  ME = me.user; window.idle?.start(ME.idle); buildQuick(); { const h = location.hostname, tag = $('#envTag'); if (tag && /staging/.test(h)) { tag.textContent = 'Staging'; tag.className = ''; } } if (me.version) { VERSION = me.version; $('#ver').textContent = `v${VERSION.version} · build ${VERSION.build}`; }
   paintMe(); if (window.aiInit) aiInit();
   $('#userUsers').classList.toggle('hidden', !can('users'));
   S = await get('/settings', true); applyNav(); await refreshCompanies(); timerUi(); await loadLists(); refreshBadge();
   const btz = Intl.DateTimeFormat().resolvedOptions().timeZone;       // first run: adopt this browser's timezone as the business timezone
   if ((!S.timezone || S.timezone === 'UTC') && btz && btz !== 'UTC' && !getPref('tzAsked', '')) { setPref('tzAsked', '1'); try { await put('/settings', { timezone: btz }); S = await get('/settings', true); } catch { } }
-  $('#login').classList.add('hidden'); $('#shell').classList.remove('hidden');
-  route();
+  $('#login').classList.add('hidden'); $('#shell').classList.remove('hidden'); document.body.classList.remove('signedout'); $('#loginNote').classList.add('hidden');
+  if (back) return;
+  $('#modalRoot').innerHTML = ''; route();
 }
 async function refreshCompanies() {
   COS = await (await fetch('/api/companies')).json();
@@ -1720,6 +1728,10 @@ async function settingsView(tab) {
   <div class="card"><h3>Credit on client pages</h3><p>Built by <a href="https://boxtobox.tech" target="_blank" rel="noopener">BoxToBox.tech</a>.</p><div class="field cb"><label><input type="checkbox" id="poweredBy" ${S.powered_by === '0' ? '' : 'checked'}> Show “Powered by BoxToBox.tech” on client pages and emails</label></div><p class="muted">A small credit at the bottom of the invoice, quote, client portal and enquiry pages, and in invoice emails.</p></div>
   <div class="card" id="aiCard"></div>
   <div class="card"><h3>Simple mode</h3><div class="field cb"><label><input type="checkbox" id="simpleMode" ${S.simple_mode === '1' ? 'checked' : ''}> Show only the essentials</label></div><p class="muted">Hides Quotes, Expenses, Recurring and Reports from the menu so you see just the essentials. Nothing is deleted, and you can switch it off any time.</p></div>
+  ${ME.is_admin ? `<div class="card" id="outCard"><h3>Signing out</h3><div class="two">
+    <div class="field"><label for="idleSel">Sign out when idle</label><select id="idleSel">${[15, 30, 60, 120, 240, 480, 720, 1440, 0].map(m => `<option value="${m}" ${m === +(S.idle_minutes ?? 120) ? 'selected' : ''}>${m ? 'After ' + window.idle.lengthOf(m) : 'Never'}</option>`).join('')}</select></div>
+    <div class="field"><label for="daysSel">Sign in again after</label><select id="daysSel">${[1, 7, 14, 30].map(d => `<option value="${d}" ${d === +(S.session_days ?? 14) ? 'selected' : ''}>${plural(d, 'day')}</option>`).join('')}</select></div></div>
+    <p class="muted">For everyone, on every device. People get a warning a minute before they are signed out for being idle, and a running timer keeps going. The second limit applies even to someone who uses the CRM every day.</p></div>` : ''}
   ${ME.is_admin ? calendarCard() : ''}
   <div class="card"><h3>Your profile</h3><p class="muted">Your name, email, phone, password, two-factor sign-in and signed-in devices are under your name at the top right. <a href="#/account">Open your profile</a></p></div>
   </section>` : ''}
@@ -1778,6 +1790,7 @@ async function settingsView(tab) {
   if ($('#qaCard')) $('#qaCard').onchange = guard(async () => { await put('/settings', { quote_accept_invoice: $('#qaOn').checked ? 1 : 0, quote_accept_deposit: +$('#qaDep').value || 0, quote_accept_balance_days: +$('#qaDays').value || 0 }); S = await get('/settings'); toast('Saved'); });
   if ($('#aiCard') && window.aiSettingsCard) aiSettingsCard($('#aiCard'));
   if ($('#poweredBy')) $('#poweredBy').onchange = guard(async e => { await put('/settings', { powered_by: e.target.checked ? 1 : 0 }); S = await get('/settings'); toast(e.target.checked ? 'Credit shown' : 'Credit hidden'); });
+  if ($('#outCard')) $('#outCard').onchange = guard(async () => { await put('/settings', { idle_minutes: +$('#idleSel').value, session_days: +$('#daysSel').value }); S = await get('/settings'); ME.idle = +S.idle_minutes; window.idle.start(ME.idle); toast('Saved'); });
   if ($('#simpleMode')) $('#simpleMode').onchange = guard(async e => { await put('/settings', { simple_mode: e.target.checked ? 1 : 0 }); S = await get('/settings'); applyNav(); toast(e.target.checked ? 'Simple mode on' : 'Simple mode off'); settingsView(); });
   if ($('#intBox')) integrationsUi();
   if ($('#mailSyncBox')) mailSyncUi();

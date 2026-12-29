@@ -1717,3 +1717,8 @@ body.withpeek #main{margin-right:400px}body.withpeek #main .peekoff{display:none
 @media(min-width:901px) and (max-width:1180px){#main .card.wkboard{grid-template-columns:repeat(3,minmax(0,1fr))}.wkd{min-height:190px}}
 @media(max-width:900px){#main .wkbar .grow{flex:1 1 100%}.wkf [role=status]{margin-left:0}#main .card.wkboard{grid-template-columns:minmax(0,1fr)}.wkd{min-height:0}}
 @media print{.wkf,.wkgo,.wka{display:none}}
+
+/* "Are you still there?" before signing someone out */
+.signedout #modalRoot{display:none}
+.idlebox{border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text);padding:22px 24px;width:min(420px,calc(100vw - 32px));box-sizing:border-box;box-shadow:0 20px 60px rgba(0,0,0,.3)}.idlebox::backdrop{background:var(--overlay)}
+.idlebox h2{margin:0 0 8px;font-size:19px}.idlebox p{margin:0 0 12px}.idlebox .idlen{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}.idleb{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
