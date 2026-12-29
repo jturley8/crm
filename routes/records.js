@@ -155,7 +155,7 @@ function linkOrganization(d, isUpdate) {
 // the portal link opens the client's invoices and statement, so it goes only to people who may see both contacts and invoices
 const hideNotes = req => { const u = authUser(req), show = can(u, 'contacts'), portal = show && can(u, 'invoices'); return r => { const o = show ? { ...r } : { ...r, notes: '' }; if (!portal) delete o.portal_token; return o; }; };
 api.get('/organizations', wrap((req, res) => {
-  res.json(db.prepare(`SELECT o.*, (SELECT COUNT(*) FROM contacts WHERE organization_id=o.id) AS people,
+  res.json(db.prepare(`SELECT o.*, (SELECT COUNT(*) FROM contacts WHERE organization_id=o.id) AS people, (SELECT COUNT(*) FROM contacts WHERE organization_id=o.id AND status='client') AS clients,
     (SELECT COUNT(*) FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE c.organization_id=o.id AND p.status IN ('active','proposed')) AS open_projects,
     (SELECT GROUP_CONCAT(name, ', ') FROM (SELECT name FROM contacts WHERE organization_id=o.id ORDER BY id LIMIT 3)) AS people_names
     FROM organizations o ORDER BY LOWER(o.name)`).all().map(hideNotes(req)));
@@ -202,6 +202,22 @@ api.delete('/organizations/:id', wrap((req, res) => {
 api.get('/contacts', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT c.*,
   (SELECT COUNT(*) FROM projects WHERE contact_id=c.id AND status IN ('active','proposed')) AS open_projects
   FROM contacts c WHERE (? IS NULL OR c.company_id=?) ORDER BY LOWER(COALESCE(NULLIF(c.company,''),c.name))`).all(co, co).map(hideNotes(req))); }));
+// what the Contacts lists show beside each person and organization: owed, not billed yet, last contact and next step (the same rules as clientSummary, for everyone at once)
+const lead1 = t => String(t || '').split('\n')[0].slice(0, 120), subj = a => a.type === 'email' ? (/^Subject: (.*)$/m.exec(a.text) || [])[1] || '' : lead1(a.text);
+api.get('/contacts/glance', wrap((req, res) => {
+  const u = authUser(req), co = scope(req), who = new Map(db.prepare('SELECT id, organization_id, currency FROM contacts WHERE (? IS NULL OR company_id=?)').all(co, co).map(c => [c.id, c])), people = {}, orgs = {};
+  const at = (box, id) => box[id] ??= { owes: {}, overdue: {}, hours: 0, unbilled: {}, last: null, next: null };
+  const both = (id, fn) => { const c = who.get(id); if (!c) return; fn(at(people, id), c); if (c.organization_id) fn(at(orgs, c.organization_id), c); };
+  const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
+  if (can(u, 'invoices')) for (const i of listInvoices("WHERE i.status='sent'")) both(i.contact_id, g => { if (i.balance) add(g.owes, i.currency, i.balance); if (i.display_status === 'overdue') add(g.overdue, i.currency, i.balance); });
+  if (can(u, 'time') && can(u, 'projects|invoices')) for (const r of db.prepare(`SELECT p.contact_id, t.hours, COALESCE(NULLIF(t.rate,0), p.rate, 0) rate FROM time_entries t JOIN projects p ON p.id=t.project_id WHERE p.billing<>'fixed' AND t.billed_invoice_id IS NULL AND t.hours>0`).all())
+    both(r.contact_id, (g, c) => { g.hours = +(g.hours + r.hours).toFixed(2); add(g.unbilled, c.currency, ctx.lineAmt(r.hours, r.rate)); });
+  const newer = a => g => { if (!g.last || a.date > g.last.date) g.last = { date: a.date, type: a.type, text: subj(a) }; }, sooner = a => g => { if (!g.next || a.due_date < g.next.date) g.next = { id: a.id, date: a.due_date, text: lead1(a.text) }; };
+  const each = (rows, fn) => { for (const a of rows) { if (a.contact_id) both(a.contact_id, fn(a)); else if (a.organization_id) fn(a)(at(orgs, a.organization_id)); } };
+  each(db.prepare("SELECT contact_id, organization_id, date, type, text FROM activities WHERE (contact_id IS NOT NULL OR organization_id IS NOT NULL) AND type IN ('call','email','meeting') AND date<=date('now','+1 day') ORDER BY date DESC, id DESC").all(), newer);
+  each(db.prepare("SELECT id, contact_id, organization_id, due_date, text FROM activities WHERE (contact_id IS NOT NULL OR organization_id IS NOT NULL) AND done=0 AND due_date<>'' ORDER BY due_date, id").all(), sooner);
+  res.json({ people, orgs });
+}));
 // ---- duplicates and merging people ----
 const digits = v => String(v || '').replace(/\D/g, '');
 const normName = v => String(v || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();

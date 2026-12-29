@@ -77,13 +77,14 @@
   <div id="pane">
     <header id="topbar">
       <div id="areaTag"><i></i><span id="areaName"></span><span id="envTag" class="hidden"></span></div>
+      <button type="button" class="btn" id="helpBtn" data-help aria-expanded="false" aria-controls="help">Help</button>
       <details class="menu" id="userMenu"><summary id="userBtn" aria-haspopup="true"></summary>
         <div class="pop" id="userPop" role="menu">
           <div class="uwho" id="userWho"></div>
           <a href="#/account" role="menuitem">Your profile<small>Name, email, phone, password, two-factor</small></a>
           <a href="#/users" role="menuitem" id="userUsers" class="hidden">Users &amp; groups</a>
           <a href="#/settings" role="menuitem">Settings</a>
-          <a href="#" role="menuitem" id="userGuide" class="hidden" target="_blank" rel="noopener noreferrer">Guide<small>How to do things in the CRM (opens a new tab)</small></a>
+          <a href="#/help" role="menuitem" data-help>Help<small>Short guides for every part of the CRM</small></a>
           <div class="uzoom" role="group" aria-label="Text size"><span>Text size</span><button type="button" id="zoomDn" aria-label="Smaller text" title="Smaller">A&minus;</button><input type="range" id="zoomRange" min="75" max="150" step="5" aria-label="Text size"><button type="button" id="zoomUp" aria-label="Larger text" title="Larger">A+</button><button type="button" id="zoomReset" title="Reset to 100%"><output id="zoomVal">100%</output></button></div>
           <div class="uthemes" role="group" aria-label="Theme"><span>Theme</span><button type="button" data-theme="light">Light</button><button type="button" data-theme="dark">Dark</button><button type="button" data-theme="system">Auto</button></div>
           <a href="#" id="logout" role="menuitem">Sign out</a>
@@ -117,6 +118,7 @@
 <script src="/recent.js"></script>
 <script src="/pm.js"></script>
 <script src="/assistant.js"></script>
+<script src="/help.js"></script>
 <script src="/palette.js"></script>
 <script src="/navpins.js"></script>
 <script src="/stepper.js"></script>

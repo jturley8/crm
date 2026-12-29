@@ -11,7 +11,7 @@ with sync_playwright() as p:
         r=pg.evaluate("async n=>{const r=await fetch('/api/contacts',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n+' Step',email:n.toLowerCase()+'@step.example'})});return r.status}",n); assert r==200,r
     pg.goto(B+'#/contacts?tab=people'); pg.wait_for_selector('tr[data-href^="#/contact/"]'); pg.wait_for_timeout(400)
     rows=pg.locator('tr[data-href^="#/contact/"]'); n=rows.count(); print('rows',n)
-    rows.nth(1).click(); pg.wait_for_selector('.stepper'); t=pg.inner_text('.stepper'); print('stepper:',t.replace('\n',' '))
+    rows.nth(1).locator('.nmc b').click(); pg.wait_for_selector('.stepper'); t=pg.inner_text('.stepper'); print('stepper:',t.replace('\n',' '))
     assert f'2 of {n}' in t
     url1=pg.url; pg.click('.stepper button[data-s="1"]'); pg.wait_for_selector('.stepper'); pg.wait_for_timeout(500)
     assert pg.url!=url1 and f'3 of {n}' in pg.inner_text('.stepper'), pg.inner_text('.stepper')
