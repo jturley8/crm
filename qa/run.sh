@@ -92,6 +92,7 @@ step script-injection xss.py
 step prospects-list prospects_list.py
 step leads-list leads_list.py
 step view-only-lists view_only_lists.py
+step start-fresh start_fresh.py
 # the server's own log: a program error (a crash in a route, a bad query) fails the run even if every screen looked fine
 cp "$DIR/server.log" "${QA_SERVER_LOG:-/tmp/qa-server.log}" 2>/dev/null
 if grep -nE "TypeError|ReferenceError|SyntaxError|RangeError|SqliteError|Unhandled|uncaught" "$DIR/server.log" | grep -q .; then

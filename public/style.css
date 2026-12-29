@@ -1734,3 +1734,8 @@ table.flist .why{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:ver
 #main table.flist.sheetgrid .pl{display:none!important}
 .mvb .vcard .vt{font-size:15px}.mvb .vcard .vt .muted{font-size:13.5px}.mvb .vf{justify-content:flex-start;flex-wrap:wrap;gap:0 6px;font-size:13.5px}.mvb .vf .vl{font-size:13px}.mvb .vf .vv{text-align:left}
 .mvb .vcard[draggable=true]{cursor:grab}#main .mvb .vcard .mv{display:block;opacity:1;position:static;width:100%;font:inherit;font-size:13.5px;min-height:34px}
+
+/* Start fresh */
+.fresh{border:1px solid var(--border);border-radius:10px;padding:6px 14px 12px;margin:0 0 14px;min-width:0}.fresh legend{font-weight:600;padding:0 6px;font-size:14px}
+#main .fresh .chk{display:flex;gap:10px;align-items:flex-start;justify-content:flex-start;padding:8px 0;cursor:pointer}#main .fresh .chk input{margin:4px 0 0;flex:none;width:auto;min-width:0}#main .fresh .chk>span{min-width:0}.fresh .chk small{display:block;color:var(--muted);font-size:13.5px}
+.frnum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}.frnum .field{margin:0}

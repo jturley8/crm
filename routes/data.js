@@ -94,6 +94,55 @@ api.post('/data/import', express.raw({ type: 'application/octet-stream', limit: 
   } catch (e) { if (e.status) throw e; throw bad('Import failed and nothing was changed: ' + e.message, 500); }
   finally { importing = false; try { src && src.h.close(); } catch { } cleanup(); }
 }));
+// ---------- start fresh: clear out what was entered while trying the CRM, keeping companies, settings, email and people who sign in ----------
+const COUNT = (label, sql) => ({ label, sql });
+const FRESH = {
+  money: { label: 'Invoices, quotes and payments', needs: [], counts: [COUNT('invoice', 'invoices'), COUNT('quote', 'quotes'), COUNT('payment', 'payments'), COUNT('credit note', 'credit_notes'), COUNT('recurring invoice', 'recurring'), COUNT('prepaid hour block', 'hour_blocks')] },
+  time: { label: 'Time and expenses', needs: [], counts: [COUNT('time entry', 'time_entries'), COUNT('expense', 'expenses')] },
+  projects: { label: 'Projects and their tasks', needs: ['time'], counts: [COUNT('project', 'projects'), COUNT('task', 'project_tasks')] },          // logged time belongs to a project
+  notes: { label: 'Notes, follow-ups and sent-email history', needs: [], counts: [COUNT('entry', 'activities')] },
+  people: { label: 'Contacts, organizations, leads and prospects', needs: ['money', 'time', 'projects', 'notes'], counts: [COUNT('contact', 'contacts'), COUNT('organization', 'organizations'), COUNT('lead', 'deals'), COUNT('prospect', 'prospects')] },
+};
+const FRESH_SQL = {
+  money: ['DELETE FROM client_credit', 'DELETE FROM hour_blocks', 'DELETE FROM recurring', 'DELETE FROM quotes', 'DELETE FROM invoices',            // items, payments, history and credit notes go with them
+    'UPDATE time_entries SET billed_invoice_id=NULL, block_id=NULL'],                                                                            // time that is kept can be billed again
+  time: ['DELETE FROM time_capture', 'UPDATE invoice_items SET expense_id=NULL', 'DELETE FROM time_entries', 'DELETE FROM expenses'],
+  projects: ['UPDATE recurring SET project_id=NULL', 'UPDATE hour_blocks SET project_id=NULL', 'DELETE FROM projects'],
+  notes: ['DELETE FROM activities'],
+  people: ['DELETE FROM cal_upcoming', "DELETE FROM watched_domains WHERE source='auto'", 'DELETE FROM prospects', 'DELETE FROM deals', 'DELETE FROM contacts', 'DELETE FROM organizations'],      // do_not_contact stays: those people asked not to be emailed
+};
+const FILE_OWNERS = { contact: 'contacts', organization: 'organizations', deal: 'deals', project: 'projects', expense: 'expenses', invoice: 'invoices', quote: 'quotes' };
+const freshAdmin = req => { if (!authUser(req)?.is_admin) throw bad('Only an administrator can do this', 403); };
+api.get('/data/fresh', wrap((req, res) => {
+  freshAdmin(req);
+  res.json({ groups: Object.entries(FRESH).map(([key, g]) => ({ key, label: g.label, needs: g.needs, counts: g.counts.map(c => [c.label, db.prepare(`SELECT COUNT(*) n FROM ${c.sql}`).get().n]) })), keep: +getSettings().backup_keep || 30,
+    companies: db.prepare("SELECT id, name, COALESCE(invoice_prefix,'') AS invoice_prefix, COALESCE(NULLIF(quote_prefix,''),'Q-') AS quote_prefix, COALESCE(NULLIF(credit_prefix,''),'CN-') AS credit_prefix, number_digits, next_invoice_number, next_quote_number, next_credit_number FROM companies ORDER BY id").all() });
+}));
+api.post('/data/fresh', wrap(async (req, res) => {
+  freshAdmin(req); const me = authUser(req), b = req.body || {}, picked = new Set(Array.isArray(b.groups) ? b.groups : []);
+  if (!picked.size || [...picked].some(g => !Object.hasOwn(FRESH, g))) throw bad('Choose what to clear');
+  for (const g of picked) for (const n of FRESH[g].needs) if (!picked.has(n)) throw bad(`Clearing “${FRESH[g].label}” also clears “${FRESH[n].label}”. Tick that too.`);
+  if (String(b.confirm || '').trim().toUpperCase() !== 'START FRESH') throw bad('Type START FRESH to confirm');
+  const nums = []; if (picked.has('money')) for (const [id, n] of Object.entries(b.numbers || {})) {
+    if (!db.prepare('SELECT 1 FROM companies WHERE id=?').get(+id)) throw bad('That company was not found', 404);
+    for (const k of ['invoice', 'quote', 'credit']) if (n?.[k] !== undefined) nums.push([k, S.int(1, 1e9)(n[k]), +id]);
+  }
+  if (importing) throw bad('Data is being loaded or cleared already. Try again in a minute.', 409);
+  if (ctx.mailActive) throw bad('An email is being sent. Try again in a minute.', 409);
+  importing = true;
+  try {
+    const safety = await makeBackup(), total = () => Object.values(FRESH).flatMap(g => g.counts).reduce((n, c) => n + db.prepare(`SELECT COUNT(*) n FROM ${c.sql}`).get().n, 0), before = total();
+    db.transaction(() => {
+      for (const g of Object.keys(FRESH)) if (picked.has(g)) for (const sql of FRESH_SQL[g]) db.exec(sql);
+      for (const [type, table] of Object.entries(FILE_OWNERS)) db.prepare(`DELETE FROM files WHERE owner_type=? AND owner_id NOT IN (SELECT id FROM ${table})`).run(type);
+      if (picked.has('money')) setSetting('mail_queue', '[]');                                  // nothing waiting to go out is sent for an invoice that is gone
+      for (const [k, n, id] of nums) db.prepare(`UPDATE companies SET next_${k}_number=? WHERE id=?`).run(n, id);
+      if (db.pragma('foreign_key_check').length) throw bad('Some records are linked in a way that could not be cleared, so nothing was changed.');
+    })();
+    const cleared = before - total(); audit('start_fresh', { user: me, detail: `${[...picked].join(', ')}: ${cleared} records; backup ${safety}`, status: 200, ip: req.ip });
+    res.json({ ok: true, cleared, backup: safety });
+  } finally { importing = false; }
+}));
 // ---------- Google Drive backups: a full copy to your own Drive, and a readable copy of each company's data to that company's Drive ----------
 const DRIVE_API = () => process.env.DRIVE_API_URL || 'https://www.googleapis.com/drive/v3', DRIVE_UP = () => process.env.DRIVE_UPLOAD_URL || 'https://www.googleapis.com/upload/drive/v3';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file openid email';          // drive.file: the CRM can only see files and folders it created itself
