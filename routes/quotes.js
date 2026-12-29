@@ -23,7 +23,7 @@ function decorateQuote(r) {
 const getQuoteBy = (col, val) => decorateQuote(db.prepare(`${QUOTE_SQL} WHERE q.${col}=?`).get(val));
 function nextQuoteNumber(companyId) {
   const co = getCompany(companyId);
-  let n = co.next_quote_number || 1001, num;
+  let n = co.next_quote_number || 1, num;
   do { num = ctx.docNumber(co.quote_prefix || 'Q-', n++, co.number_digits); } while (db.prepare('SELECT 1 FROM quotes WHERE number=? COLLATE NOCASE').get(num));   // never a number another company already used
   db.prepare('UPDATE companies SET next_quote_number=? WHERE id=?').run(n, co.id);
   return num;

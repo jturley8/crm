@@ -13,6 +13,7 @@
     if (typeof QUICK !== 'undefined' && typeof can === 'function') for (const q of QUICK) if (can(q[1], 'edit')) out.push({ group: 'Create', label: 'New ' + q[0].toLowerCase(), run: q[2], kw: 'add create ' + q[0] + (q[0] === 'Contact' ? ' person people client organization' : q[0] === 'Time entry' ? ' hours log timer' : '') });
     for (const l of visibleLinks()) out.push({ group: 'Go to', label: l.label, run: () => { location.hash = l.href; }, kw: 'open go ' + l.label });
     out.push({ group: 'Go to', label: 'My profile', run: () => { location.hash = '#/account'; }, kw: 'account profile name email phone password two-factor sessions' });
+    const guide = document.getElementById('userGuide'); if (guide && !guide.classList.contains('hidden')) out.push({ group: 'Go to', label: 'Open the guide', run: () => guide.click(), kw: 'help how to manual documentation support' });
     out.push({ group: 'Do', label: 'Switch light / dark', run: () => { const dark = document.documentElement.dataset.theme === 'dark'; setPref('theme', dark ? 'light' : 'dark'); applyTheme(); }, kw: 'theme dark light appearance' });
     out.push({ group: 'Do', label: 'Make interface larger', run: () => applyZoom(Math.min(150, applyZoom() + 5)), kw: 'zoom text size bigger' });
     out.push({ group: 'Do', label: 'Make interface smaller', run: () => applyZoom(Math.max(75, applyZoom() - 5)), kw: 'zoom text size smaller' });

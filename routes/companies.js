@@ -33,6 +33,7 @@ api.post('/companies', wrap((req, res) => {
   if (!String(req.body.name || '').trim()) throw bad('Company name required');
   const d = clean(req.body, COMPANY_SCHEMA), changed = [];
   for (const f of Object.keys(PREFIX)) if (prefixUser(f, d[f], 0)) { const was = d[f] || PREFIX[f][1]; d[f] = suggestPrefix(d.name, f, 0); changed.push({ kind: PREFIX[f][0], was, now: d[f] }); }   // a new company never shares a prefix
+  for (const n of ['next_invoice_number', 'next_quote_number', 'next_credit_number']) if (!d[n]) d[n] = 1;   // said here too: databases made earlier still have 1001 as the column's own default
   const k = Object.keys(d);
   res.json({ id: db.prepare(`INSERT INTO companies (${k.join(',')}) VALUES (${k.map(() => '?').join(',')})`).run(...Object.values(d)).lastInsertRowid, prefixes_changed: changed });
 }));

@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS companies (          -- the businesses YOU invoice fr
   tax_id TEXT DEFAULT '',
   logo BLOB, logo_mime TEXT, logo_v INTEGER DEFAULT 0,
   invoice_prefix TEXT DEFAULT 'INV-',
-  next_invoice_number INTEGER DEFAULT 1001,
+  next_invoice_number INTEGER DEFAULT 1,
   default_terms_days INTEGER DEFAULT 30,
   us_tax_label TEXT DEFAULT 'Sales tax', us_tax_rate REAL DEFAULT 0,
   gb_tax_label TEXT DEFAULT 'VAT', gb_tax_rate REAL DEFAULT 20,
@@ -199,7 +199,7 @@ addCol('companies', 'cal_token', "TEXT DEFAULT ''");
 addCol('companies', 'reminders_on', 'INTEGER DEFAULT 0');
 addCol('companies', 'reminder_days', "TEXT DEFAULT '3,10,20'");
 addCol('companies', 'quote_prefix', "TEXT DEFAULT 'Q-'");
-addCol('companies', 'next_quote_number', 'INTEGER DEFAULT 1001');
+addCol('companies', 'next_quote_number', 'INTEGER DEFAULT 1');
 addCol('companies', 'payment_url', "TEXT DEFAULT ''");
 addCol('companies', 'payment_label', "TEXT DEFAULT ''");
 addCol('contacts', 'portal_token', 'TEXT');

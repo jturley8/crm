@@ -43,3 +43,9 @@ test('the number can be changed on a draft, with history; not once sent', async 
   const qid = (await quote()).data.id; assert.equal((await api.put('/quotes/' + qid, { number: 'Q-CUSTOM' })).status, 200);
   await api.post(`/quotes/${qid}/status`, { status: 'sent' }); assert.equal((await api.put('/quotes/' + qid, { number: 'Q-OTHER' })).status, 400);
 });
+
+test('a new company starts its invoices, quotes and credit notes at 1, even where the database was made with 1001', async () => {
+  const id = (await api.post('/companies', { name: 'Starts At One' })).data.id, co = (await api.get('/companies')).data.find(c => c.id === id);
+  assert.deepEqual([co.next_invoice_number, co.next_quote_number, co.next_credit_number], [1, 1, 1]);
+  const own = (await api.post('/companies', { name: 'Carries On', next_invoice_number: 512 })).data.id; assert.equal((await api.get('/companies')).data.find(c => c.id === own).next_invoice_number, 512, 'a chosen number is kept');
+});
