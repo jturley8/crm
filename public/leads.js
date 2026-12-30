@@ -226,9 +226,9 @@ function wireNotes(reload) {
 
 /* ---------- follow-ups ---------- */
 const bucketLabel = { overdue: 'Overdue', today: 'Today', week: 'Next 7 days', later: 'Later', nodate: 'No date' };
-function taskRow(t, L = 'en-US', snooze = false) {
+function taskRow(t, L = 'en-US') {
   const cls = t.bucket === 'overdue' ? 'late' : t.bucket === 'today' ? 'today' : '';
-  return `<div class="task ${+t.done ? 'done' : ''}"><input type="checkbox" data-done="${t.id}" ${+t.done ? 'checked' : ''} aria-label="Mark done"><span><b>${esc(t.text.length > 90 ? t.text.slice(0, 90) + '…' : t.text)}</b><br><a href="${esc(t.href)}">${esc(t.about)}</a>${t.due_date ? ` · <span class="due ${cls}">${t.bucket === 'overdue' ? 'overdue ' : ''}${esc(fdate(t.due_date, L))}</span>` : ''}${snooze ? ` <span class="link" data-snooze="${t.id}" data-days="1">+1 day</span> <span class="link" data-snooze="${t.id}" data-days="7">+1 week</span>` : ''}</span></div>`;
+  return `<div class="task ${+t.done ? 'done' : ''}"><input type="checkbox" data-done="${t.id}" ${+t.done ? 'checked' : ''} aria-label="Mark done"><span><b>${esc(t.text.length > 90 ? t.text.slice(0, 90) + '…' : t.text)}</b><br><a href="${esc(t.href)}">${esc(t.about)}</a>${t.due_date ? ` · <span class="due ${cls}">${t.bucket === 'overdue' ? 'overdue ' : ''}${esc(fdate(t.due_date, L))}</span>` : ''}</span></div>`;
 }
 function followupsPanel(tasks) {
   if (!can('contacts')) return '';
@@ -241,18 +241,33 @@ async function newFollowUp(due_date = addDays(today(), 1)) {
   if (!v || !v.text.trim()) return false;
   await post('/activities', { text: v.text, type: 'task', due_date: v.due_date, date: today(), ...(v.on[0] === 'd' ? { deal_id: +v.on.slice(1) } : { contact_id: +v.on.slice(1) }) }); return true;
 }
+const FTABS = [['all', 'All open', () => true], ['overdue', 'Late'], ['today', 'Today'], ['week', 'Next 7 days'], ['later', 'Later'], ['nodate', 'No date']].map(([k, l, f]) => [k, l, f || (x => x.bucket === k)]);
 async function tasksView() {
-  const done = qs().get('f') === 'done', r = await get('/tasks' + (done ? '?f=done' : '')), edit = can('contacts', 'edit');
-  const groups = done ? [['done', r.rows]] : ['overdue', 'today', 'week', 'later', 'nodate'].map(b => [b, r.rows.filter(x => x.bucket === b)]).filter(g => g[1].length);
-  view(`<div class="bar"><h1 class="grow">Follow-ups</h1><div class="seg" role="group" aria-label="Show"><button data-f="" class="${done ? '' : 'on'}">Open</button><button data-f="done" class="${done ? 'on' : ''}">Done</button></div>${edit ? '<button class="btn primary" id="newTask">+ Follow-up</button>' : ''}</div>
-  ${groups.length ? groups.map(([b, rows]) => `<h2 class="${b === 'overdue' ? 'neg' : ''}">${done ? 'Recently done' : bucketLabel[b]} <span class="muted">${rows.length}</span></h2><div class="card">${rows.map(x => taskRow(x, S.default_locale, edit && !done)).join('')}</div>`).join('') : `<div class="empty">${done ? 'Nothing completed yet.' : 'All clear. Add a follow-up date to a note on any person, project or lead and it will appear here.'}</div>`}`);
-  if (!done && window.pmFollowups) { $('#main .bar').insertAdjacentHTML('afterend', '<div id="pmDue"></div>'); pmFollowups($('#pmDue')); }
-  if (!done) subline([plural(r.rows.length, 'open follow-up'), r.rows.filter(x => x.bucket === 'overdue').length && r.rows.filter(x => x.bucket === 'overdue').length + ' late', r.rows.filter(x => x.bucket === 'today').length && r.rows.filter(x => x.bucket === 'today').length + ' due today']);
-  $('#main').querySelectorAll('.seg button').forEach(b => b.onclick = () => location.hash = '#/tasks' + (b.dataset.f ? '?f=' + b.dataset.f : ''));
-  $('#main').onchange = guard(async e => { if (e.target.dataset.done) { await put('/activities/' + e.target.dataset.done, { done: e.target.checked ? 1 : 0 }); tasksView(); refreshBadge(); } });
+  const Q = qs(), done = Q.get('f') === 'done', q = Q.get('q') || '', r = await get('/tasks' + (done ? '?f=done' : '')), edit = can('contacts', 'edit'), tab = FTABS.find(t => t[0] === Q.get('tab')) || FTABS[0], L = S.default_locale;
+  const base = r.rows.filter(x => [x.text, x.about, x.contact_name, x.contact_company, x.email].join(' ').toLowerCase().includes(q.toLowerCase())), rows = done ? base : base.filter(tab[2]);
+  const groups = done ? [['done', rows]] : ['overdue', 'today', 'week', 'later', 'nodate'].map(b => [b, rows.filter(x => x.bucket === b)]).filter(g => g[1].length);
+  const b = (a, l, c = 'btn sm') => `<button type="button" class="${c}" data-fa="${a}">${l}</button>`;
+  const row = x => `<div class="task fu ${+x.done ? 'done' : ''}" data-fid="${x.id}"><input type="checkbox" data-done="${x.id}" ${+x.done ? 'checked' : ''} ${edit ? '' : 'disabled'} aria-label="Done: ${esc(x.text.slice(0, 60))}"><span><b>${esc(x.text.length > 160 ? x.text.slice(0, 160) + '…' : x.text)}</b><br><a href="${esc(x.href)}">${esc(x.about)}</a>${x.due_date ? ` · <span class="due ${x.bucket === 'overdue' ? 'late' : x.bucket === 'today' ? 'today' : ''}">${x.bucket === 'overdue' ? plural(-dayDiff(x.due_date), 'day') + ' late' : x.bucket === 'today' ? 'today' : esc(fdate(x.due_date, L))}</span>` : ''}</span>${done || !edit ? '' : `<div class="fuact">${x.phone ? `<a class="btn sm" href="tel:${esc(telHref(x.phone))}">Call</a>` : ''}${x.email && (x.deal_id || x.client_id) ? b('email', 'Email') : ''}<details class="menu rowmenu"><summary class="btn sm" aria-label="More for ${esc(x.text.slice(0, 40))}">⋯</summary><div class="pop" role="menu">${b('change', 'Change', 'mi')}${b('d1', 'Move to tomorrow', 'mi')}${b('d7', 'Move a week on', 'mi')}${b('del', 'Delete', 'mi danger')}</div></details></div>`}</div>`;
+  const none = done ? (q ? 'Nothing done matches that search.' : 'Nothing completed yet.') : q ? 'No follow-ups match. <button type="button" class="btn sm" id="fClear">Show all follow-ups</button>' : tab[0] !== 'all' && r.rows.length ? 'Nothing here. <button type="button" class="btn sm" id="fClear">Show all follow-ups</button>' : 'All clear. Add a follow-up date to a note on any person, project or lead and it will appear here.';
+  view(`<div class="bar"><h1 class="grow">Follow-ups</h1><div class="seg" role="group" aria-label="Open or done"><button data-f="" class="${done ? '' : 'on'}">Open</button><button data-f="done" class="${done ? 'on' : ''}">Done</button></div><input id="fq" placeholder="Search follow-ups…" aria-label="Search follow-ups" value="${esc(q)}">${edit ? '<button class="btn primary" id="newTask">+ Follow-up</button>' : ''}</div>
+  ${done ? '' : listTabs(FTABS, base, tab[0])}${done || !window.pmFollowups || ['later', 'nodate'].includes(tab[0]) ? '' : '<div id="pmDue"></div>'}
+  ${groups.length && rows.length ? groups.map(([k, l]) => `<h2 class="${k === 'overdue' ? 'neg' : ''}">${done ? 'Recently done' : k === 'overdue' ? 'Late' : bucketLabel[k]} <span class="muted">${l.length}</span></h2><div class="card">${l.map(row).join('')}</div>`).join('') : `<div class="empty">${none}</div>`}`);
+  if ($('#pmDue')) pmFollowups($('#pmDue'), t => (tab[0] === 'all' || t.bucket === tab[0]) && [t.title, t.project_name, t.contact_company, t.contact_name].join(' ').toLowerCase().includes(q.toLowerCase()));
+  if (!done) { const n = k => r.rows.filter(x => x.bucket === k).length; subline([plural(r.rows.length, 'open follow-up'), n('overdue') && n('overdue') + ' late', n('today') && n('today') + ' due today']); }
+  const go = (t = tab[0], f = done) => { location.hash = listHash('tasks', { f: f ? 'done' : '', tab: f ? '' : t, q: $('#fq').value.trim() }); }, again = async () => { const y = scrollY; await tasksView(); refreshBadge(); requestAnimationFrame(() => scrollTo(0, y)); };
+  $('#main').querySelectorAll('.seg button[data-f]').forEach(x => x.onclick = () => go('all', x.dataset.f === 'done'));
+  $('#fq').onchange = () => go(); if ($('#fClear')) $('#fClear').onclick = () => { location.hash = '#/tasks'; };
+  $('#main').onchange = guard(async e => { if (e.target.dataset.done) { const on = e.target.checked; await put('/activities/' + e.target.dataset.done, { done: on ? 1 : 0 }); toast(on ? 'Marked done' : 'Open again'); await again(); } });
   $('#main').onclick = guard(async e => {
-    const sn = e.target.closest('[data-snooze]'); if (!sn) return;
-    const t = r.rows.find(x => x.id == sn.dataset.snooze); await put('/activities/' + t.id, { due_date: addDays(t.due_date && t.due_date > today() ? t.due_date : today(), +sn.dataset.days) }); toast('Snoozed'); tasksView();
+    const tb = e.target.closest('.ptabs [data-tab]'); if (tb) return go(tb.dataset.tab);
+    const x = e.target.closest('[data-fa]'); if (!x) return; const t = r.rows.find(y => y.id == x.closest('[data-fid]').dataset.fid), a = x.dataset.fa; if (x.closest('details')) x.closest('details').open = false;
+    if (a === 'email') { if (await composeEmail(t.deal_id ? { deal_id: t.deal_id } : { contact_id: t.client_id })) await again(); return; }
+    if (a === 'del') { if (!await confirmBox('Delete this follow-up? If it is a note, the note goes too.')) return; await del('/activities/' + t.id); toast('Deleted'); return again(); }
+    if (a === 'change') {
+      const v = await modal('Change follow-up', [{ name: 'text', label: 'What needs doing?', type: 'textarea' }, { name: 'due_date', label: 'When', type: 'date' }], { text: t.text, due_date: t.due_date }, { submit: 'Save' });
+      if (!v) return; if (!v.text.trim()) return toast('Say what needs doing', true); await put('/activities/' + t.id, { text: v.text.trim(), due_date: v.due_date || '' }); toast('Saved'); return again();
+    }
+    const from = t.due_date && t.due_date > today() ? t.due_date : today(), to = a === 'd1' ? addDays(today(), 1) : addDays(from, 7); await put('/activities/' + t.id, { due_date: to }); toast('Moved to ' + fdate(to, L)); await again();
   });
   if ($('#newTask')) $('#newTask').onclick = guard(async () => { if (await newFollowUp()) tasksView(); });
 }

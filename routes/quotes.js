@@ -239,7 +239,7 @@ api.post('/invoices/:id/duplicate', wrap((req, res) => {
 
 
 // ---------- expenses ----------
-api.get('/expenses', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT e.*, (SELECT name FROM companies WHERE id=e.company_id) AS issuer, (SELECT number FROM invoices WHERE id=e.invoice_id) AS invoice_number, (SELECT COALESCE(NULLIF(company,''),name) FROM contacts WHERE id=e.contact_id) AS client FROM expenses e WHERE (? IS NULL OR e.company_id=?) ORDER BY e.date DESC, e.id DESC LIMIT 1000`).all(co, co)); }));
+api.get('/expenses', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT e.*, (SELECT name FROM companies WHERE id=e.company_id) AS issuer, (SELECT number FROM invoices WHERE id=e.invoice_id) AS invoice_number, (SELECT COALESCE(NULLIF(company,''),name) FROM contacts WHERE id=e.contact_id) AS client, (SELECT COUNT(*) FROM files WHERE owner_type='expense' AND owner_id=e.id) AS files FROM expenses e WHERE (? IS NULL OR e.company_id=?) ORDER BY e.date DESC, e.id DESC LIMIT 20000`).all(co, co)); }));
 
 Object.assign(ctx, {
   QUOTE_SQL, decorateQuote

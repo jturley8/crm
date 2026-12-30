@@ -1779,3 +1779,10 @@ table.flist .why{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:ver
 .cc-t{margin-top:12px}
 .cc .vact{margin-top:auto;padding-top:14px;border-top:0;flex-wrap:nowrap;gap:8px;align-items:center}.cc .vact>.btn{flex:1;justify-content:center;text-align:center;white-space:nowrap}.cc .vact .rowmenu{flex:none;margin-left:auto}.cc .vact .rowmenu>summary::after{display:none}.cc .vact .rowmenu>.pop{right:0;left:auto}
 .cpage.idp .mlbl{margin-left:0}
+/* Projects, Expenses and Follow-ups lists (Dec 2026) */
+.linkb{font:inherit;background:none;border:0;padding:0;color:var(--accent-ink);text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:2px;cursor:pointer}
+.warntxt{color:var(--soon)}
+#main table.flist .pl{font-size:13px}
+.task.fu{padding:12px 0;align-items:center}.task.fu+.task.fu{border-top:1px solid var(--border)}.task.fu>span{flex:1;min-width:0;overflow-wrap:anywhere}.task.fu>input{margin-top:0;flex:none}
+.fuact{display:flex;gap:6px;align-items:center;flex:none}.fuact summary::after{display:none!important}
+@media (max-width:640px){.task.fu{flex-wrap:wrap}.task.fu>span{flex:1 1 calc(100% - 40px)}.fuact{padding-left:28px}.fuact .btn{min-height:40px}}

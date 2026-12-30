@@ -411,12 +411,14 @@ api.get('/contacts/:id', wrap((req, res) => {
   res.json(c);
 }));
 // people who only pick a project (to log time or raise an invoice) get what that needs, not its notes, budget or, without invoices, its fee
-const lessProject = (u, p) => { if (can(u, 'projects')) return p; const { notes, budget, budget_hours, ...o } = p; void notes; void budget; void budget_hours; if (!can(u, 'invoices')) delete o.fixed_fee; return o; };
+const lessProject = (u, p) => { if (can(u, 'projects')) return p; const { notes, budget, budget_hours, unbilled_amount, last_worked, ...o } = p; void notes; void budget; void budget_hours; void unbilled_amount; void last_worked; if (!can(u, 'invoices')) delete o.fixed_fee; return o; };
 api.get('/projects', wrap((req, res) => { const co = scope(req), pm = can(authUser(req), 'projects'); res.json(db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale,
   COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id),0) AS hours,
-  CASE WHEN p.billing='fixed' THEN 0 ELSE COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id AND billed_invoice_id IS NULL),0) END AS unbilled_hours
+  CASE WHEN p.billing='fixed' THEN 0 ELSE COALESCE((SELECT SUM(hours) FROM time_entries WHERE project_id=p.id AND billed_invoice_id IS NULL),0) END AS unbilled_hours,
+  CASE WHEN p.billing='fixed' THEN 0 ELSE COALESCE((SELECT SUM(line_amt(hours,COALESCE(NULLIF(rate,0),p.rate,0))) FROM time_entries WHERE project_id=p.id AND billed_invoice_id IS NULL),0) END AS unbilled_amount,
+  COALESCE((SELECT MAX(date) FROM time_entries WHERE project_id=p.id),'') AS last_worked
   FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY p.id DESC`).all(co, co)
-  .map(p => { if (!pm) return lessProject(authUser(req), p); const g = ctx.progressOf(p); return { ...p, tasks_total: g.tasks_total, tasks_done: g.tasks_done, used_pct: g.used_pct, budget_state: g.budget_state }; })); }));
+  .map(p => { if (!pm) return lessProject(authUser(req), p); const g = ctx.progressOf(p); return { ...p, tasks_total: g.tasks_total, tasks_done: g.tasks_done, used_pct: g.used_pct, budget_state: g.budget_state, fixed_remaining: g.fixed_remaining }; })); }));
 api.get('/projects/:id', wrap((req, res) => {
   const p = db.prepare(`SELECT p.*, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, c.locale AS locale FROM projects p JOIN contacts c ON c.id=p.contact_id WHERE p.id=?`).get(req.params.id);
   if (!p) throw bad('Not found', 404);
