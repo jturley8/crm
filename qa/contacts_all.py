@@ -40,8 +40,8 @@ def run(W, mob):
     f=pg.locator('form.formpage, #modalRoot form').first; f.locator('[name=first_name]').fill('Alan'); f.locator('.btn.primary').last.click(); pg.wait_for_timeout(900)
     assert api(f"/contacts/{ids['c']}")['name']=='Alan Test'+tag, api(f"/contacts/{ids['c']}")['name']; assert 'Alan Test' in pg.inner_text('#main h1')
     # name in place
-    print(W,'step:name in place', flush=True)
-    pg.click('.ie[data-ie=last_name]'); pg.fill('.ie[data-ie=last_name] input','Edited'+tag); pg.keyboard.press('Enter'); pg.wait_for_timeout(1200)
+    print(W,'step:last name', flush=True)
+    pg.eval_on_selector('#main #edit','e => e.click()'); pg.wait_for_selector('form.formpage, #modalRoot form'); f=pg.locator('form.formpage, #modalRoot form').first; f.locator('[name=last_name]').fill('Edited'+tag); f.locator('.btn.primary').last.click(); pg.wait_for_timeout(1200)
     assert api(f"/contacts/{ids['c']}")['name']=='Alan Edited'+tag; assert 'Alan Edited' in pg.inner_text('#main h1'), pg.inner_text('#main h1')
     # every More item opens something
     items=pg.evaluate("[...document.querySelectorAll('#main .recmore .pop > *, #main .rechead > button, #main .rechead > a')].map(e=>e.textContent.trim())"); print(W,'Actions:',items, flush=True)
@@ -86,10 +86,10 @@ def run(W, mob):
     close(); pg.wait_for_timeout(300); close()
     # delete
     print(W,'step:delete', flush=True)
-    pg.goto(B+C); pg.wait_for_selector('#delc'); pg.click('#delc'); pg.locator('#modalRoot .btn.primary').last.click(); pg.wait_for_timeout(800)
+    pg.goto(B+C); pg.wait_for_selector('#delc',state='attached'); more('Delete person'); pg.locator('#modalRoot .btn.primary').last.click(); pg.wait_for_timeout(800)
     assert "Archive them instead" in pg.inner_text('body'); errs[:]=[e for e in errs if "can't be deleted" not in e and 'status of 400' not in e]   # has an invoice: explained, not deleted
     bea=[c for c in api('/contacts') if c['name']=='Bea Org'+tag][0]
-    pg.goto(B+f"#/contact/{bea['id']}"); pg.wait_for_selector('#delc'); pg.click('#delc'); pg.locator('#modalRoot .btn.primary').last.click(); pg.wait_for_timeout(900)
+    pg.goto(B+f"#/contact/{bea['id']}"); pg.wait_for_selector('#delc',state='attached'); more('Delete person'); pg.locator('#modalRoot .btn.primary').last.click(); pg.wait_for_timeout(900)
     assert not any(c['id']==bea['id'] for c in api('/contacts')), 'deleted'
     print(W,'ERRS',errs); assert not errs, errs
     b.close()
