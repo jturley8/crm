@@ -28,7 +28,8 @@ function meetings(co, from, to) {
 
 api.get('/week', wrap((req, res) => {
   const t = today(), ask = String(req.query.d || t);
-  if (!/^\d{4}-\d\d-\d\d$/.test(ask) || isNaN(Date.parse(ask + 'T00:00:00Z'))) throw bad('That date could not be read');
+  const real = /^\d{4}-\d\d-\d\d$/.test(ask) && !isNaN(Date.parse(ask + 'T00:00:00Z')) && plus(ask, 0) === ask;     // a real day (not 31 February)
+  if (!real || ask < '1000-01-08' || ask > '9999-12-24') throw bad('That date could not be read');     // and its whole week stays in four-digit years
   const from = monday(ask), to = plus(from, 6), now = t >= from && t <= to, u = authUser(req), co = scope(req), items = [];
   const due = (d, done) => !!d && ((d >= from && d <= to) || (now && !done && d < t));      // in this week, or late and still open
   const put = (kind, date, o) => items.push({ kind, date, late: !o.done && date < t, ...o });
