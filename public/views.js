@@ -154,7 +154,7 @@
   }
   function toCards(tbl) {
     const H = heads(tbl), pi = H.findIndex(h => h.t && !h.chk);
-    tbl.outerHTML = `<div class="vcards">${bodyRows(tbl).map(tr => cardHtml(tr, H, pi)).join('')}</div>`;
+    tbl.outerHTML = `<div class="vcards">${bodyRows(tbl).map(tr => window.cardFor?.(tr) || cardHtml(tr, H, pi)).join('')}</div>`;
   }
   function toBoard(tbl, cfg) {
     const H = heads(tbl), pi = H.findIndex(h => h.t && !h.chk), si = H.findIndex(h => h.t === 'Status');

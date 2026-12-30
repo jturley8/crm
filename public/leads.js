@@ -190,13 +190,15 @@ function notesCard(parent, notes, o = {}) {
   const mailable = edit && !o.mailAbove && (parent.contact_id || parent.deal_id);
   return `<div class="card notes"><div class="bar"><b class="grow">${o.money ? "Activity" : "Notes &amp; follow-ups"}</b>${mailable ? `<button type="button" class="btn sm" data-compose='${esc(JSON.stringify(parent))}'>Email</button>` : ''}${notes.filter(n => n.type !== 'system').length ? `<span class="muted">${notes.filter(n => n.type !== 'system').length}</span>` : ''}</div>${composer}
     ${o.money ? `<div class="seg tlf" role="group" aria-label="Show in timeline">${TL_FILTERS.map(([k, l]) => `<button type="button" data-tlf="${k}" class="${k === tlFilter() ? 'on' : ''}" aria-pressed="${k === tlFilter()}">${l}</button>`).join('')}</div>` : ''}
-    <div class="tl2" data-f="${o.money ? tlFilter() : 'all'}">${timelineHtml(notes, o.money, t, L, parent, o) || '<div class="muted" style="padding:6px 0">Nothing here yet.</div>'}</div></div>`;
+    <div class="tl2${o.short ? ' short' : ''}" data-f="${o.money ? tlFilter() : 'all'}">${timelineHtml(notes, o.money, t, L, parent, o) || '<div class="muted" style="padding:6px 0">Nothing here yet.</div>'}</div>${o.short ? '<button type="button" class="link tlmore" data-tlall hidden>Show earlier activity</button>' : ''}</div>`;
 }
 function wireNotes(reload) {
+  document.querySelectorAll('#main .tl2.short').forEach(t => { if (t.children.length <= 8) return t.classList.remove('short'); const b = t.parentElement.querySelector('[data-tlall]'); b.hidden = false; b.textContent = `Show ${t.children.length - 8} earlier`; });      // the latest eight, so projects and invoices stay in reach
   const m = $('#main'), sig = { signal: viewAbort.signal };
   m.addEventListener('click', guard(async e => {
     const tf = e.target.closest('[data-tlf]');
     if (tf) { setPref('tlFilter', tf.dataset.tlf); const box = tf.closest('.notes'); box.querySelector('.tl2').dataset.f = tf.dataset.tlf; box.querySelectorAll('[data-tlf]').forEach(b => { b.classList.toggle('on', b === tf); b.setAttribute('aria-pressed', b === tf); }); return; }
+    const ta = e.target.closest('[data-tlall]'); if (ta) { ta.closest('.notes').querySelector('.tl2').classList.remove('short'); ta.remove(); return; }
     const cb = e.target.closest('[data-compose]');
     if (cb) { if (await composeEmail(JSON.parse(cb.dataset.compose))) reload(); return; }
     const el = e.target.closest('[data-fu],[data-pin],[data-editnote],[data-delnote]'); if (!el) return;
