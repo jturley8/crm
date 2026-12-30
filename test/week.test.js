@@ -12,6 +12,7 @@ after(() => T.close());
 test('the week runs Monday to Sunday, and a bad date is refused', async () => {
   const w = await week('2026-12-27'); assert.equal(w.from, '2026-12-21'); assert.equal(w.to, '2026-12-27'); assert.equal((await week('2026-12-28')).from, '2026-12-28'); assert.equal((await week('2027-01-01')).from, '2026-12-28');
   assert.equal((await api.get('/week?d=2026-13-40')).status, 400); assert.equal((await api.get('/week?d=soon')).status, 400);
+  for (const d of ['2026-02-31', '9999-12-31', '0000-01-01']) assert.equal((await api.get('/week?d=' + d)).status, 400, d);   // no such day, or a week that would run past what a date can show
 });
 
 test('late items show in the current week only; done ones drop out; later weeks hold what is due then', async () => {
