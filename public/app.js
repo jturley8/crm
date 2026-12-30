@@ -945,15 +945,45 @@ const PM_BILLING_FIELDS = rateLabel => [
   { name: 'billing', label: 'Billing', type: 'select', options: [['hourly', 'Hourly (bill the time logged)'], ['fixed', 'Fixed fee (time is tracked, not billed)']] },
   { name: 'rate', label: rateLabel, type: 'money' }, { name: 'fixed_fee', label: 'Fixed fee (if fixed)', type: 'money' },
   { name: 'budget', label: 'Budget in money (optional)', type: 'money' }, { name: 'budget_hours', label: 'Budget in hours (optional)', type: 'number', step: '0.5' }];
+// tabs with a count each, used by Projects, Expenses and Follow-ups: [key, label, test, hint]
+const listTabs = (tabs, rows, on) => `<div class="seg ptabs" role="group" aria-label="Show">${tabs.map(([k, l, f, hint]) => `<button type="button" data-tab="${k}" class="${k === on ? 'on' : ''}" aria-pressed="${k === on}"${hint ? ` title="${hint}"` : ''}>${l} <span class="muted">${rows.filter(f).length}</span></button>`).join('')}</div>`;
+const listHash = (page, o) => { const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v && v !== 'all')).toString(); return `#/${page}${p ? '?' + p : ''}`; };
+const dayDiff = d => Math.round((Date.parse(d) - Date.parse(today())) / 864e5);
+const pLive = p => p.status !== 'done', pToBill = p => p.unbilled_hours > 0 || (p.status === 'done' && p.fixed_remaining > 0);
+const PROJTABS = [['all', 'All', () => true], ['active', 'Active', p => p.status === 'active'], ['bill', 'To bill', pToBill, 'Time not on an invoice yet, or finished with part of the fee still to invoice'],
+  ['due', 'Due soon or late', p => pLive(p) && p.due_date && dayDiff(p.due_date) <= 7, 'Not finished, and due within a week or already late'], ['budget', 'Near or over budget', p => pLive(p) && ['warn', 'over'].includes(p.budget_state), 'Not finished, with 80% or more of the budget used']];
 async function projectsView() {
-  const all = await listFilter('projects', await get('/projects')), pq = qs().get('q') || '', pst = qs().get('status') || '', pub = qs().get('unbilled') === '1', pbu = qs().get('budget') === '1';
-  const rows = all.filter(p => (!pst || p.status === pst) && (!pub || p.unbilled_hours > 0) && (!pbu || ['warn', 'over'].includes(p.budget_state)) && [p.name, name(p), p.notes].join(' ').toLowerCase().includes(pq.toLowerCase()));
-  view(`<div class="bar"><h1 class="grow">Projects</h1><input id="pq" placeholder="Search…" aria-label="Search projects" value="${esc(pq)}"><select id="pst" aria-label="Status"><option value="">All statuses</option>${COLS.map(([k, l]) => `<option value="${k}" ${k === pst ? 'selected' : ''}>${l}</option>`).join('')}</select><label class="chk"><input type="checkbox" id="pub" ${pub ? 'checked' : ''}> Has unbilled time</label><label class="chk"><input type="checkbox" id="pbu" ${pbu ? 'checked' : ''}> Near or over budget</label><a class="btn" href="#/project-templates">Templates</a><a class="btn" href="/api/export/projects.csv">Export CSV</a><button class="btn primary" id="new">+ New project</button></div>
-  ${rows.length ? `<table><thead><tr><th>Project</th><th>Client</th><th>Status</th><th>Tasks</th><th>Budget</th><th class="r">Hours</th><th class="r">Unbilled</th><th>Due</th></tr></thead><tbody>${rows.map(p => `<tr data-href="#/project/${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(name(p))}</td><td>${badge(p.status)}</td><td>${p.tasks_total ? `${p.tasks_done}/${p.tasks_total}` : '<span class="muted">—</span>'}</td><td>${p.used_pct != null ? `<span class="pmmini">${pmBar(p.used_pct, pmState(p.used_pct))}<span class="${p.budget_state === 'over' ? 'neg' : ''}">${p.used_pct}%</span></span>` : '<span class="muted">—</span>'}</td><td class="r">${+p.hours.toFixed(2)}</td><td class="r">${p.billing === 'fixed' ? '<span class="muted" title="Fixed fee">fixed</span>' : +p.unbilled_hours.toFixed(2)}</td><td>${p.due_date ? esc(fdate(p.due_date, p.locale)) : ''}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${all.length ? 'No projects match' : 'No projects yet'}</div>`}`);
-  { const act = rows.filter(p => p.status === 'active').length, ub = rows.reduce((n, p) => n + (+p.unbilled_hours || 0), 0); subline([plural(rows.length, 'project'), act && act + ' active', ub > 0 && (Math.round(ub * 10) / 10) + ' unbilled hours']); }
-  { const go = () => location.hash = `#/projects?q=${encodeURIComponent($('#pq').value)}&status=${$('#pst').value}&unbilled=${$('#pub').checked ? 1 : 0}&budget=${$('#pbu').checked ? 1 : 0}`; $('#pq').onchange = go; $('#pst').onchange = go; $('#pub').onchange = go; $('#pbu').onchange = go; }
-  $('#new').onclick = guard(async () => { const id = await newProject(); if (id) location.hash = '#/project/' + id; });
+  const Q = qs(), all = await listFilter('projects', await get('/projects')), pq = Q.get('q') || '', pst = Q.get('status') || '', want = Q.get('tab') || (Q.get('unbilled') === '1' ? 'bill' : Q.get('budget') === '1' ? 'budget' : 'all');       // unbilled and budget: links and saved views from before the tabs
+  const tab = PROJTABS.find(t => t[0] === want) || PROJTABS[0], edit = can('projects', 'edit'), time = can('time', 'edit'), bill = edit && can('invoices', 'edit');
+  const base = all.filter(p => (!pst || p.status === pst) && [p.name, name(p), p.contact_name, p.notes].join(' ').toLowerCase().includes(pq.toLowerCase())), rows = base.filter(tab[2]);
+  const due = p => { if (!p.due_date) return ''; const n = dayDiff(p.due_date); return esc(fdate(p.due_date, p.locale)) + (!pLive(p) || n > 7 ? '' : `<div class="pl ${n < 0 ? 'bad' : 'muted'}">${n < 0 ? plural(-n, 'day') + ' late' : n === 0 ? 'due today' : 'in ' + plural(n, 'day')}</div>`); };
+  const unb = p => p.billing === 'fixed' ? (p.fixed_remaining > 0 ? `${money(p.fixed_remaining, p.currency, p.locale)}<div class="pl muted">of the fixed fee</div>` : '<span class="muted">fixed</span>') : !p.unbilled_hours ? '' : p.unbilled_amount ? `${money(p.unbilled_amount, p.currency, p.locale)}<div class="pl muted">${pmHours(p.unbilled_hours)} h</div>` : pmHours(p.unbilled_hours) + ' h';
+  const b = (a, l) => `<button type="button" class="btn sm" data-pa="${a}">${l}</button> `;
+  const acts = p => (time && pLive(p) ? b('log', 'Log time') : '') + (bill && p.unbilled_hours > 0 ? b('bill', `Invoice ${pmHours(p.unbilled_hours)} h`) : bill && p.fixed_remaining > 0 ? b('fee', 'Invoice the fee') : '')
+    + (edit ? COLS.filter(c => c[0] !== p.status && c[0] !== 'proposed').map(([k]) => b(k, { active: p.status === 'done' ? 'Reopen' : 'Make active', on_hold: 'Put on hold', done: 'Mark done' }[k])).join('') : '');
+  view(`<div class="bar"><h1 class="grow">Projects</h1><input id="pq" placeholder="Search projects…" aria-label="Search projects" value="${esc(pq)}"><select id="pst" aria-label="Status"><option value="">All statuses</option>${COLS.map(([k, l]) => `<option value="${k}" ${k === pst ? 'selected' : ''}>${l}</option>`).join('')}</select><a class="btn" href="#/project-templates">Templates</a><a class="btn" href="/api/export/projects.csv">Export CSV</a>${edit ? '<button class="btn primary" id="new">+ New project</button>' : ''}</div>
+  ${all.length ? listTabs(PROJTABS, base, tab[0]) : ''}
+  ${rows.length ? `<table class="flist"><thead><tr><th>Project</th><th>Client</th><th>Status</th><th>Tasks</th><th>Budget</th><th class="r">Hours</th><th class="r">Unbilled</th><th>Due</th><th>Last worked</th><th></th></tr></thead><tbody>${rows.map(p => `<tr data-href="#/project/${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(name(p))}</td><td>${badge(p.status)}</td><td>${p.tasks_total ? `${p.tasks_done}/${p.tasks_total}` : '<span class="muted">—</span>'}</td><td>${p.used_pct != null ? `<span class="pmmini">${pmBar(p.used_pct, pmState(p.used_pct))}<span class="${p.budget_state === 'over' ? 'neg' : ''}">${p.used_pct}%</span></span>` : '<span class="muted">—</span>'}</td><td class="r">${pmHours(p.hours)}</td><td class="r" data-sort="${(p.billing === 'fixed' ? p.fixed_remaining : p.unbilled_amount) / 100 || p.unbilled_hours || ''}">${unb(p)}</td><td data-sort="${esc(p.due_date)}">${due(p)}</td><td data-sort="${esc(p.last_worked)}">${p.last_worked ? esc(agoDay(p.last_worked)) : ''}</td><td class="r">${acts(p)}</td></tr>`).join('')}</tbody></table>`
+    : `<div class="empty">${all.length ? 'No projects match. <button type="button" class="btn sm" id="pClear">Show all projects</button>' : 'No projects yet. Create one to track its tasks, time and budget.'}</div>`}`);
+  { const act = rows.filter(p => p.status === 'active').length, ub = rows.reduce((n, p) => n + (+p.unbilled_hours || 0), 0); subline([plural(rows.length, 'project'), act && act + ' active', ub > 0 && pmHours(Math.round(ub * 10) / 10) + ' unbilled hours']); }
+  const go = t => { location.hash = listHash('projects', { tab: t || tab[0], q: $('#pq').value.trim(), status: $('#pst').value }); };
+  $('#pq').onchange = () => go(); $('#pst').onchange = () => go(); if ($('#pClear')) $('#pClear').onclick = () => { location.hash = '#/projects'; };
+  if ($('#new')) $('#new').onclick = guard(async () => { const id = await newProject(); if (id) location.hash = '#/project/' + id; });
+  wireFit();
+  $('#main').addEventListener('click', guard(async e => {
+    const t = e.target.closest('.ptabs [data-tab]'); if (t) return go(t.dataset.tab);
+    const x = e.target.closest('[data-pa]'); if (!x) return; const id = +x.closest('[data-href]').dataset.href.split('/').pop(), p = rows.find(r => r.id === id), a = x.dataset.pa, y = scrollY; let done = false;
+    if (a === 'bill') { const r = await post(`/projects/${id}/bill-time`); toast('Draft invoice created'); location.hash = '#/invoice/' + r.id; return; }
+    if (a === 'fee') return invoiceFee(p, p.fixed_remaining);
+    if (a === 'log') { done = await logTime(await get('/projects/' + id)); if (done) toast('Time logged'); }
+    else { await put('/projects/' + id, { status: a }); toast(`${p.name}: ${COLS.find(c => c[0] === a)[1].toLowerCase()}`); done = true; }
+    if (done) { await projectsView(); requestAnimationFrame(() => scrollTo(0, y)); }
+  }), { signal: viewAbort.signal });
   if (rows.length) projectsBoard(rows);
+}
+async function invoiceFee(p, left) {     // all of a fixed fee, or part of it; opens the new invoice
+  const v = await modal('Invoice the fixed fee', [{ name: 'amount', label: `Amount to invoice now (${money(left, p.currency, p.locale)} not yet invoiced)`, type: 'money' }, { type: 'note', html: '<span class="muted">Invoice it all now, or part of it (for example a deposit) and the rest later.</span>' }], { amount: left }, { submit: 'Create invoice' });
+  if (!v) return; const r = await post(`/projects/${p.id}/bill-fixed`, { amount: v.amount }); location.hash = '#/invoice/' + r.id;
 }
 const COLS = [['proposed', 'Proposed'], ['active', 'Active'], ['on_hold', 'On hold'], ['done', 'Done']];
 function projectsBoard(rows) {          // list/board toggle; cards move between columns by drag or with ← → keys
@@ -1012,10 +1042,7 @@ async function projectView(id) {
   wirePm(p, again);
   $('#log').onclick = guard(async () => { if (await logTime(p)) again(); });
   if ($('#bill')) $('#bill').onclick = guard(async () => { const r = await post(`/projects/${id}/bill-time`); location.hash = '#/invoice/' + r.id; });
-  if ($('#billFixed')) $('#billFixed').onclick = guard(async () => {
-    const v = await modal('Invoice the fixed fee', [{ name: 'amount', label: `Amount to invoice now (${money(g.fixed_remaining, p.currency, L)} not yet invoiced)`, type: 'money' }, { type: 'note', html: '<span class="muted">Invoice it all now, or part of it (for example a deposit) and the rest later.</span>' }], { amount: g.fixed_remaining }, { submit: 'Create invoice' });
-    if (!v) return; const r = await post(`/projects/${id}/bill-fixed`, { amount: v.amount }); location.hash = '#/invoice/' + r.id;
-  });
+  if ($('#billFixed')) $('#billFixed').onclick = guard(() => invoiceFee(p, g.fixed_remaining));
   $('#main').onclick = guard(async e => { if (e.target.dataset.del) { await del('/time_entries/' + e.target.dataset.del); again(); } });
   $('#delp').onclick = guard(async () => { if (await confirmBox('Delete this project, its tasks and its time entries?')) { await del('/projects/' + id); location.hash = '#/projects'; } });
 }
@@ -2246,19 +2273,33 @@ async function expenseForm(e = {}) {
   if (e.id) await put('/expenses/' + e.id, v); else await post('/expenses', v);
   return true;
 }
+const eToBill = e => +e.billable && e.contact_id && !e.invoice_id, eNoReceipt = e => !e.files && !(e.miles > 0);
+const ETABS = [['all', 'All', () => true], ['bill', 'To bill', eToBill, 'To be charged to a client, and not on an invoice yet'], ['billed', 'Billed', e => !!e.invoice_id, 'Already on a client invoice'], ['receipt', 'No receipt', eNoReceipt, 'No file attached. Mileage is left out']];
 async function expensesView() {
-  const eq = (qs().get('q') || '').toLowerCase(), all = await get('/expenses'), rows = eq ? all.filter(e => [e.vendor, e.notes, e.category].some(v => String(v || '').toLowerCase().includes(eq))) : all, tot = {};
-  const yr = String(new Date().getFullYear());
-  for (const e of rows) if (e.date.startsWith(yr)) tot[e.currency] = (tot[e.currency] || 0) + e.amount;
-  view(`<div class="bar"><h1 class="grow">Expenses${eq ? ` <small class="muted">matching “${esc(qs().get('q'))}” · <a href="#/expenses">show all</a></small>` : ''}</h1><a class="btn" href="/api/export/expenses.csv">Export CSV</a><button class="btn primary" id="new">+ Add expense</button></div>
-  <div class="grid"><div class="tile"><div class="k">Total ${yr}</div><div class="v">${curMap(tot)}</div></div></div>
-  ${rows.length ? `<table><thead><tr><th>Date</th><th>Vendor</th><th>Category</th>${COS.length > 1 ? '<th>Company</th>' : ''}<th>Notes</th><th class="r">Amount</th><th></th></tr></thead><tbody>${rows.map(e => `<tr data-eid="${e.id}"><td>${fdate(e.date, S.default_locale)}</td><td>${esc(e.vendor)}${e.miles > 0 ? `<br><span class="muted">${+e.miles} ${S.mileage_unit === 'km' ? 'km' : 'mi'} @ ${money(e.mile_rate, e.currency)}</span>` : ''}${e.client ? `<br><span class="muted">${esc(e.client)}${e.invoice_number ? ' · billed on ' + esc(e.invoice_number) : +e.billable ? ' · to bill' : ''}</span>` : ''}</td><td>${esc(e.category)}</td>${COS.length > 1 ? `<td>${esc(e.issuer)}</td>` : ''}<td>${esc(e.notes)}</td><td class="r">${money(e.amount, e.currency)}</td><td class="r"><span class="link" data-edit="${e.id}">edit</span> · <span class="link" data-files="${e.id}">files</span> · <span class="link" data-del="${e.id}">✕</span></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No expenses logged yet</div>'}`);
-  $('#new').onclick = guard(async () => { if (await expenseForm()) expensesView(); });
+  const Q = qs(), all = await get('/expenses'), q = Q.get('q') || '', per = ['this', 'last'].includes(Q.get('when')) ? Q.get('when') : '', tab = ETABS.find(t => t[0] === Q.get('tab')) || ETABS[0], yr = +today().slice(0, 4), year = String(per === 'last' ? yr - 1 : yr), L = S.default_locale;
+  const edit = can('expenses', 'edit'), bill = edit && can('invoices', 'edit'), cats = getPref('view:expenses', '') === 'categories', unit = S.mileage_unit === 'km' ? 'km' : 'mi';       // Categories has its own period and shows every expense
+  const base = all.filter(e => (!per || e.date.startsWith(year)) && [e.vendor, e.notes, e.category, e.client, e.invoice_number].join(' ').toLowerCase().includes(q.toLowerCase())), rows = base.filter(tab[2]);
+  const sum = l => { const t = {}; for (const e of l) t[e.currency] = (t[e.currency] || 0) + e.amount; return curMap(t); }, owed = base.filter(eToBill);
+  const client = e => !e.client ? '' : `${esc(e.client)}${e.invoice_id ? `<div class="pl muted">on ${can('invoices') ? `<a href="#/invoice/${e.invoice_id}">${esc(e.invoice_number)}</a>` : esc(e.invoice_number)}</div>` : +e.billable ? '<div class="pl warntxt">to bill</div>' : ''}`;
+  const receipt = e => e.files ? `<button type="button" class="linkb" data-files="${e.id}">${plural(e.files, 'file')}</button>` : e.miles > 0 ? '<span class="muted">Mileage</span>' : edit ? `<button type="button" class="linkb" data-files="${e.id}">Add receipt</button>` : '<span class="muted">None</span>';
+  const b = (a, l, id, c = '') => `<button type="button" class="btn sm${c}" data-${a}="${id}">${l}</button> `;
+  view(`<div class="bar"><h1 class="grow">Expenses</h1>${all.length ? `<input id="eq" placeholder="Search expenses…" aria-label="Search expenses" value="${esc(q)}">${cats ? '' : `<select id="ewhen" aria-label="Dates"><option value="">All dates</option><option value="this" ${per === 'this' ? 'selected' : ''}>This year (${yr})</option><option value="last" ${per === 'last' ? 'selected' : ''}>Last year (${yr - 1})</option></select>`}` : ''}<a class="btn" href="/api/export/expenses.csv">Export CSV</a>${edit ? '<button class="btn primary" id="new">+ Add expense</button>' : ''}</div>
+  <div class="grid"><div class="tile"><div class="k">Total ${year}</div><div class="v">${sum(rows.filter(e => e.date.startsWith(year)))}</div></div>${owed.length ? `<div class="tile"><div class="k">To bill to clients</div><div class="v">${sum(owed)}</div></div>` : ''}</div>
+  ${all.length && !cats ? listTabs(ETABS, base, tab[0]) : ''}
+  ${rows.length ? `<table class="flist"><thead><tr><th>Date</th><th>Vendor</th><th>Category</th><th>Client</th>${COS.length > 1 ? '<th>Company</th>' : ''}<th>Notes</th><th>Receipt</th><th class="r">Amount</th><th></th></tr></thead><tbody>${rows.map(e => `<tr data-eid="${e.id}"><td data-sort="${esc(e.date)}">${esc(fdate(e.date, L))}</td><td><b>${esc(e.vendor)}</b>${e.miles > 0 ? `<div class="pl muted">${+e.miles} ${unit} @ ${money(e.mile_rate, e.currency)}</div>` : ''}</td><td>${esc(e.category)}</td><td>${client(e)}</td>${COS.length > 1 ? `<td>${esc(e.issuer)}</td>` : ''}<td>${esc(e.notes)}</td><td data-sort="${e.files || ''}">${receipt(e)}</td><td class="r">${money(e.amount, e.currency)}</td><td class="r">${edit ? b('edit', 'Edit', e.id) + (bill && eToBill(e) ? b('inv', 'Invoice the client', e.id) : '') + b('del', 'Delete', e.id, ' danger') : ''}</td></tr>`).join('')}</tbody></table>`
+    : `<div class="empty">${all.length ? `${tab[0] === 'bill' && !q && !per ? 'Nothing is waiting to be billed. ' : tab[0] === 'receipt' && !q && !per ? 'Every expense has a receipt. ' : 'No expenses match. '}<button type="button" class="btn sm" id="eClear">Show all expenses</button>` : 'No expenses yet. Add what you spend, and tick “Bill this to the client” to charge it on.'}</div>`}`);
+  subline([plural(rows.length, 'expense'), owed.length && owed.length + ' to bill', base.filter(eNoReceipt).length && base.filter(eNoReceipt).length + ' without a receipt']);
+  const go = t => { location.hash = listHash('expenses', { tab: t || tab[0], q: $('#eq').value.trim(), when: $('#ewhen')?.value || '' }); };
+  if ($('#eq')) $('#eq').onchange = () => go(); if ($('#ewhen')) $('#ewhen').onchange = () => go(); if ($('#eClear')) $('#eClear').onclick = () => { location.hash = '#/expenses'; };
+  if ($('#new')) $('#new').onclick = guard(async () => { if (await expenseForm()) expensesView(); });
+  wireFit();
   $('#main').onclick = guard(async ev => {
-    const t = ev.target;
-    if (t.dataset.files) { const ex = rows.find(x => x.id == t.dataset.files); setTimeout(() => mountFiles($('#modalRoot')), 0); await modal('Files: ' + (ex.vendor || ex.category || 'expense'), [{ type: 'note', html: filesCard('expense', ex.id) }], {}, { submit: 'Done' }); }
-    if (t.dataset.edit) { if (await expenseForm(rows.find(x => x.id == t.dataset.edit))) expensesView(); }
-    if (t.dataset.del && await confirmBox('Delete this expense?')) { await del('/expenses/' + t.dataset.del); expensesView(); }
+    const tb = ev.target.closest('.ptabs [data-tab]'); if (tb) return go(tb.dataset.tab);
+    const t = ev.target.closest('[data-files],[data-edit],[data-del],[data-inv]'); if (!t) return; const d = t.dataset, y = scrollY, again = async () => { await expensesView(); requestAnimationFrame(() => scrollTo(0, y)); };
+    if (d.files) { const ex = rows.find(x => x.id == d.files); setTimeout(() => mountFiles($('#modalRoot')), 0); await modal('Files: ' + (ex.vendor || ex.category || 'expense'), [{ type: 'note', html: filesCard('expense', ex.id) }], {}, { submit: 'Done' }); return again(); }
+    if (d.inv) { const r = await post(`/expenses/${d.inv}/invoice`); toast(r.count > 1 ? `Draft invoice created with ${r.count} expenses for this client` : 'Draft invoice created'); location.hash = '#/invoice/' + r.id; return; }
+    if (d.edit && await expenseForm(rows.find(x => x.id == d.edit))) return again();
+    if (d.del && await confirmBox('Delete this expense?')) { await del('/expenses/' + d.del); return again(); }
   });
 }
 

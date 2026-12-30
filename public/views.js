@@ -11,7 +11,8 @@
   const PAGES = {
     contacts: { modes: [L, G, C], key: () => 'contacts:' + (qs().get('tab') || getPref('contactsTab2', 'people')),
       hide: { get list() { return ['City', 'Tags', 'Country', 'Unbilled', 'Open projects', 'Website', ...(innerWidth < 1360 ? ['Phone', 'Billed by'] : [])]; } } },
-    projects: { modes: [L, ['board', 'Board'], C], pref: 'projView', own: true },        // has its own switcher; density still applies
+    projects: { modes: [L, ['board', 'Board'], C], pref: 'projView', own: true,          // has its own switcher; density still applies
+      hide: { get list() { return innerWidth < 1360 ? ['Hours', 'Last worked'] : []; } } },
     invoices: { modes: [L, G, C, ['board', 'Board']], board: { cols: [['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid']] } },
     quotes: { modes: [L, G, C, ['board', 'Board']], board: { cols: [['draft', 'Draft'], ['sent', 'Sent'], ['accepted', 'Accepted'], ['declined', 'Declined']], map: s => s === 'viewed' ? 'sent' : s === 'expired' ? 'declined' : s } },
     time: { modes: [L, G, C, ['week', 'Week']] },

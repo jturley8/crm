@@ -121,7 +121,9 @@ api.get('/emails', wrap((req, res) => {
 function taskRows(co, f, limit = 300) {
   const t = today();
   const where = f === 'done' ? "a.done=1 AND a.type<>'system'" : "a.done=0 AND a.type<>'system' AND (a.due_date<>'' OR a.type='task')";
-  const rows = db.prepare(`${NOTE_SQL} LEFT JOIN contacts pc ON pc.id=p.contact_id WHERE ${where} AND (? IS NULL OR COALESCE(c.company_id, pc.company_id, d.company_id) IS NULL OR COALESCE(c.company_id, pc.company_id, d.company_id)=?)
+  // who to call or email about it: the person, else the project's client, else the lead
+  const who = `SELECT a.*, COALESCE(a.contact_id, p.contact_id) AS client_id, COALESCE(NULLIF(c.email,''), NULLIF(pc.email,''), d.lead_email, '') AS email, COALESCE(NULLIF(c.phone,''), NULLIF(pc.phone,''), NULLIF(o.phone,''), d.lead_phone, '') AS phone`;
+  const rows = db.prepare(`${NOTE_SQL.replace('SELECT a.*', who)} LEFT JOIN contacts pc ON pc.id=p.contact_id WHERE ${where} AND (? IS NULL OR COALESCE(c.company_id, pc.company_id, d.company_id) IS NULL OR COALESCE(c.company_id, pc.company_id, d.company_id)=?)
     ORDER BY ${f === 'done' ? 'a.done_at DESC, a.id DESC' : "(a.due_date='') , a.due_date, a.id"} LIMIT ?`).all(co, co, limit).map(noteOut);
   for (const r of rows) r.bucket = !r.due_date ? 'nodate' : r.due_date < t ? 'overdue' : r.due_date === t ? 'today' : r.due_date <= addDays(t, 7) ? 'week' : 'later';
   return f === 'soon' ? rows.filter(r => ['overdue', 'today', 'week'].includes(r.bucket)) : rows;
