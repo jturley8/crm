@@ -2296,7 +2296,7 @@ async function expensesView() {
   $('#main').onclick = guard(async ev => {
     const tb = ev.target.closest('.ptabs [data-tab]'); if (tb) return go(tb.dataset.tab);
     const t = ev.target.closest('[data-files],[data-edit],[data-del],[data-inv]'); if (!t) return; const d = t.dataset, y = scrollY, again = async () => { await expensesView(); requestAnimationFrame(() => scrollTo(0, y)); };
-    if (d.files) { const ex = rows.find(x => x.id == d.files); setTimeout(() => mountFiles($('#modalRoot')), 0); await modal('Files: ' + (ex.vendor || ex.category || 'expense'), [{ type: 'note', html: filesCard('expense', ex.id) }], {}, { submit: 'Done' }); return again(); }
+    if (d.files) { const ex = rows.find(x => x.id == d.files); const shut = modal('Files: ' + (ex.vendor || ex.category || 'expense'), [{ type: 'note', html: filesCard('expense', ex.id) }], {}, { submit: 'Done' }); mountFiles($('#modalRoot')); await shut; return again(); }
     if (d.inv) { const r = await post(`/expenses/${d.inv}/invoice`); toast(r.count > 1 ? `Draft invoice created with ${r.count} expenses for this client` : 'Draft invoice created'); location.hash = '#/invoice/' + r.id; return; }
     if (d.edit && await expenseForm(rows.find(x => x.id == d.edit))) return again();
     if (d.del && await confirmBox('Delete this expense?')) { await del('/expenses/' + d.del); return again(); }
