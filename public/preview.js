@@ -99,7 +99,7 @@
         + (i.paid - (i.written_off || 0) > 0 ? line('Paid', '−' + m(i.paid - (i.written_off || 0))) : '') + (i.credited ? line('Credited', '−' + m(i.credited)) : '') + (i.written_off ? line('Written off', '−' + m(i.written_off)) : '')
         + (draft || i.status === 'void' ? '' : `<div class="pkline tot"><span>${i.balance < 0 ? 'Refund due to client' : 'Left to pay'}</span><span>${m(Math.abs(i.balance))}</span></div>`) + '</div>'
         + (i.internal_notes ? `<h3>Private notes</h3><p style="white-space:pre-line">${esc(i.internal_notes)}</p>` : '')
-        + (hist.length ? `<h3>History</h3>${hist.map(([x, w]) => `<div class="pkhist"><span class="muted">${esc(fdate(String(x.at).slice(0, 10), L))}</span><span>${w}</span></div>`).join('')}` : '');
+        + (hist.length ? `<h3>History</h3>${hist.map(([x, w]) => `<div class="pkhist"><span class="muted">${esc(fdate(localDay(x.at), L))}</span><span>${w}</span></div>`).join('')}` : '');
     },
     async project(id) {
       const p = await get('/projects/' + id, true), L = p.locale, g = p.progress || {}, fixed = p.billing === 'fixed', edit = can('projects', 'edit'), todo = (p.tasks || []).filter(t => !+t.done);

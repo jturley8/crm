@@ -164,13 +164,14 @@ function sendInvoicePdf(res, inv) {
   if (y > 640 + OFF) { doc.addPage(); topBar(); y = 50; }
   y += 6;
   const line = (lab, val) => { doc.font(F.r).fontSize(10).fillColor(SOFT).text(lab, 330, y, { width: 110 }); doc.fillColor(INK).text(val, 440, y, { width: R - 450, align: 'right' }); y += 17; };
-  line(LO.labels.subtotal, money(inv.subtotal, cur, L));
+  const show = ctx.totalLines(inv, pays.length);
+  if (show.sub) line(LO.labels.subtotal, money(inv.subtotal, cur, L));
   if (inv.discount) line(ctx.discountLabel(inv), '-' + money(inv.discount, cur, L));
   if (inv.tax_rate) line(`${inv.tax_label} (${+inv.tax_rate}%)`, money(inv.tax, cur, L));
-  const grand = (lab, val) => { y += 4; doc.roundedRect(320, y - 6, R - 320, 30, 5).fill(TINT); doc.font(F.b).fontSize(11).fillColor(INK).text(lab, 332, y + 2, { width: 100 }); doc.fillColor(acc).fontSize(13).text(val, 430, y + 1, { width: R - 442, align: 'right' }); y += 38; };
+  const grand = (lab, val) => { y += 4; doc.roundedRect(320, y - 6, R - 320, 30, 5).fill(TINT); doc.font(F.b).fontSize(11).fillColor(INK).text(lab, 332, y + 4.5, { width: 100 }); doc.fillColor(acc).fontSize(13).text(val, 430, y + 3.5, { width: R - 442, align: 'right' }); y += 38; };
   if (isQuote || isCredit) grand(isCredit ? 'Total credited' : LO.labels.total, money(inv.total, cur, L));
   else {
-    line(LO.labels.total, money(inv.total, cur, L));
+    if (show.total) line(LO.labels.total, money(inv.total, cur, L));
     for (const p of pays) line(`${p.method === 'credit' ? 'Credit applied' : p.method === 'writeoff' ? 'Written off' : 'Paid'} ${fdate(p.date, L)}`, '-' + money(p.amount, cur, L));
     if (inv.credited > 0) line('Credited', '-' + money(inv.credited, cur, L));
     grand(LO.labels.balance_due, money(inv.balance, cur, L));

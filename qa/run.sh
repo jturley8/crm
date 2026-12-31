@@ -98,6 +98,7 @@ step contact-layout contact_layout.py
 step quotes-list quotes_list.py
 step work-lists work_lists.py
 step duplicate-line duplicate_line.py
+step invoice-layout invoice_layout.py
 step help help.py
 # the server's own log: a program error (a crash in a route, a bad query) fails the run even if every screen looked fine
 cp "$DIR/server.log" "${QA_SERVER_LOG:-/tmp/qa-server.log}" 2>/dev/null

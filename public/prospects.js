@@ -16,7 +16,7 @@ const PCOLS = L => {
     ['Sector', p => esc(p.sector), 'cards board'], ['City', p => esc(p.city), 'cards board'], ['Country', p => esc(p.country), '-'], ['Size', p => esc(p.size_note), 'cards'],
     ['Status', p => `${esc(pLabel(p.status))}${p.emails_sent ? `<div class="muted pl">${p.emails_sent} sent</div>` : ''}`, 'cards board'], ['Emails sent', p => p.emails_sent || '', '-'], ['Last contact', p => esc(fdate(p.last_contacted, L)), 'cards'],
     ['Follow up', p => `<span class="${p.overdue ? 'bad' : ''}">${esc(fdate(p.next_follow_up, L))}${p.overdue ? '<span class="pl"> overdue</span>' : ''}</span>`, 'cards board'],
-    ['Why', p => esc(p.fit_reason), '-'], ['Source', p => web(p.source_url), '-'], ['Added', p => esc(fdate(String(p.created_at || '').slice(0, 10), L)), '-']];
+    ['Why', p => esc(p.fit_reason), '-'], ['Source', p => web(p.source_url), '-'], ['Added', p => esc(fdate(localDay(p.created_at), L)), '-']];
 };
 async function prospectsView() {
   const rows = await get('/prospects'), edit = can('contacts', 'edit'), Q = qs(), C = PCOLS(S.default_locale), norm = v => String(v || '').trim().toLowerCase();

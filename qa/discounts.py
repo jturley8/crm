@@ -8,9 +8,9 @@ with sync_playwright() as p:
     pg.wait_for_selector('#shell:not(.hidden)'); pg.wait_for_timeout(400); pg.evaluate("document.querySelectorAll('#modalRoot > *').forEach(x=>x.remove())")
     cid=pg.evaluate("fetch('/api/contacts').then(r=>r.json()).then(j=>j[0].id)")
     iid=pg.evaluate("cid=>fetch('/api/invoices',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contact_id:cid,tax_rate:10,tax_label:'Tax',items:[{description:'A',qty:2,unit_price:10000},{description:'B',qty:1,unit_price:5000}]})}).then(r=>r.json()).then(j=>j.id)", cid)
-    pg.goto(B+f'#/invoice/{iid}'); pg.wait_for_selector('#rows .ld')
+    pg.goto(B+f'#/invoice/{iid}'); pg.wait_for_selector('#rows [data-reveal=ld]')
     r=pg.locator('#rows tr')
-    r.nth(0).locator('.ld').fill('25%'); r.nth(1).locator('.tx').uncheck(); pg.fill('#f_disc','10')
+    r.nth(0).locator('[data-reveal=ld]').click(); r.nth(0).locator('.ld').fill('25%'); r.nth(1).locator('.tx').uncheck(); pg.fill('#f_disc','10')
     t=pg.inner_text('#totals'); print(t.replace('\n',' | '))
     assert '$150.00' in r.nth(0).locator('.a').inner_text()
     assert 'Subtotal | $200.00' in t.replace('\n',' | ') and '−$10.00' in t and '$204.25' in t, t   # 200 − 10 = 190; tax on 150 − 7.50 = 142.50 → 14.25
