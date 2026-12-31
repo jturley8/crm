@@ -4,19 +4,19 @@
   const D = {
     style: 'modern', density: 'normal', paper: 'A4',
     top_bar: true, show_logo: true, show_company_details: true, show_company_tax_id: true, show_client_tax_id: true, show_status: true,
-    show_qty: true, show_rate: true, show_item_details: true, show_pay_buttons: true, show_bank: true, show_notes: true, show_terms: true, show_footer: true,
+    show_qty: true, show_rate: true, show_item_details: true, show_pay_buttons: true, show_bank: true, show_notes: true, show_terms: true, show_footer: true, show_project: false,
     titles: { invoice: 'Invoice', quote: 'Quote', credit: 'Credit note' },
-    labels: { billed_to: 'Billed to', issued: 'Issued', due: 'Due', description: 'Description', qty: 'Qty', rate: 'Rate', amount: 'Amount', subtotal: 'Subtotal', total: 'Total', balance_due: 'Balance due' },
+    labels: { billed_to: 'Billed to', issued: 'Issued', due: 'Due', project: 'Project', description: 'Description', qty: 'Qty', rate: 'Rate', amount: 'Amount', subtotal: 'Subtotal', total: 'Total', balance_due: 'Balance due' },
   };
   const SHOW = [['top_bar', 'Coloured bar at the top'], ['show_logo', 'Logo'], ['show_company_details', 'Your address and email'], ['show_company_tax_id', 'Your tax ID'], ['show_client_tax_id', 'Client tax ID'], ['show_status', 'PAID / OVERDUE stamp'],
-    ['show_qty', 'Quantity column'], ['show_rate', 'Rate column'], ['show_item_details', 'Line item details'], ['show_pay_buttons', 'Pay online buttons'], ['show_bank', 'Bank transfer details'], ['show_notes', 'Notes'], ['show_terms', 'Terms'], ['show_footer', 'Footer message']];
-  const WORDS = { titles: [['invoice', 'Invoice title'], ['quote', 'Quote title'], ['credit', 'Credit note title']], labels: [['billed_to', 'Billed to'], ['issued', 'Issued'], ['due', 'Due'], ['description', 'Description column'], ['qty', 'Quantity column'], ['rate', 'Rate column'], ['amount', 'Amount column'], ['subtotal', 'Subtotal'], ['total', 'Total'], ['balance_due', 'Balance due']] };
+    ['show_qty', 'Quantity column'], ['show_rate', 'Rate column'], ['show_item_details', 'Line item details'], ['show_pay_buttons', 'Pay online buttons'], ['show_bank', 'Bank transfer details'], ['show_notes', 'Notes'], ['show_terms', 'Terms'], ['show_footer', 'Footer message'], ['show_project', 'Project name (also on the page your client sees)']];
+  const WORDS = { titles: [['invoice', 'Invoice title'], ['quote', 'Quote title'], ['credit', 'Credit note title']], labels: [['billed_to', 'Billed to'], ['issued', 'Issued'], ['due', 'Due'], ['project', 'Project'], ['description', 'Description column'], ['qty', 'Quantity column'], ['rate', 'Rate column'], ['amount', 'Amount column'], ['subtotal', 'Subtotal'], ['total', 'Total'], ['balance_due', 'Balance due']] };
   const parse = c => { let o = {}; try { o = JSON.parse(c.invoice_layout || '{}'); } catch { /* standard layout */ } return o; };
   const val = (o, k, g) => g ? (o[g] && o[g][k] != null ? o[g][k] : D[g][k]) : (o[k] != null ? o[k] : D[k]);
 
   window.layoutCard = c => {
     const o = parse(c), sel = (k, opts) => `<div class="field"><label>${opts.label}</label><select data-ly="${k}">${opts.o.map(([v, l]) => `<option value="${v}" ${val(o, k) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
-    return `<div class="card" id="lyCard"><h3>Invoice layout</h3><p class="muted">Choose what appears on this company's invoice, quote and credit note PDFs, and how it is worded. Preview shows a sample using what is on screen, before you save.</p>
+    return `<div class="card" id="lyCard"><h3>Invoice layout</h3><p class="muted">Choose what appears on this company's invoices, quotes and credit notes, and how it is worded. Preview shows a sample using what is on screen, before you save.</p>
       <div class="two">${sel('style', { label: 'Look', o: [['modern', 'Modern (accent colour, tinted bands)'], ['minimal', 'Minimal (black and white)']] })}${sel('density', { label: 'Spacing', o: [['normal', 'Normal'], ['compact', 'Compact (more lines per page)']] })}</div>
       <div class="two">${sel('paper', { label: 'Paper size', o: [['A4', 'A4'], ['LETTER', 'US Letter']] })}<div></div></div>
       <h4>Show</h4><div class="lygrid">${SHOW.map(([k, l]) => `<label class="chk"><input type="checkbox" data-ly="${k}" ${val(o, k) ? 'checked' : ''}> ${l}</label>`).join('')}</div>

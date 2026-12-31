@@ -175,7 +175,7 @@ api.post('/quotes/:id/email', wrap(async (req, res) => {
 
 // public quote page: the client reads it and accepts or declines
 function renderQuotePage(q, { done, error, admin } = {}) {
-  const co = getCompany(q.company_id), L = q.locale, cur = q.currency, acc = hexOk(co.accent) ? co.accent : '#3b6cf6';
+  const co = getCompany(q.company_id), LO = ctx.layoutOf(co), L = q.locale, cur = q.currency, acc = hexOk(co.accent) ? co.accent : '#3b6cf6';
   const items = db.prepare('SELECT * FROM quote_items WHERE quote_id=? ORDER BY sort,id').all(q.id);
   const c = billTo(q.contact_id);
   const badge = q.display_status.toUpperCase();
@@ -186,7 +186,7 @@ ${done === 'accepted' ? '<div class="note ok noprint">Thank you — the quote ha
 ${done === 'declined' ? '<div class="note warn noprint">The quote has been declined. Thank you for letting us know.</div>' : ''}
 ${error ? `<div class="note warn noprint">${esc(error)}</div>` : ''}
 <div class="top"><div>${co.logo ? `<img src="/logo/${co.id}?v=${co.logo_v}" alt="${esc(co.name)}" style="max-height:70px;max-width:240px;display:block;margin-bottom:8px">` : `<h1>${esc(co.name)}</h1>`}<div class="muted" style="white-space:pre-line">${co.logo ? '<b>' + esc(co.name) + '</b>\n' : ''}${esc(co.address)}${co.email ? '\n' + esc(co.email) : ''}${co.tax_id ? '\nTax ID: ' + esc(co.tax_id) : ''}</div></div>
-<div class="r"><h1>QUOTE</h1><div><b>${esc(q.number)}</b> <span class="badge ${badge}">${badge}</span></div><div class="muted">Issued ${esc(fdate(q.issue_date, L))}<br>Valid until ${esc(fdate(q.valid_until, L))}</div></div></div>
+<div class="r"><h1>QUOTE</h1><div><b>${esc(q.number)}</b> <span class="badge ${badge}">${badge}</span></div><div class="muted">Issued ${esc(fdate(q.issue_date, L))}<br>Valid until ${esc(fdate(q.valid_until, L))}${LO.show_project && ctx.projectName(q.project_id) ? `<br>${esc(LO.labels.project)}: ${esc(ctx.projectName(q.project_id))}` : ''}</div></div></div>
 <div style="margin-top:26px"><div class="muted">Prepared for</div><b>${esc(c.company || c.name)}</b>${c.company ? '<br>' + esc(c.name) : ''}<div style="white-space:pre-line">${esc(c.address)}</div></div>
 <table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
 ${items.map(i => `<tr><td>${esc(i.description)}${ctx.lineNote(i, q, cur, L) ? `<div class="ldet">${esc(ctx.lineNote(i, q, cur, L))}</div>` : ''}${i.details ? `<div class="ldet rt">${ctx.RT.html(i.details)}</div>` : ''}</td><td class="r">${+i.qty}</td><td class="r">${money(i.unit_price, cur, L)}</td><td class="r">${money(ctx.lineNet(i.qty, i.unit_price, i.disc_pct, i.disc_amt), cur, L)}</td></tr>`).join('')}</tbody></table>

@@ -80,7 +80,7 @@ api.delete('/credit-notes/:id', wrap((req, res) => {
   db.prepare('DELETE FROM credit_notes WHERE id=?').run(c.id); logEvent(c.invoice_id, 'credit_removed', c.number); resync(c.invoice_id); res.json({ ok: true });
 }));
 api.get('/credit-notes/:id/pdf', wrap((req, res) => { const c = creditOut(req.params.id); if (!c) throw bad('Not found', 404); sendInvoicePdf(res, creditAsDoc(c)); }));
-function creditAsDoc(c) { return { ...c, kind: 'credit', issue_date: c.date, due_date: c.date, status: 'credit', display_status: 'credit', notes: [c.reason && 'Reason: ' + c.reason, c.notes].filter(Boolean).join('\n'), balance: 0, paid: 0 }; }
+function creditAsDoc(c) { return { ...c, project_id: db.prepare('SELECT project_id FROM invoices WHERE id=?').get(c.invoice_id)?.project_id || null, kind: 'credit', issue_date: c.date, due_date: c.date, status: 'credit', display_status: 'credit', notes: [c.reason && 'Reason: ' + c.reason, c.notes].filter(Boolean).join('\n'), balance: 0, paid: 0 }; }
 api.post('/credit-notes/:id/email', wrap(async (req, res) => {
   const c = creditOut(req.params.id); if (!c) throw bad('Not found', 404);
   if (!mailOk(c.company_id)) throw bad('Email is not set up for this company');
@@ -95,6 +95,7 @@ api.post('/credit-notes/:id/email', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+const projectName = id => id ? db.prepare('SELECT name FROM projects WHERE id=?').get(id)?.name || '' : '';
 function sendInvoicePdf(res, inv) {
   const isQuote = inv.kind === 'quote', isCredit = inv.kind === 'credit';
   const co = getCompany(inv.company_id), LO = layoutOf(co, inv._layout), label = LO.titles[isQuote ? 'quote' : isCredit ? 'credit' : 'invoice'], L = inv.locale, cur = inv.currency;
@@ -103,7 +104,7 @@ function sendInvoicePdf(res, inv) {
   const c = inv._billTo || billTo(inv.contact_id);
   const pays = inv._pays || (isQuote || isCredit ? [] : db.prepare('SELECT * FROM payments WHERE invoice_id=? ORDER BY date').all(inv.id));
   const doc = new PDFDocument({ size: LO.paper, layout: 'portrait', margin: 50, info: { Title: `${label} ${inv.number}`, Author: co.name } });
-  const F = setupFonts(doc, co.name, co.address, co.invoice_footer, co.terms_text, co.late_fee_label, c.name, c.company, c.address, inv.notes, inv.tax_label, items.map(i => i.description + ' ' + (i.details || '')).join(' '), co['bank_' + cur]);
+  const F = setupFonts(doc, co.name, projectName(inv.project_id), co.address, co.invoice_footer, co.terms_text, co.late_fee_label, c.name, c.company, c.address, inv.notes, inv.tax_label, items.map(i => i.description + ' ' + (i.details || '')).join(' '), co['bank_' + cur]);
   if (res.setHeader) { res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `inline; filename="${inv.number.replace(/[^\w.-]/g, '_')}.pdf"`); }
   doc.pipe(res);
   const W = doc.page.width - 100, R = 50 + W, INK = '#1c2330', SOFT = '#667085', HAIR = '#e6e9f0';
@@ -138,11 +139,14 @@ function sendInvoicePdf(res, inv) {
   doc.font(F.r).fontSize(10).fillColor(INK).text(fdate(inv.issue_date, L), 270, fy + 13, { width: 80 });
   if (isCredit) doc.font(F.r).fontSize(8.5).fillColor(SOFT).text('Against ' + inv.invoice_number, 270, fy + 28, { width: 110 });
   else { cap(isQuote ? 'Valid until' : LO.labels.due, 355, 80); doc.font(F.r).fontSize(10).fillColor(INK).text(fdate(inv.due_date, L), 355, fy + 13, { width: 80 }); }
+  // the project's name, when this company shows it
+  const proj = LO.show_project ? inv._project || projectName(inv.project_id) : ''; let projEnd = 0;
+  if (proj) { const top = fy + (isCredit ? 44 : 32); doc.font(F.b).fontSize(7.5).fillColor(SOFT).text(LO.labels.project.toUpperCase(), 270, top, { width: 165, characterSpacing: 1 }); doc.font(F.r).fontSize(10).fillColor(INK).text(proj, 270, top + 12, { width: 165, height: 26, ellipsis: true }); projEnd = Math.min(doc.y, top + 38); }
   const amtLabel = isQuote ? LO.labels.total : isCredit ? 'Credit' : inv.balance > 0 ? 'Amount due' : LO.labels.total;
   const amtVal = isQuote || isCredit || inv.balance <= 0 ? inv.total : inv.balance;
   cap(amtLabel, 440, R - 440, 'right');
   doc.font(F.b).fontSize(15).fillColor(acc).text(money(amtVal, cur, L), 440, fy + 11, { width: R - 440, align: 'right' });
-  y = Math.max(leftEnd, fy + 40) + 22;
+  y = Math.max(leftEnd, fy + 40, projEnd) + 22;
   const hdr = () => {
     doc.roundedRect(50, y - 6, W, 22, 4).fill(TINT);
     doc.font(F.b).fontSize(7.5).fillColor(SOFT);
@@ -204,7 +208,7 @@ api.get('/companies/:id/layout-preview.pdf', wrap((req, res) => {       // a sam
   let draft; if (req.query.l) { try { draft = JSON.parse(String(req.query.l).slice(0, 6000)); } catch { throw bad('The layout could not be read'); } }
   const items = [{ description: 'Website design', details: 'Homepage and three inner pages', qty: 1, unit_price: 240000 }, { description: 'Consulting', details: '', qty: 6.5, unit_price: 15000 }, { description: 'Hosting (annual)', details: 'Includes backups and SSL', qty: 1, unit_price: 18000 }];
   const subtotal = items.reduce((a, i) => a + lineAmt(i.qty, i.unit_price), 0), rate = 10, tax = rnd(subtotal * rate / 100), total = subtotal + tax;
-  sendInvoicePdf(res, { kind: 'invoice', id: 0, number: `${co.invoice_prefix || 'INV-'}1001`, company_id: co.id, locale: 'en-US', currency: 'USD', issue_date: today(), due_date: today(), status: 'sent', display_status: 'sent', subtotal, tax_rate: rate, tax_label: 'Tax', tax, total, paid: 0, balance: total, notes: 'Sample invoice: this is how your layout looks.', token: 'preview',
+  sendInvoicePdf(res, { kind: 'invoice', id: 0, number: `${co.invoice_prefix || 'INV-'}1001`, company_id: co.id, locale: 'en-US', currency: 'USD', issue_date: today(), due_date: today(), status: 'sent', display_status: 'sent', subtotal, tax_rate: rate, tax_label: 'Tax', tax, total, paid: 0, balance: total, notes: 'Sample invoice: this is how your layout looks.', token: 'preview', _project: 'Office move',
     _layout: draft ? layoutClean(draft) : layoutOf(co), _items: items, _pays: [], _billTo: { name: 'Sample Client', company: 'Example Co', address: '12 Market Street\nSpringfield', tax_id: 'TAX-0000' } });
 }));
 app.get('/pay/:token/pdf', wrap((req, res) => {
@@ -225,7 +229,7 @@ api.post('/invoices/preview.pdf', wrap((req, res) => {
   const co = base ? base.company_id : +b.company_id || c.company_id;
   const inv = { ...(base || { id: 0, kind: 'invoice', status: 'draft', display_status: 'draft', token: '', number: 'Draft' }), kind: 'invoice', company_id: co, contact_id, locale: c.locale, currency: String(b.currency || (base && base.currency) || c.currency),
     number: String(b.number || (base && base.number) || 'Draft').slice(0, 40), issue_date: ISO_D.test(b.issue_date) ? b.issue_date : (base ? base.issue_date : today()), due_date: ISO_D.test(b.due_date) ? b.due_date : (base ? base.due_date : today()),
-    tax_label: String(b.tax_label || 'Tax').slice(0, 40), tax_rate, discount_pct: +b.discount_pct || 0, discount_amt: +b.discount_amt || 0, notes: String(b.notes || '').slice(0, 5000), deposit: +b.deposit || 0,
+    tax_label: String(b.tax_label || 'Tax').slice(0, 40), tax_rate, discount_pct: +b.discount_pct || 0, discount_amt: +b.discount_amt || 0, project_id: 'project_id' in b ? db.prepare('SELECT id FROM projects WHERE id=? AND contact_id=?').get(+b.project_id || 0, contact_id)?.id || null : base ? base.project_id : null, notes: String(b.notes || '').slice(0, 5000), deposit: +b.deposit || 0,
     ...t, paid, credited, balance: t.total - paid - credited, _items: items };
   if (!base) inv._pays = [];
   sendInvoicePdf(res, inv);
@@ -234,6 +238,6 @@ const ISO_D = /^\d{4}-\d{2}-\d{2}$/;
 api.get('/invoices/:id/pdf', wrap((req, res) => { const inv = getInvoiceBy('id', req.params.id); if (!inv) throw bad('Not found', 404); sendInvoicePdf(res, inv); }));
 
 Object.assign(ctx, {
-  PDFDocument, creditTotals, sendInvoicePdf, setupFonts
+  PDFDocument, creditTotals, projectName, sendInvoicePdf, setupFonts
 });
 };
