@@ -944,12 +944,12 @@ td.bad{color:var(--danger)}
 }
 .numprev{margin:6px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
 /* Invoice editor: compact header, lines first */
-.invgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
+.invgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 14px}
+.invhead .invgrid:first-child>.field{margin-bottom:8px}.invhead :is(input:not([type=checkbox]),select){height:44px;box-sizing:border-box}
 .invmore{margin-top:4px;border-top:1px solid var(--border);padding-top:10px}.invmore>summary{cursor:pointer;font-weight:600;padding:4px 0 8px}.invmore[open]>summary{margin-bottom:6px}
 .lineact{white-space:nowrap;text-align:right}.lineact .btn{padding:2px 7px;min-height:0}
 table.items td.a{vertical-align:top;padding-top:16px}
 #main:has(.savebar){padding-bottom:80px}
-@media (max-width:900px){.invgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:700px){
   .invgrid{grid-template-columns:1fr}
   table.items thead{display:none}
@@ -971,7 +971,7 @@ table.items td.a{vertical-align:top;padding-top:16px}
 .lineopts .lt{display:flex;gap:5px;align-items:center;font-size:13px;color:var(--muted);margin:0;white-space:nowrap}
 .lineopts .lt[hidden]{display:none}
 .lineopts .lt input{width:auto;margin:0}
-.docdisc{max-width:260px;margin-left:auto}
+.docdisc{max-width:300px;margin-left:auto}
 
 /* prepaid hours */
 .blkmeta{margin:-2px 0 10px;font-size:13px}
@@ -1787,3 +1787,17 @@ table.flist .why{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:ver
 .fuact{display:flex;gap:6px;align-items:center;flex:none}.fuact summary::after{display:none!important}
 @media (max-width:640px){.task.fu{flex-wrap:wrap}.task.fu>span{flex:1 1 calc(100% - 40px)}.fuact{padding-left:28px}.fuact .btn{min-height:40px}}
 @media (max-width:640px){.lineact .btn{min-width:44px;min-height:40px;font-size:16px}}
+/* invoice and quote editor: a line's note and discount show once used */
+#rows textarea.n{margin-top:6px}
+#rows :is(textarea.n,.ld):placeholder-shown:not(.open):not(:focus){display:none}
+#rows .ld:placeholder-shown:not(.open):not(:focus)~.ldl,#rows .ld:is(.open,:focus,:not(:placeholder-shown))~[data-show=ld],#rows textarea.n:is(.open,:focus,:not(:placeholder-shown))~.lineopts [data-show=n],#rows .ld:disabled~[data-show]{display:none}
+.lineopts{min-height:26px;gap:14px}.lineopts .linkb{font-size:13.5px;text-decoration:none}.lineopts .linkb:hover{text-decoration:underline}.lineopts .ldl{font-size:13px;margin-left:-6px}
+table.items td.lineact{vertical-align:top;padding-top:12px}
+.docfoot{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:8px 32px;margin-top:18px}.docfoot .field:last-child{margin-bottom:0}
+.docside{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;align-items:start;margin-top:24px}.docside>*{margin:0!important}.docside .timeline{margin:0}
+@media (min-width:1360px){body:has(#lpvToggle) #preview{display:none}}@media (max-width:1359px){#lpvToggle{display:none!important}}
+@media (max-width:760px){.docfoot{grid-template-columns:minmax(0,1fr)}.docdisc,.docfoot .totals{max-width:none;width:auto}.lineopts .linkb{min-height:36px}}
+.docfoot~.savebar{max-width:none}
+@media (min-width:701px){.invgrid.wideclient>.field:has(#f_contact){grid-column:span 2}}@media (max-width:700px){table.items td.lineact{padding-top:0}}
+.bar.rechead{justify-content:flex-end}
+body.withlpv .docfoot{grid-template-columns:minmax(0,1fr) 230px;gap:8px 20px}

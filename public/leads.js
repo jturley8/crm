@@ -172,12 +172,12 @@ const tlFilter = () => { const f = getPref('tlFilter', 'all'); return TL_FILTERS
 const tlKind = a => a.type === 'email' ? 'email' : a.type === 'system' ? 'system' : 'notes';
 function moneyItem(m, L) {
   return `<div class="note tlm ${m.good ? 'good' : ''}" data-kind="money"><span class="dot"></span><div class="nb"><div class="nh"><span class="badge ty-${esc(m.kind)}">${esc(m.label)}</span></div>
-    <div class="nt"><a href="${esc(m.href)}">${esc(m.text)}</a></div><div class="nm muted">${esc(fdate(String(m.at).slice(0, 10), L))}${m.by ? ' · ' + esc(m.by) : ''}</div></div></div>`;
+    <div class="nt"><a href="${esc(m.href)}">${esc(m.text)}</a></div><div class="nm muted">${esc(fdate(localDay(m.at), L))}${m.by ? ' · ' + esc(m.by) : ''}</div></div></div>`;
 }
 function timelineHtml(notes, money, t, L, parent, o) {
   const tag = (html, kind) => html.replace(/^<div /, `<div data-kind="${kind}" `);
   const pinned = notes.filter(a => +a.pinned), rest = notes.filter(a => !+a.pinned);
-  const items = [...rest.map(a => ({ d: String(a.date || ''), html: tag(noteItem(a, t, L, parent, o), tlKind(a)) })), ...(money || []).map(m => ({ d: String(m.at || '').slice(0, 10), html: moneyItem(m, L), money: true }))];
+  const items = [...rest.map(a => ({ d: String(a.date || ''), html: tag(noteItem(a, t, L, parent, o), tlKind(a)) })), ...(money || []).map(m => ({ d: localDay(m.at), html: moneyItem(m, L), money: true }))];
   items.sort((x, y) => y.d.localeCompare(x.d) || (x.money === y.money ? 0 : x.money ? 1 : -1));
   return [...pinned.map(a => tag(noteItem(a, t, L, parent, o), tlKind(a))), ...items.map(x => x.html)].join('');
 }
