@@ -1790,7 +1790,7 @@ table.flist .why{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:ver
 /* invoice and quote editor: a line's note and discount show once used */
 #rows textarea.n{margin-top:6px}
 #rows :is(textarea.n,.ld):placeholder-shown:not(.open):not(:focus){display:none}
-#rows .ld:placeholder-shown:not(.open):not(:focus)~.ldl,#rows .ld:is(.open,:focus,:not(:placeholder-shown))~[data-show=ld],#rows textarea.n:is(.open,:focus,:not(:placeholder-shown))~.lineopts [data-show=n],#rows .ld:disabled~[data-show]{display:none}
+#rows .ld:placeholder-shown:not(.open):not(:focus)~.ldl,#rows .ld:is(.open,:focus,:not(:placeholder-shown))~[data-reveal=ld],#rows textarea.n:is(.open,:focus,:not(:placeholder-shown))~.lineopts [data-reveal=n],#rows .ld:disabled~[data-reveal]{display:none}
 .lineopts{min-height:26px;gap:14px}.lineopts .linkb{font-size:13.5px;text-decoration:none}.lineopts .linkb:hover{text-decoration:underline}.lineopts .ldl{font-size:13px;margin-left:-6px}
 table.items td.lineact{vertical-align:top;padding-top:12px}
 .docfoot{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:8px 32px;margin-top:18px}.docfoot .field:last-child{margin-bottom:0}
