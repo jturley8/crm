@@ -22,7 +22,7 @@ with sync_playwright() as p:
         L=[b.strip() for b in pg.locator('#main > .bar .btn:visible').all_inner_texts() if len(b.strip())>1]; assert L==['Preview','Share','More','Send '+kind],L
         pg.evaluate("document.querySelector('.invmore').open=true"); pg.fill('#f_tax','10'); ok(200); t=pg.inner_text('#totals'); assert 'Subtotal' in t and 'Total' in t; pg.fill('#f_tax','0'); pg.click('#save'); ok(1000)
         if kind=='invoice':
-            pg.click('#lpvToggle'); pg.wait_for_selector('#livepv iframe'); assert pg.inner_text('#lpvToggle')=='Hide preview'; pg.click('#lpvToggle'); ok(300); assert pg.locator('#livepv').count()==0
+            pg.click('#lpvToggle'); pg.wait_for_selector('#livepv iframe'); ok(300); assert pg.evaluate("document.querySelector('#totals').getBoundingClientRect().right<=document.querySelector('#livepv').getBoundingClientRect().left"),'totals clear of the preview'; assert pg.inner_text('#lpvToggle')=='Hide preview'; pg.click('#lpvToggle'); ok(300); assert pg.locator('#livepv').count()==0
             pg.set_viewport_size({'width':1100,'height':900}); ok(300); assert pg.locator('#preview').is_visible() and not pg.locator('#lpvToggle').is_visible(); pg.set_viewport_size({'width':1440,'height':1000}); inv=d
     api('POST',f'/invoices/{inv}/status',{'status':'sent'}); tok=api('GET',f'/invoices/{inv}')['token']; page=lambda: pg.evaluate("t=>fetch('/pay/'+t).then(r=>r.text()).then(h=>new DOMParser().parseFromString(h,'text/html').querySelector('.tot').textContent.replace(/\\s+/g,' ').trim())",tok)
     assert page()=='Balance due$51.65',page(); api('POST',f'/invoices/{inv}/payments',{'amount':1000,'method':'bank'}); t=page(); assert 'Total$51.65' in t and 'Subtotal' not in t and '$41.65' in t,t
