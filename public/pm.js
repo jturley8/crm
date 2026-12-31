@@ -28,7 +28,7 @@ function pmTaskLi(t, L, edit, first, last) {
     (+t.estimate_hours || +t.hours) && `${pmHours(t.hours)}${+t.estimate_hours ? ' / ' + pmHours(t.estimate_hours) : ''} h`
   ].filter(Boolean).join(' · ');
   return `<li class="pmtask ${+t.done ? 'done' : ''}" data-tid="${t.id}"><input type="checkbox" data-tdone="${t.id}" ${+t.done ? 'checked' : ''} ${edit ? '' : 'disabled'} aria-label="Done: ${esc(t.title)}">
-    <span class="pmt"><span class="pmtt">${esc(t.title)}</span>${meta ? `<small class="muted">${meta}</small>` : ''}${t.notes ? `<small class="muted pmnote">${esc(t.notes)}</small>` : ''}</span>
+    <span class="pmt"><span class="pmtt">${esc(t.title)}</span>${meta ? `<small class="muted">${meta}</small>` : ''}${t.notes ? `<small class="muted pmnote rt">${RT.html(t.notes)}</small>` : ''}</span>
     ${edit ? `<span class="pmact">${+t.done ? '' : `<button type="button" class="btn sm ghost" data-tmove="-1" ${first ? 'disabled' : ''} aria-label="Move up">↑</button><button type="button" class="btn sm ghost" data-tmove="1" ${last ? 'disabled' : ''} aria-label="Move down">↓</button>`}<button type="button" class="btn sm ghost" data-tedit="${t.id}" aria-label="Edit task">Edit</button></span>` : ''}</li>`;
 }
 function pmTasksCard(p) {
@@ -58,7 +58,7 @@ function wirePm(p, again) {
     }
     if (ed) {
       const t = p.tasks.find(x => x.id == ed.dataset.tedit);
-      const v = await modal('Edit task', [{ name: 'title', label: 'Task' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'estimate_hours', label: 'Estimated hours', type: 'number', step: '0.25' }, { name: 'notes', label: 'Notes', type: 'textarea' }, { name: 'remove', label: 'Delete this task (time logged against it is kept)', type: 'checkbox' }], t);
+      const v = await modal('Edit task', [{ name: 'title', label: 'Task' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'estimate_hours', label: 'Estimated hours', type: 'number', step: '0.25' }, { name: 'notes', label: 'Notes', type: 'textarea', fmt: 1 }, { name: 'remove', label: 'Delete this task (time logged against it is kept)', type: 'checkbox' }], t);
       if (!v) return;
       if (v.remove) { if (await confirmBox(`Delete the task "${t.title}"?`)) { await del(`/projects/${id}/tasks/${t.id}`); toast('Task deleted'); await again(); } return; }
       const { remove, ...body } = v; void remove; await put(`/projects/${id}/tasks/${t.id}`, body); await again();

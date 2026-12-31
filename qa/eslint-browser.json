@@ -33,6 +33,8 @@
   "eqeqeq": "off"
  },
  "globals": {
-  "vwMode": "readonly"
+  "vwMode": "readonly",
+  "RT": "readonly",
+  "RTE": "readonly"
  }
 }

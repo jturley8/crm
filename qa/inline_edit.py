@@ -28,7 +28,7 @@ with sync_playwright() as p:
     pg.goto(B+f"#/organization/{ids['o']}"); pg.wait_for_selector('.kv[data-ie-url]', state='attached'); pg.wait_for_timeout(400)
     pg.click('[data-addf]:has-text("website")'); pg.fill('.ie[data-ie=website] input','ieorg.example'); pg.keyboard.press('Enter'); pg.wait_for_timeout(900)
     assert api(f"/organizations/{ids['o']}")['website']=='ieorg.example'
-    pg.click('[data-addf]:has-text("notes")'); pg.fill('.ie[data-ie=notes] textarea','Line one\nLine two'); pg.click('#main h1'); pg.wait_for_timeout(500)
+    pg.click('[data-addf]:has-text("notes")'); pg.fill('.ie[data-ie=notes] .rte-ed','Line one\nLine two'); pg.click('#main h1'); pg.wait_for_timeout(500)
     assert api(f"/organizations/{ids['o']}")['notes']=='Line one\nLine two'
     pg.screenshot(path='/tmp/ie.png')
     print('ERRS',errs); assert not errs

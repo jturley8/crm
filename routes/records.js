@@ -203,7 +203,7 @@ api.get('/contacts', wrap((req, res) => { const co = scope(req); res.json(db.pre
   (SELECT COUNT(*) FROM projects WHERE contact_id=c.id AND status IN ('active','proposed')) AS open_projects
   FROM contacts c WHERE (? IS NULL OR c.company_id=?) ORDER BY LOWER(COALESCE(NULLIF(c.company,''),c.name))`).all(co, co).map(hideNotes(req))); }));
 // what the Contacts lists show beside each person and organization: owed, not billed yet, last contact and next step (the same rules as clientSummary, for everyone at once)
-const lead1 = t => String(t || '').split('\n')[0].slice(0, 120), subj = a => a.type === 'email' ? (/^Subject: (.*)$/m.exec(a.text) || [])[1] || '' : lead1(a.text);
+const lead1 = t => ctx.RT.first(t).slice(0, 120), subj = a => a.type === 'email' ? (/^Subject: (.*)$/m.exec(a.text) || [])[1] || '' : lead1(a.text);
 api.get('/contacts/glance', wrap((req, res) => {
   const u = authUser(req), co = scope(req), who = new Map(db.prepare('SELECT id, organization_id, currency FROM contacts WHERE (? IS NULL OR company_id=?)').all(co, co).map(c => [c.id, c])), people = {}, orgs = {};
   const at = (box, id) => box[id] ??= { owes: {}, overdue: {}, hours: 0, unbilled: {}, last: null, next: null };
@@ -305,7 +305,7 @@ function vcardOf(c, pts = ctx.pointsOf('contact', c.id), uid = 'crm-contact-') {
   if (street || c.city || c.region || c.postcode) L.push(`ADR;TYPE=WORK:;;${vEsc(street)};${vEsc(c.city)};${vEsc(c.region)};${vEsc(c.postcode)};${vEsc(c.country && c.country !== 'other' ? c.country : '')}`);
   else if (c.address) L.push(`ADR;TYPE=WORK:;;${vEsc(String(c.address).replace(/\r?\n/g, ', '))};;;;`);
   extraAdr(L, pts);
-  if (c.notes) L.push(`NOTE:${vEsc(c.notes)}`);
+  if (c.notes) L.push(`NOTE:${vEsc(ctx.RT.plain(c.notes))}`);
   L.push('END:VCARD'); return L.map(vFold).join('\r\n');
 }
 const vcardFile = (res, name, cards) => { res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(cards.map(c => vcardOf(c)).join('\r\n') + '\r\n'); };
@@ -319,7 +319,7 @@ function vcardOfOrg(o) {          // an organization as a company card (shows as
   else if (o.address) L.push(`ADR;TYPE=WORK:;;${vEsc(String(o.address).replace(/\r?\n/g, ', '))};;;;`);
   extraAdr(L, opts);
   if (o.website) L.push(`URL:${vEsc(o.website)}`);
-  if (o.notes) L.push(`NOTE:${vEsc(o.notes)}`);
+  if (o.notes) L.push(`NOTE:${vEsc(ctx.RT.plain(o.notes))}`);
   L.push('END:VCARD'); return L.map(vFold).join('\r\n');
 }
 api.get('/organizations/:id/vcard.vcf', wrap((req, res) => { const o = db.prepare('SELECT * FROM organizations WHERE id=?').get(req.params.id); if (!o) throw bad('Not found', 404); res.set({ 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${o.name.replace(/[^\w.-]+/g, '_')}.vcf"` }); res.send(vcardOfOrg(o) + '\r\n'); }));
@@ -387,9 +387,9 @@ function clientSummary(c, u) {
   }
   if (can(u, 'contacts')) {
     const last = db.prepare(`SELECT date, type, text FROM activities WHERE contact_id=? AND type IN ('call','email','meeting') AND date<=date('now','+1 day') ORDER BY date DESC, id DESC LIMIT 1`).get(c.id);
-    if (last) out.last_contact = { ...last, text: last.type === 'email' ? (/^Subject: (.*)$/m.exec(last.text) || [])[1] || '' : String(last.text || '').split('\n')[0].slice(0, 120) };
+    if (last) out.last_contact = { ...last, text: last.type === 'email' ? (/^Subject: (.*)$/m.exec(last.text) || [])[1] || '' : ctx.RT.first(last.text).slice(0, 120) };
     const next = db.prepare("SELECT id, due_date, text FROM activities WHERE contact_id=? AND done=0 AND due_date<>'' ORDER BY due_date LIMIT 1").get(c.id);
-    if (next) out.next_follow_up = { ...next, text: String(next.text || '').split('\n')[0].slice(0, 120) };
+    if (next) out.next_follow_up = { ...next, text: ctx.RT.first(next.text).slice(0, 120) };
   }
   return out;
 }

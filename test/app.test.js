@@ -547,7 +547,7 @@ describe('HTML emails', () => {
     assert.match(raw, /multipart\/alternative/); assert.match(raw, /text\/plain/); assert.match(raw, /text\/html/);
     const html = raw.slice(raw.indexOf('<!doctype html>'), raw.indexOf('</html>'));
     assert.ok(html.includes('&lt;script&gt;') && !html.includes('<script>'), 'user text is escaped');
-    assert.ok(html.includes('View and pay invoice') && html.includes('/pay/'), 'has the button'); assert.equal((html.match(/<p /g) || []).length, 2, 'blank line = new paragraph');
+    assert.ok(html.includes('View and pay invoice') && html.includes('/pay/'), 'has the button'); assert.equal((html.match(/<div style="margin:0 0 16px">/g) || []).length, 2, 'blank line = new paragraph');
     await api.put('/companies/' + co, { email_html: 0 });
     assert.equal((await send('Plain only')).status, 200);
     const raw2 = qp(T.smtp.messages.at(-1).raw); assert.doesNotMatch(raw2, /text\/html/); assert.match(raw2, /Plain only/);

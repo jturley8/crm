@@ -12,18 +12,18 @@ const ie = (field, raw, { type = 'text', show = '', opts = null, cur = '', label
     if (t === 'money') return esc(money(+v, el.dataset.cur || 'USD')) + (el.dataset.ie === 'rate' ? '/h' : '');
     if (t === 'select') { const o = JSON.parse(el.dataset.opts || '[]').find(x => String(x[0]) === String(v)); return esc(o ? o[1] : v); }
     if (t === 'days') return esc(v + (+v === 1 ? ' day' : ' days'));
-    return esc(v);
+    return t === 'textarea' ? `<div class="rt">${RT.html(v)}</div>` : esc(v);
   };
   function open(el) {
     if (el.classList.contains('editing') || !el.closest('[data-ie-url]')) return;      // read-only for people who can't edit
     const t = el.dataset.type, raw = el.dataset.raw, before = el.innerHTML;
     let inp;
     if (t === 'select') { inp = document.createElement('select'); for (const [v, l] of JSON.parse(el.dataset.opts || '[]')) { const o = document.createElement('option'); o.value = v; o.textContent = l; o.selected = String(v) === raw; inp.append(o); } }
-    else if (t === 'textarea') { inp = document.createElement('textarea'); inp.rows = Math.min(8, Math.max(3, raw.split('\n').length + 1)); inp.value = raw; }
+    else if (t === 'textarea') { inp = document.createElement('textarea'); inp.rows = Math.min(8, Math.max(3, raw.split('\n').length + 1)); inp.value = raw; inp.dataset.fmt = ''; }
     else { inp = document.createElement('input'); inp.type = t === 'days' ? 'number' : 'text'; if (t === 'money') { inp.inputMode = 'decimal'; inp.value = raw === '' ? '' : major(+raw); } else inp.value = raw; if (t === 'days') { inp.min = 0; inp.max = 365; } }
     inp.className = 'ieinp'; inp.setAttribute('aria-label', el.getAttribute('aria-label') || '');
     const hint = document.createElement('span'); hint.className = 'iehint'; hint.textContent = t === 'textarea' ? 'Saves when you click away. Esc to cancel.' : 'Enter to save, Esc to cancel';
-    el.classList.add('editing'); el.removeAttribute('role'); el.innerHTML = ''; el.append(inp, hint); inp.focus(); if (inp.select && t !== 'select') inp.select();
+    el.classList.add('editing'); el.removeAttribute('role'); el.innerHTML = ''; el.append(inp, hint); if (t === 'textarea') RTE.mount(inp); inp.focus(); if (inp.select && t !== 'select') inp.select();
     let done = false;
     const close = html => { done = true; el.classList.remove('editing'); el.setAttribute('role', 'button'); el.innerHTML = html; };
     const cancel = () => { close(before); el.focus(); };

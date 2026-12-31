@@ -16,7 +16,7 @@ function exportLines(inv, items) {
   return items.map((it, k) => {
     const share = !inv.discount ? 0 : k === items.length - 1 ? left : sub > 0 ? Math.round(inv.discount * nets[k] / sub) : 0; left -= share;
     const net = nets[k] - share, plain = net === Math.round(it.qty * it.unit_price);
-    const desc = [it.description, it.details].filter(Boolean).join(' — ').replace(/\s+/g, ' ').trim() || 'Services';
+    const desc = [it.description, ctx.RT.plain(it.details)].filter(Boolean).join(' — ').replace(/\s+/g, ' ').trim() || 'Services';
     return plain ? { desc, qty: qtyStr(it.qty), unit: amt(it.unit_price), net, taxed: !+it.notax }
       : { desc: `${desc} (${qtyStr(it.qty)} × ${amt(it.unit_price)}, after discount)`, qty: '1', unit: amt(net), net, taxed: !+it.notax };
   });
@@ -64,7 +64,7 @@ function build(q) {
       const c = contactOf(cn.contact_id);
       for (const it of db.prepare('SELECT * FROM credit_items WHERE credit_id=? ORDER BY sort,id').all(cn.id))
         rows.push({ '*ContactName': who(c), EmailAddress: c.email, '*InvoiceNumber': cn.number, Reference: `Credit for ${cn.inv_number}`, '*InvoiceDate': fmtDate(cn.date, df), '*DueDate': fmtDate(cn.date, df),
-          '*Description': [it.description, it.details].filter(Boolean).join(' — ').replace(/\s+/g, ' '), '*Quantity': qtyStr(-it.qty), '*UnitAmount': amt(it.unit_price), '*AccountCode': p.account,
+          '*Description': [it.description, ctx.RT.plain(it.details)].filter(Boolean).join(' — ').replace(/\s+/g, ' '), '*Quantity': qtyStr(-it.qty), '*UnitAmount': amt(it.unit_price), '*AccountCode': p.account,
           '*TaxType': !+it.notax && cn.tax_rate ? p.tax_yes || `${cn.tax_label} ${+cn.tax_rate}%` : p.tax_no || 'Tax Exempt', Currency: cn.currency });
     }
   }

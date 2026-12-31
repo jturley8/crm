@@ -16,7 +16,7 @@ function meetings(co, from, to) {
   for (const r of db.prepare(`SELECT a.id, a.contact_id, a.date, a.text, a.ext_id, c.name FROM activities a JOIN contacts c ON c.id=a.contact_id
     WHERE a.type='meeting' AND a.date>=? AND a.date<=? AND ${mine} ORDER BY a.id`).all(from, to, co, co)) {
     const at = (/^cal:.*\|(\d{4}-\d\d-\d\dT\d\d:\d\dZ)$/.exec(r.ext_id || '') || [])[1] || '';      // synced ones carry their time; ones typed in by hand don't have one
-    add(r.ext_id || 'm' + r.id, r, { key: 'm:' + r.id, date: r.date, at, title: line(r.text).replace(/ \((\d+(?:\.\d+)?) (h|min)\)$/, '') || 'Meeting', past: true });
+    add(r.ext_id || 'm' + r.id, r, { key: 'm:' + r.id, date: r.date, at, title: line(ctx.RT.plain(r.text)).replace(/ \((\d+(?:\.\d+)?) (h|min)\)$/, '') || 'Meeting', past: true });
   }
   for (const r of db.prepare(`SELECT u.*, c.name FROM cal_upcoming u JOIN contacts c ON c.id=u.contact_id WHERE u.start>=? AND u.start<? AND ${mine} ORDER BY u.start`).all(plus(from, -1), plus(to, 2), co, co)) {
     const date = dayOf(r.start); if (date < from || date > to) continue;
@@ -35,7 +35,7 @@ api.get('/week', wrap((req, res) => {
   const put = (kind, date, o) => items.push({ kind, date, late: !o.done && date < t, ...o });
   if (can(u, 'contacts')) {
     items.push(...meetings(co, from, to));
-    for (const r of [...taskRows(co, 'open', 100000), ...taskRows(co, 'done', 100000)]) if (due(r.due_date, +r.done)) put('follow', r.due_date, { key: 'a:' + r.id, id: r.id, title: line(r.text), who: r.about, href: r.href, done: !!+r.done });
+    for (const r of [...taskRows(co, 'open', 100000), ...taskRows(co, 'done', 100000)]) if (due(r.due_date, +r.done)) put('follow', r.due_date, { key: 'a:' + r.id, id: r.id, title: line(ctx.RT.plain(r.text)), who: r.about, href: r.href, done: !!+r.done });
     for (const d of db.prepare("SELECT id, title, next_step, next_step_date FROM deals WHERE stage IN ('new','contacted','meeting','proposal') AND next_step_date<>'' AND (? IS NULL OR company_id IS NULL OR company_id=?)").all(co, co))
       if (due(d.next_step_date)) put('follow', d.next_step_date, { key: 'd:' + d.id, id: d.id, lead: true, title: d.next_step || 'Follow up', who: 'Lead: ' + d.title, href: `#/deal/${d.id}` });
   }

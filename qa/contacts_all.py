@@ -55,7 +55,7 @@ def run(W, mob):
     # notes and follow-ups
     print(W,'step:notes and follow-ups', flush=True)
     pg.goto(B+C); pg.wait_for_selector('#main #edit')
-    comp=pg.locator('#main .composer textarea, #main .composer input[type=text], #main textarea[name=text]').first; comp.click(); comp.fill('Rang about renewal '+tag)
+    comp=pg.locator('#main .composer .rte-ed').first; comp.click(); comp.fill('Rang about renewal '+tag)
     pg.locator('#main .composer .btn.primary, #main .composer button[type=submit]').first.click(); pg.wait_for_timeout(900)
     assert any(('Rang about renewal '+tag) in (n.get('text') or '') for n in api(f"/activities?contact_id={ids['c']}")), 'note saved'
     # archive and back

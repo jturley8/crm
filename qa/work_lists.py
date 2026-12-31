@@ -49,7 +49,7 @@ with sync_playwright() as p:
     go('#/tasks?q=wl'); assert fids()==sorted([f1,f2,f3,f4,f5]),fids(); assert '2 days late' in fr(f1).inner_text() and fr(f1).locator('a[href^="tel:"]').count()==1 and fr(f5).locator('.fuact > .btn').count()==0; assert 'Wl ptask' in pg.inner_text('#pmDue'); shot('wl_followups')
     for k,w,pt in (('overdue',[f1],0),('today',[f2],1),('week',[f3],0),('later',[f4],0),('nodate',[f5],0)): tab(k); assert fids()==w,(k,fids()); assert pg.locator('#pmDue .task').count()==pt,k
     tab('all'); fact=lambda i,a: (fr(i).locator('.rowmenu > summary').click(),fr(i).locator(f'[data-fa={a}]').click(),ok(900)); due=lambda i:[x for x in api('GET','/tasks')['rows'] if x['id']==i][0]
-    fact(f1,'d1'); assert due(f1)['due_date']==D(1); fact(f3,'d7'); assert due(f3)['due_date']==D(12); fact(f5,'change'); pg.fill('[name=text]','Wl changed'); pg.fill('[name=due_date]',D(2)); primary(); ok(1000); assert (due(f5)['text'],due(f5)['due_date'])==('Wl changed',D(2))
+    fact(f1,'d1'); assert due(f1)['due_date']==D(1); fact(f3,'d7'); assert due(f3)['due_date']==D(12); fact(f5,'change'); pg.fill('.rte-ed','Wl changed'); pg.fill('[name=due_date]',D(2)); primary(); ok(1000); assert (due(f5)['text'],due(f5)['due_date'])==('Wl changed',D(2))
     fr(f2).locator('input').check(); ok(1000); assert f2 not in fids(); pg.click('.seg [data-f=done]'); ok(900); assert f2 in fids(); fr(f2).locator('input').uncheck(); ok(900); assert due(f2)
     go('#/tasks?q=wl'); fact(f4,'del'); pg.click('#modalRoot .btn.primary, #modalRoot .btn.danger'); ok(900); assert f4 not in fids()
     # ---- a phone: nothing wider than the screen

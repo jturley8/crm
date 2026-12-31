@@ -1,5 +1,6 @@
 // PDF invoices, quotes and credit notes; credit notes
 // Part of server.js, split out unchanged; see server.js for the load order. Shared names come in through ctx.
+const rich = require('../lib/richpdf.js');
 module.exports = ctx => {
 const {
   PassThrough, S, api, app, authed, bad, billTo, blank, cfg, db, explainMailError, fdate, firstOf, fs, getCompany, getInvoiceBy, hexOk, isoDate,
@@ -149,13 +150,14 @@ function sendInvoicePdf(res, inv) {
     y += 24; doc.fillColor(INK).font(F.r).fontSize(10);
   };
   hdr();
+  const small = w => rich(doc, F, { size: 8.5, color: SOFT, width: w });
   for (const it of items) {
     const DW = LO.show_qty || LO.show_rate ? 262 : 390, dt = [ctx.lineNote(it, inv, cur, L), LO.show_item_details ? String(it.details || '').trim() : ''].filter(Boolean).join('\n'), h0 = doc.heightOfString(it.description, { width: DW });
-    doc.fontSize(8.5); const hd = dt ? doc.heightOfString(dt, { width: DW }) + 2 : 0; doc.fontSize(10);
+    const hd = dt ? small(DW).height(dt) + 2 : 0; doc.font(F.r).fontSize(10);
     const h = h0 + hd;
     if (y + h > 730 + OFF) { doc.addPage(); topBar(); y = 50; hdr(); }
     doc.font(F.r).fontSize(10).fillColor(INK).text(it.description, 60, y, { width: DW });
-    if (dt) { doc.font(F.r).fontSize(8.5).fillColor(SOFT).text(dt, 60, y + h0 + 2, { width: DW }); }
+    if (dt) small(DW).draw(dt, 60, y + h0 + 2, (at, lh) => { if (at + lh <= 780 + OFF) return at; doc.addPage(); topBar(); y = 50 - h0 - hd; return 50; });
     doc.font(F.r).fontSize(10).fillColor(INK); if (LO.show_qty) doc.text(String(+it.qty), 330, y, { width: 40, align: 'right' }); if (LO.show_rate) doc.text(money(it.unit_price, cur, L), 380, y, { width: 75, align: 'right' });
     doc.text(money(ctx.lineNet(it.qty, it.unit_price, it.disc_pct, it.disc_amt), cur, L), 465, y, { width: R - 475, align: 'right' });
     y += Math.max(h, 12) + GAP;
@@ -190,7 +192,7 @@ function sendInvoicePdf(res, inv) {
     doc.font(F.r).fontSize(9.5).fillColor(INK).text(bank + `\nReference: ${inv.number}`, 64, doc.y + 3, { width: W - 28 });
     y += bh + 14;
   }
-  if (inv.notes && LO.show_notes) { doc.font(F.r).fontSize(9.5).fillColor(INK).text(inv.notes, 50, y, { width: W }); y = doc.y + 12; }
+  if (inv.notes && LO.show_notes) y = rich(doc, F, { size: 9.5, color: INK, width: W, link: acc }).draw(inv.notes, 50, y, (at, lh) => { if (at + lh <= 785 + OFF) return at; doc.addPage(); topBar(); return 50; }) + 12;
   if (LO.show_terms && !isQuote && !isCredit && co.terms_text) { doc.font(F.b).fontSize(8).fillColor(SOFT).text('TERMS', 50, y, { characterSpacing: 1 }); doc.font(F.r).fontSize(8.5).fillColor(SOFT).text(co.terms_text, 50, doc.y + 3, { width: W }); y = doc.y + 10; }
   const fy2 = Math.max(y + 12, 765 + OFF);
   doc.moveTo(50, fy2 - 8).lineTo(R, fy2 - 8).lineWidth(0.5).strokeColor(HAIR).stroke();
