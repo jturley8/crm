@@ -19,7 +19,7 @@ with sync_playwright() as p:
     for h,first in ((f'#/contact/{a}','.notes'),(f'#/organization/{o}','.cppl')):
         go(h,'.cpage.idp'); assert box('.cinfo')['x']<box(first)['x'] and abs(box('.cinfo')['y']-box(first)['y'])<4, 'details left, work right'
         assert '310 555 0100' in pg.inner_text('.cinfo').replace('+1 ',''); g=pg.inner_text('.glance'); assert '$500.00' in g and 'Cy next' in g and 'Chase' in g, g
-        assert 'Cy project' in pg.inner_text('.cproj') and '$500.00' in pg.inner_text('.cinv'); assert pg.evaluate("getComputedStyle(document.querySelector('h1.idh'),'::before').content") not in ('none','normal'); assert not pg.locator('#main i:not([class])').count()
+        assert 'Cy project' in pg.inner_text('.cproj') and '$500.00' in pg.inner_text('.cinv'); assert pg.evaluate("getComputedStyle(document.querySelector('h1.idh'),'::before').content") not in ('none','normal'); assert not pg.locator('#main i:not([class]):not(.rte-bar i)').count()
         if SHOT: pg.screenshot(path=f"{SHOT}/cy_{h.split('/')[1]}.png")
     # a long history is cut to the latest, and opens on request
     go(f'#/contact/{a}','.tlmore'); vis=lambda: pg.evaluate("[...document.querySelector('.tl2').children].filter(x=>x.offsetParent).length"); assert vis()==8, vis(); pg.click('.tlmore'); ok(200); assert vis()>8 and not pg.locator('.tlmore').count()

@@ -21,7 +21,7 @@ function emailHtml(co, body, link, label, facts) {
   let placed = false;
   const parts = String(body).replace(/\r\n/g, '\n').split(/\n{2,}/).map(raw => { const t = raw.trim(), had = !!link && t.split('\n').some(l => l.trim() === link); return { had, p: lines(t) }; })
     .filter(x => x.had || (x.p && !(link && /:$/.test(x.p) && !x.p.includes('\n') && x.p.length < 90)));
-  const para = parts.map(x => x.had && !x.p ? (placed = true, '@@BTN@@') : `<p style="margin:0 0 16px">${e(x.p).replace(/\n/g, '<br>').replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" style="color:${acc}">${u}</a>`)}</p>`).join('');
+  const para = parts.map(x => x.had && !x.p ? (placed = true, '@@BTN@@') : `<div style="margin:0 0 16px">${ctx.RT.html(x.p, { color: acc })}</div>`).join('');
   const logo = co.logo && cfg.SECURE ? `<img src="${e(cfg.BASE_URL)}/logo/${co.id}?v=${co.logo_v || 0}" alt="${e(co.name)}" style="max-height:44px;max-width:200px;display:block;border:0">` : `<span style="font:700 20px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#111">${e(co.name)}</span>`;
   const card = facts ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 22px;background:#f6f8fb;border-radius:12px"><tr><td style="padding:18px 20px;font:13px/1.4 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667085">${e(facts.label)}<div style="font:700 28px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${acc};margin-top:2px">${e(facts.amount)}</div></td><td align="right" style="padding:18px 20px;font:13px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667085;vertical-align:top">${facts.rows.map(r => `${e(r[0])} <b style="color:#1c2330">${e(r[1])}</b>`).join('<br>')}</td></tr></table>` : '';
   const btn = link && label ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td style="background:${acc};border-radius:10px"><a href="${e(link)}" style="display:inline-block;padding:14px 30px;color:#fff;text-decoration:none;font-weight:600;font-size:16px">${e(label)}</a></td></tr></table>` : '';
@@ -30,7 +30,7 @@ function emailHtml(co, body, link, label, facts) {
 <tr><td style="padding:12px 32px 8px;font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1c2330">${card}${placed ? para.replace('@@BTN@@', btn) : para + btn}</td></tr>
 <tr><td style="padding:16px 32px 26px;font:12.5px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667;border-top:1px solid #eef1f6">${e(co.name)}${co.email ? ` · <a href="mailto:${e(co.email)}" style="color:#667">${e(co.email)}</a>` : ''}${ctx.getSettings().powered_by === '0' ? '' : `<br><span style="color:#99a">Powered by <a href="${ctx.MAKER.url}" style="color:#99a">${ctx.MAKER.name}</a></span>`}</td></tr></table></td></tr></table></body></html>`;
 }
-const mailParts = (co, text, link, label, facts) => ({ text, ...(co.email_html == null || +co.email_html ? { html: emailHtml(co, text, link, label, facts) } : {}) });
+const mailParts = (co, text, link, label, facts) => ({ text: ctx.RT.plain(text), ...(co.email_html == null || +co.email_html ? { html: emailHtml(co, text, link, label, facts) } : {}) });
 function fillTemplate(inv, kind) {
   const co = getCompany(inv.company_id), c = db.prepare('SELECT * FROM contacts WHERE id=?').get(inv.contact_id);
   const vars = { number: inv.number, company: co.name, first_name: firstOf(c), amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale),

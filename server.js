@@ -9,13 +9,14 @@ const fs = require('fs');
 const VERSION = (() => { try { return require('./version.json'); } catch { return { version: '0.0.0', build: 0, date: '' }; } })();      // bumped with every release; shown in the sidebar and under Settings → General → About
 const dataDir = process.env.DATA_DIR || path.join(__dirname, 'data');
 const nodemailer = require('nodemailer');
+const RT = require('./public/richtext.js');
 const { PassThrough } = require('stream');
 
 
 // The server is split into modules under lib/ and routes/. They load in this order, which is also the order routes and
 // middleware are registered (first match wins), so do not reorder them. Each one reads the names it needs from ctx and adds its own.
 const ROOT = __dirname;
-const ctx = { ROOT, express, crypto, bcrypt, path, parseAddress, upgradeParts, upgradeNames, groupOrganizations, db, getSettings, setSetting, getCompany, rnd, lineAmt, lineNet, docTotals, PORT, fs, VERSION, dataDir, nodemailer, PassThrough };
+const ctx = { RT, ROOT, express, crypto, bcrypt, path, parseAddress, upgradeParts, upgradeNames, groupOrganizations, db, getSettings, setSetting, getCompany, rnd, lineAmt, lineNet, docTotals, PORT, fs, VERSION, dataDir, nodemailer, PassThrough };
 require('./lib/integrations')(ctx);
 
 const app = express();

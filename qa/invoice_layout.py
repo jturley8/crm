@@ -14,8 +14,8 @@ with sync_playwright() as p:
     for kind in ('invoice','quote'):
         d=api('POST',f'/{kind}s',{'contact_id':c,'tax_rate':0,'items':items})['id']; pg.goto(B+f'#/{kind}/{d}'); pg.wait_for_selector('#rows'); ok()
         tops=pg.evaluate("[...document.querySelectorAll('.invhead .invgrid:first-child :is(input,select)')].map(x=>{const r=x.getBoundingClientRect();return [Math.round(r.top),Math.round(r.height)]})"); assert len(tops)>=5 and len({tuple(t) for t in tops})<=(1 if len(tops)<7 else 2),tops
-        assert vis('#rows textarea.n')==[True,False] and vis('#rows .ld')==[True,False]; r=pg.locator('#rows tr').nth(1)
-        r.locator('[data-reveal=n]').click(); assert vis('#rows textarea.n')==[True,True] and not r.locator('[data-reveal=n]').is_visible(); pg.keyboard.type('typed'); r.locator('[data-reveal=ld]').click(); pg.keyboard.type('5%'); ok(200)
+        assert vis('#rows textarea.n+.rte')==[True,False] and vis('#rows .ld')==[True,False]; r=pg.locator('#rows tr').nth(1)
+        r.locator('[data-reveal=n]').click(); assert vis('#rows textarea.n+.rte')==[True,True] and not r.locator('[data-reveal=n]').is_visible(); pg.keyboard.type('typed'); r.locator('[data-reveal=ld]').click(); pg.keyboard.type('5%'); ok(200)
         assert pg.inner_text('#totals').split()==['Total','$51.65'],pg.inner_text('#totals')
         if SHOT: pg.screenshot(path=f'{SHOT}/il_{kind}.png')
         pg.click('#save'); ok(1200); it=api('GET',f'/{kind}s/{d}')['items'][1]; assert (it['details'],it['disc_pct'])==('typed',5),it

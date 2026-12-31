@@ -111,7 +111,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
       if (f.type === 'newpassword') return pwPairHtml(f.name, { optional: f.optional });
       if (f.type === 'select' && f.managed) return `<select name="${f.name}" data-managed="${f.managed}">${managedOptions(f.managed, v)}</select>`;
       if (f.type === 'select') return `<select name="${f.name}">${f.options.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
-      if (f.type === 'textarea') return `<textarea name="${f.name}">${esc(v)}</textarea>`;
+      if (f.type === 'textarea') return `<textarea name="${f.name}"${f.fmt ? ' data-fmt' : ''}>${esc(v)}</textarea>`;
       if (f.type === 'checkbox') return `<input type="checkbox" name="${f.name}" ${+v ? 'checked' : ''}>`;
       if (f.type === 'money') return `<input name="${f.name}" inputmode="decimal" value="${v === '' ? '' : major(v)}">`;
       return `<input name="${f.name}" type="${f.type || 'text'}" ${f.step ? `step="${f.step}"` : ''} ${f.list ? `list="dl_${f.name}" autocomplete="off"` : ''} value="${esc(v)}">${f.list ? `<datalist id="dl_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
@@ -490,12 +490,12 @@ const setupLine = t => { const next = t.steps.find(x => !x.done); return `<div c
 function recentPanel(rows) {
   if (!can('contacts')) return '';
   const icon = { call: 'Call', email: 'Email', meeting: 'Meeting', note: 'Note' };
-  return `<div class="bar"><h2 class="grow">Recent activity</h2></div>${rows.length ? `<div class="card recent">${rows.slice(0, 8).map(a => `<a class="ritem" href="${esc(a.href)}"><span class="rtype t-${esc(a.type)}">${icon[a.type] || 'Note'}</span><span class="rbody"><b>${esc(a.about || '')}</b><span>${esc(String(a.text || '').replace(/\s+/g, ' ').slice(0, 110))}</span></span><span class="rwhen">${esc(fdate(a.date))}</span></a>`).join('')}</div>` : '<div class="empty">Notes, calls and emails you log show up here.</div>'}`;
+  return `<div class="bar"><h2 class="grow">Recent activity</h2></div>${rows.length ? `<div class="card recent">${rows.slice(0, 8).map(a => `<a class="ritem" href="${esc(a.href)}"><span class="rtype t-${esc(a.type)}">${icon[a.type] || 'Note'}</span><span class="rbody"><b>${esc(a.about || '')}</b><span>${esc(RT.plain(a.text).replace(/\s+/g, ' ').slice(0, 110))}</span></span><span class="rwhen">${esc(fdate(a.date))}</span></a>`).join('')}</div>` : '<div class="empty">Notes, calls and emails you log show up here.</div>'}`;
 }
 // the reminder or invoice email, ready to check: nothing goes out until Send (used by the dashboard and the side preview)
 async function mailInvoice(id, kind) {
   if (!S.smtp_enabled) { toast('Email isn\'t set up yet. Connect an account under Settings, Email.', true); return false; }
-  const v = await modal(kind === 'reminder' ? 'Send payment reminder' : 'Email invoice', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea' }], await get(`/invoices/${id}/email-draft?kind=${kind}`, true), { submit: 'Send' });
+  const v = await modal(kind === 'reminder' ? 'Send payment reminder' : 'Email invoice', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea', fmt: 1 }], await get(`/invoices/${id}/email-draft?kind=${kind}`, true), { submit: 'Send' });
   if (!v) return false;
   await post(`/invoices/${id}/email`, { to: v.to, subject: v.subject, body: v.body, kind }); return true;
 }
@@ -509,7 +509,7 @@ const TODAY = {
         `<button type="button" class="btn sm" data-tdpay="${i.id}">Record payment</button><button type="button" class="btn sm primary" data-tdremind="${i.id}">Send reminder</button>`); });
   } },
   fu: { area: 'contacts', all: '#/tasks', async rows(d) {
-    return d.tasks.filter(t => t.bucket === 'overdue' || t.bucket === 'today').map(t => tdRow(esc(String(t.text || '').split('\n')[0].slice(0, 160)), `${t.about ? `<a href="${esc(t.href)}">${esc(t.about)}</a>, ` : ''}<span class="${t.bucket === 'overdue' ? 'bad' : ''}">${t.bucket === 'today' ? 'today' : 'due ' + esc(fdate(t.due_date, appLocale()))}</span>`,
+    return d.tasks.filter(t => t.bucket === 'overdue' || t.bucket === 'today').map(t => tdRow(esc(RT.first(t.text).slice(0, 160)), `${t.about ? `<a href="${esc(t.href)}">${esc(t.about)}</a>, ` : ''}<span class="${t.bucket === 'overdue' ? 'bad' : ''}">${t.bucket === 'today' ? 'today' : 'due ' + esc(fdate(t.due_date, appLocale()))}</span>`,
       `<button type="button" class="btn sm" data-tdmove="a:${t.id}:1">Tomorrow</button><button type="button" class="btn sm" data-tdmove="a:${t.id}:7">Next week</button><button type="button" class="btn sm primary" data-tddone="a:${t.id}">Done</button>`));
   } },
   pt: { area: 'projects', all: '#/tasks', async rows() {
@@ -625,7 +625,7 @@ const contactFields = (orgs = [], titles = [], termsNow = 0) => { const terms = 
   { name: 'locale', label: 'Date format', type: 'select', options: [['en-US', 'MM/DD/YYYY (US)'], ['en-GB', 'DD/MM/YYYY (UK)']] },
   { name: 'rate', label: 'Default hourly rate (client currency)', type: 'money' }, { name: 'terms_days', label: 'Payment terms', type: 'select', options: terms },
   { name: 'tax_id', label: 'Tax / VAT ID' }, { name: 'status', label: 'Status', type: 'select', managed: 'contact_statuses' },
-  { type: 'section', label: 'Billing address (shown on invoices)' }, ...ADDR_FIELDS, { name: 'xaddr', label: '', type: 'methods', kinds: ['address'] }, { type: 'section', label: 'Tags, custom fields and notes' }, { name: 'tags', label: 'Tags (separate with commas)' }, ...cfFields(), { name: 'notes', label: 'Notes', type: 'textarea' },
+  { type: 'section', label: 'Billing address (shown on invoices)' }, ...ADDR_FIELDS, { name: 'xaddr', label: '', type: 'methods', kinds: ['address'] }, { type: 'section', label: 'Tags, custom fields and notes' }, { name: 'tags', label: 'Tags (separate with commas)' }, ...cfFields(), { name: 'notes', label: 'Notes', type: 'textarea', fmt: 1 },
 ]; };
 const countryDefaults = (n, f) => { if (n !== 'country') return; const v = f.elements.country.value; const d = countryFor(v); f.elements.currency.value = d.currency; f.elements.locale.value = d.locale; };
 async function editContact(c = {}) {
@@ -668,7 +668,7 @@ const orgFields = () => [
   { name: 'country', label: 'Country', type: 'select', get options() { return COUNTRIES; } },
   { name: 'tax_id', label: 'Tax / VAT ID' },
   { type: 'section', label: 'Phone and email' }, { name: 'methods', label: '', type: 'methods', kinds: ['phone', 'email'], primary: { phone: ['phone', 'phone_label'] } },
-  { type: 'section', label: 'Main address' }, ...ADDR_FIELDS, { name: 'xaddr', label: '', type: 'methods', kinds: ['address'] }, { type: 'section', label: 'Notes' }, { name: 'notes', label: 'Notes', type: 'textarea' },
+  { type: 'section', label: 'Main address' }, ...ADDR_FIELDS, { name: 'xaddr', label: '', type: 'methods', kinds: ['address'] }, { type: 'section', label: 'Notes' }, { name: 'notes', label: 'Notes', type: 'textarea', fmt: 1 },
 ];
 async function editOrg(o = {}) {
   const v = await modal(o.id ? 'Edit organization' : 'New organization', orgFields(), o.id ? o : { country: S.default_country });
@@ -768,7 +768,7 @@ async function contactsView() {
 }
 // from a row in Contacts: a call you just had, and what happens next. Both are ordinary notes, so they show on the record and in Follow-ups
 async function logCall(who, on) {
-  const v = await modal('Log a call with ' + who, [{ name: 'text', label: 'What was said?', type: 'textarea' }, { name: 'date', label: 'Date', type: 'date' }, { name: 'due_date', label: 'Follow up on (optional)', type: 'date' }], { date: today() }, { submit: 'Log call' });
+  const v = await modal('Log a call with ' + who, [{ name: 'text', label: 'What was said?', type: 'textarea', fmt: 1 }, { name: 'date', label: 'Date', type: 'date' }, { name: 'due_date', label: 'Follow up on (optional)', type: 'date' }], { date: today() }, { submit: 'Log call' });
   if (!v) return false; if (!v.text.trim()) { toast('Write a line about the call first', true); return false; }
   await post('/activities', { ...on, type: 'call', text: v.text.trim(), date: v.date || today(), due_date: v.due_date || '' }); toast(v.due_date ? 'Call logged with a follow-up' : 'Call logged'); return true;
 }
@@ -785,7 +785,7 @@ async function organizationView(id) {
   view(`<div class="bar">${whoTitle(o.name, '', true)}${o.phone ? `<a class="btn" data-keep href="tel:${esc(telHref(o.phone))}">Call</a>` : ''}${can('contacts', 'edit') ? '<button class="btn" id="edit">Edit</button>' : ''}<button class="btn" id="share">Share contact</button>${can('contacts', 'edit') ? '<button class="btn" id="newDeal">+ Lead</button><button class="btn danger" id="delo">Delete organization</button><button class="btn primary" id="addPerson">+ Person</button>' : ''}</div>
   ${recSub([o.people.length ? plural(o.people.length, 'person', 'people') : 'No people yet', o.city && esc(o.city)], [])}
   ${orgGlance(o, gl.orgs[o.id] || NO_GLANCE)}
-  <div class="cpage idp"><aside class="cside"><section class="card cinfo"><h3>Details</h3><div class="kv"${can('contacts', 'edit') ? ` data-ie-url="/organizations/${o.id}"` : ''}>${methodRows([{ kind: 'phone', value: o.phone, label: o.phone_label }, { kind: 'address', value: o.address, label: 'Main' }], o.points, undefined, o.country)}<div>Website</div>${ie('website', o.website, { show: o.website ? `<a href="${/^https?:\/\//i.test(o.website) ? esc(o.website) : 'https://' + esc(o.website)}" target="_blank" rel="noopener">${esc(o.website)}</a>` : '', reload: true })}<div>Country</div><div>${esc(cname(o.country))}</div><div>Tax ID</div>${ie('tax_id', o.tax_id, { show: esc(o.tax_id || ''), label: 'tax ID' })}<div>Notes</div>${ie('notes', o.notes, { type: 'textarea', show: esc(o.notes || ''), label: 'notes' })}</div></section>
+  <div class="cpage idp"><aside class="cside"><section class="card cinfo"><h3>Details</h3><div class="kv"${can('contacts', 'edit') ? ` data-ie-url="/organizations/${o.id}"` : ''}>${methodRows([{ kind: 'phone', value: o.phone, label: o.phone_label }, { kind: 'address', value: o.address, label: 'Main' }], o.points, undefined, o.country)}<div>Website</div>${ie('website', o.website, { show: o.website ? `<a href="${/^https?:\/\//i.test(o.website) ? esc(o.website) : 'https://' + esc(o.website)}" target="_blank" rel="noopener">${esc(o.website)}</a>` : '', reload: true })}<div>Country</div><div>${esc(cname(o.country))}</div><div>Tax ID</div>${ie('tax_id', o.tax_id, { show: esc(o.tax_id || ''), label: 'tax ID' })}<div>Notes</div>${ie('notes', o.notes, { type: 'textarea', show: o.notes ? `<div class="rt">${RT.html(o.notes)}</div>` : '', label: 'notes' })}</div></section>
   ${filesCard('organization', o.id)}</aside><div class="cmain">
   <section class="card cppl"><div class="bar"><h3 class="grow">People</h3></div>${o.people.length ? `<table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Status</th></tr></thead><tbody>${o.people.map(p => `<tr data-href="#/contact/${p.id}"><td><div class="nmc">${avatar(p.name)}<span><b>${esc(p.name)}</b>${p.job_title ? `<br><span class="muted">${esc(p.job_title)}</span>` : ''}</span></div></td><td class="cx-mail">${esc(p.email)}</td><td>${telA(p.phone)}</td><td>${badge(p.status)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No people yet. Add the first one with “+ Person”.</p>'}</section>
   ${notesCard({ organization_id: o.id }, o.activities, { showAbout: true, short: true })}
@@ -888,7 +888,7 @@ async function contactView(id) {
   ${meetingsStrip(c.meetings)}
   ${clientGlance(c)}
   <div class="cpage idp"><aside class="cside">
-  <section class="card cinfo"><h3>Contact</h3><div class="kv"${can('contacts', 'edit') ? ` data-ie-url="/contacts/${c.id}"` : ''}>${methodRows([{ kind: 'phone', value: c.phone, label: c.phone_label }, { kind: 'email', value: c.email, label: c.email_label }, { kind: 'address', value: c.address, label: 'Billing' }], c.points, undefined, c.country)}<div>Job title</div>${ie('job_title', c.job_title, { show: esc(c.job_title || ''), label: 'job title' })}<div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div>${detailRows(c)}<div>Notes</div>${ie('notes', c.notes, { type: 'textarea', show: esc(c.notes || ''), label: 'notes' })}</div></section>
+  <section class="card cinfo"><h3>Contact</h3><div class="kv"${can('contacts', 'edit') ? ` data-ie-url="/contacts/${c.id}"` : ''}>${methodRows([{ kind: 'phone', value: c.phone, label: c.phone_label }, { kind: 'email', value: c.email, label: c.email_label }, { kind: 'address', value: c.address, label: 'Billing' }], c.points, undefined, c.country)}<div>Job title</div>${ie('job_title', c.job_title, { show: esc(c.job_title || ''), label: 'job title' })}<div>Organization</div><div>${c.organization_id ? `<a href="#/organization/${c.organization_id}">${esc(c.company)}</a>` : ''}</div>${detailRows(c)}<div>Notes</div>${ie('notes', c.notes, { type: 'textarea', show: c.notes ? `<div class="rt">${RT.html(c.notes)}</div>` : '', label: 'notes' })}</div></section>
   <section class="card cbill"><h3>Billing</h3><div class="kv"${can('contacts', 'edit') ? ` data-ie-url="/contacts/${c.id}"` : ''}><div>Hourly rate</div>${ie('rate', c.rate || '', { type: 'money', cur: c.currency, show: c.rate ? money(c.rate, c.currency, L) + '/h' : '', label: 'hourly rate' })}
   <div>Payment terms</div>${ie('terms_days', c.terms_days ?? '', { type: 'days', show: `${termsFor(c)} days${c.terms_days ? '' : ' <span class="muted">(company default)</span>'}`, label: 'payment terms in days', reload: true })}
   <div>Currency</div>${ie('currency', c.currency, { type: 'select', opts: CURRENCIES.map(x => [x, x]), show: esc(c.currency), reload: true })}
@@ -937,7 +937,7 @@ async function newProject(contact) {
     ...(tpls.length ? [{ name: 'template_id', label: 'Start from a template', type: 'select', options: [['', 'No template'], ...tpls.map(t => [t.id, `${t.name} (${plural(t.tasks.length, 'task')})`])] }] : []),
     { name: 'name', label: 'Project name' }, { name: 'status', label: 'Status', type: 'select', options: ['proposed', 'active', 'on_hold', 'done'] },
     ...PM_BILLING_FIELDS('Hourly rate (defaults to the client rate)'),
-    { name: 'start_date', label: 'Start', type: 'date' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'notes', label: 'Notes', type: 'textarea' }],
+    { name: 'start_date', label: 'Start', type: 'date' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'notes', label: 'Notes', type: 'textarea', fmt: 1 }],
     { status: 'active', start_date: today(), rate: contacts[0]?.rate || 0 },
     { onchange: (n, f) => { if (n === 'contact_id') f.elements.rate.value = major(contacts.find(c => c.id == f.elements.contact_id.value)?.rate); } });
   if (v && v.name) { if (!v.template_id) delete v.template_id; return (await post('/projects', v)).id; }
@@ -1029,7 +1029,7 @@ async function projectView(id) {
   ${pmProgressCard(p)}
   ${fixed ? '' : blocksCard(blocks, p.locale, false)}
   ${pmTasksCard(p)}
-  ${p.notes ? `<div class="card" style="white-space:pre-line">${esc(p.notes)}</div>` : ''}
+  ${p.notes ? `<div class="card rt">${RT.html(p.notes)}</div>` : ''}
   ${notes ? notesCard({ project_id: id }, notes, { locale: L }) : ''}${filesCard('project', +id)}
   <h2>Time</h2>${p.time.length ? `<table><thead><tr><th>Date</th><th>Description</th><th class="r">Hours</th>${fixed ? '' : '<th class="r">Rate</th><th>Billed</th>'}<th></th></tr></thead><tbody>${p.time.map(t => `<tr><td>${esc(fdate(t.date, L))}</td><td>${t.task_id && taskName[t.task_id] ? `<span class="muted">${esc(taskName[t.task_id])}${t.description ? ' · ' : ''}</span>` : ''}${esc(t.description)}</td><td class="r">${t.hours}</td>${fixed ? '' : `<td class="r">${money(t.rate, p.currency, L)}</td><td>${t.block_id ? `<a href="#/invoice/${t.billed_invoice_id}" title="Covered by a block of prepaid hours">prepaid</a>` : t.billed_invoice_id ? `<a href="#/invoice/${t.billed_invoice_id}">invoiced</a>` : '—'}</td>`}<td class="r">${t.billed_invoice_id && !t.block_id ? '' : `<span class="link" data-del="${t.id}" role="button" tabindex="0" aria-label="Delete time entry">✕</span>`}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No time logged</div>'}
   <h2>Invoices</h2>${invTable(p.invoices)}
@@ -1037,7 +1037,7 @@ async function projectView(id) {
   { const s = [g.tasks_total && `${g.tasks_done}/${g.tasks_total} tasks done`, g.used_pct != null && `${g.used_pct}% of budget`, g.hours && `${pmHours(g.hours)} h logged`]; subline(s); }
   const again = () => projectView(id);
   $('#edit').onclick = guard(async () => {
-    const v = await modal('Edit project', [{ name: 'name', label: 'Name' }, { name: 'status', label: 'Status', type: 'select', options: ['proposed', 'active', 'on_hold', 'done'] }, ...PM_BILLING_FIELDS('Hourly rate'), { name: 'start_date', label: 'Start', type: 'date' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'notes', label: 'Notes', type: 'textarea' }], p);
+    const v = await modal('Edit project', [{ name: 'name', label: 'Name' }, { name: 'status', label: 'Status', type: 'select', options: ['proposed', 'active', 'on_hold', 'done'] }, ...PM_BILLING_FIELDS('Hourly rate'), { name: 'start_date', label: 'Start', type: 'date' }, { name: 'due_date', label: 'Due', type: 'date' }, { name: 'notes', label: 'Notes', type: 'textarea', fmt: 1 }], p);
     if (v) { await put('/projects/' + id, v); again(); }
   });
   if (notes) wireNotes(again);
@@ -1220,7 +1220,7 @@ const creditAll = inv => {
   for (let n = 0, max = inv.total - (inv.credited || 0); n < 5 && out.length && docTotalsJS(out, 0, 0, +inv.tax_rate).total > max; n++) out.at(-1).unit_price--;   // rounding never takes it past what is owed
   return out;
 };
-const lineNote = it => `<textarea class="n\" rows="${Math.min(6, Math.max(2, String(it.details || '').split('\n').length))}" maxlength="2000" placeholder="What was done (your client sees this)" aria-label="Notes for this line">${esc(it.details || '')}</textarea>${lineOpts(it)}`;
+const lineNote = it => `<textarea data-fmt class="n\" rows="${Math.min(6, Math.max(2, String(it.details || '').split('\n').length))}" maxlength="2000" placeholder="What was done (your client sees this)" aria-label="Notes for this line">${esc(it.details || '')}</textarea>${lineOpts(it)}`;
 // a copy of a line goes straight below it, ready to edit. An expense is billed once, so a copy of its line is an ordinary one
 const dupLine = (items, i) => { const { expense_id, ...copy } = items[i]; void expense_id; items.splice(i + 1, 0, copy); };
 const focusLine = i => { const d = document.querySelectorAll('#rows .d')[i]; if (d) { d.focus(); d.setSelectionRange(d.value.length, d.value.length); } };
@@ -1418,7 +1418,7 @@ async function invoiceEditor(id) {
           ${inv.balance > 0 && inv.client_credit > 0 && inv.status === 'sent' ? `<p class="payacts"><button class="btn sm" id="useCredit">Use ${m(Math.min(inv.client_credit, inv.balance))} of credit</button> <span class="muted">The client has ${m(inv.client_credit)}.</span></p>` : ''}
           ${inv.status === 'sent' ? `<p class="field cb"><label><input type="checkbox" id="pauseRem" ${inv.reminders_paused ? 'checked' : ''}> Pause automatic reminders</label></p>` : ''}</section>
         ${planCard}${notesCredit}
-        <section class="card"><div class="bar"><h3 class="grow">Private notes</h3>${edit ? `<button type="button" class="btn sm" id="privEdit">${inv.internal_notes ? 'Edit' : 'Add'}</button>` : ''}</div><p class="muted">Only you see these.</p>${inv.internal_notes ? `<p style="white-space:pre-line">${esc(inv.internal_notes)}</p>` : ''}</section>
+        <section class="card"><div class="bar"><h3 class="grow">Private notes</h3>${edit ? `<button type="button" class="btn sm" id="privEdit">${inv.internal_notes ? 'Edit' : 'Add'}</button>` : ''}</div><p class="muted">Only you see these.</p>${inv.internal_notes ? `<div class="rt">${RT.html(inv.internal_notes)}</div>` : ''}</section>
         <section class="card"><div class="bar"><h3 class="grow">History</h3><a href="#/emails?contact_id=${inv.contact_id}">Emails</a></div>${history}</section>
         ${filesCard('invoice', +id, { mail: true })}
       </aside></div>`);
@@ -1427,7 +1427,7 @@ async function invoiceEditor(id) {
       let wide = 0; fr.onload = fit; new ResizeObserver(() => { if (fr.clientWidth !== wide) { wide = fr.clientWidth; fit(); } }).observe(fr);
       wire();
       $('#edit') && ($('#edit').onclick = () => { editing = true; render(); });
-      $('#privEdit') && ($('#privEdit').onclick = guard(async () => { const v = await modal('Private notes', [{ name: 'internal_notes', label: 'Only you see these; they never go to the client', type: 'textarea' }], inv, { submit: 'Save' }); if (v) { await put('/invoices/' + id, { internal_notes: v.internal_notes }); toast('Saved'); invoiceEditor(id); } }));
+      $('#privEdit') && ($('#privEdit').onclick = guard(async () => { const v = await modal('Private notes', [{ name: 'internal_notes', label: 'Only you see these; they never go to the client', type: 'textarea', fmt: 1 }], inv, { submit: 'Save' }); if (v) { await put('/invoices/' + id, { internal_notes: v.internal_notes }); toast('Saved'); invoiceEditor(id); } }));
     };
     if (!isNew && !draft && !editing) return showDocument();
     view(`<div class="bar rechead"><h1 class="grow">${isNew ? 'New invoice' : esc(inv.number)} ${isNew ? '' : badge(inv.display_status)}</h1>${isNew || draft ? (isNew ? '' : '<button class="btn" id="preview">Preview</button>') + share + more + main : '<button class="btn" id="cancelEdit">Cancel</button><button class="btn primary" id="save">Save changes</button>'}</div>
@@ -1449,8 +1449,8 @@ async function invoiceEditor(id) {
     <table class="items"><thead><tr><th>Description</th><th style="width:80px">Qty</th><th style="width:120px">Unit price</th><th class="r" style="width:120px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="rows">
       ${inv.items.map((it, i) => `<tr data-i="${i}" data-exp="${it.expense_id || ''}"><td><input class="d" aria-label="Line description" value="${esc(it.description)}">${lineNote(it)}</td><td><input class="q" type="number" step="0.01" value="${it.qty}" aria-label="Quantity"></td><td><input class="p" value="${major(it.unit_price)}" aria-label="Unit price"></td><td class="r a"></td><td class="lineact"><button type="button" class="btn sm ghost" data-star title="Save this line to Products & services" aria-label="Save line to Products and services">★</button><button type="button" class="btn sm ghost" data-duprow="${i}" title="Duplicate this line" aria-label="Duplicate line">⧉</button><button type="button" class="btn sm ghost" data-rm="${i}" title="Remove this line" aria-label="Remove line">✕</button></td></tr>`).join('')}</tbody></table>
     <p><button class="btn sm" id="addrow">+ Add line</button> ${!isNew && inv.status === 'draft' && can('expenses') ? '<button class="btn sm" id="addexp">+ Billable expenses</button>' : ''}</p>
-    <div class="docfoot"><div><div class="field"><label>Notes (shown on invoice)</label><textarea id="f_notes">${esc(inv.notes)}</textarea></div>
-      <div class="field internal"><label>Private notes <span class="muted">(only you see these)</span></label><textarea id="f_inotes" placeholder="e.g. client disputes line 3, waiting on PO">${esc(inv.internal_notes || '')}</textarea></div></div>
+    <div class="docfoot"><div><div class="field"><label>Notes (shown on invoice)</label><textarea data-fmt id="f_notes">${esc(inv.notes)}</textarea></div>
+      <div class="field internal"><label>Private notes <span class="muted">(only you see these)</span></label><textarea data-fmt id="f_inotes" placeholder="e.g. client disputes line 3, waiting on PO">${esc(inv.internal_notes || '')}</textarea></div></div>
       <div>${discField(inv, 'invoice')}<div class="totals" id="totals"></div></div></div>
     ${locked || !draft ? '' : `<div class="savebar"><button class="btn primary" id="save">Save draft</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}</div>`}
     ${draft && !isNew ? `${inv.payments?.length ? `<h2>Payments</h2>${payList}` : ''}${planCard}${notesCredit}<div class="docside">${filesCard('invoice', +id, { mail: true })}<section class="card"><div class="bar"><h3 class="grow">History</h3><a href="#/emails?contact_id=${inv.contact_id}">Emails</a></div>${history}</section></div>` : ''}`);
@@ -1523,7 +1523,7 @@ async function invoiceEditor(id) {
       if (!S.smtp_enabled) return toast('Email isn\'t set up yet — connect an account under Settings → Email', true);
       const d = await get(`/invoices/${id}/email-draft?kind=${kind}`);
       const later = kind === 'invoice' && inv.status === 'draft';      // a draft can go out on a chosen date instead
-      const v = await modal(kind === 'reminder' ? 'Send payment reminder' : 'Email invoice', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea' },
+      const v = await modal(kind === 'reminder' ? 'Send payment reminder' : 'Email invoice', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea', fmt: 1 },
         ...(later ? [{ name: 'when', label: 'When', type: 'select', options: [['now', 'Send now'], ['later', 'Send on a date']] }, { name: 'date', label: 'Date to send (goes out from 8am, dated that day)', type: 'date' }] : [])],
         { ...d, when: 'now', date: addDays(today(), 1) }, { submit: 'Send' });
       if (!v) return;
@@ -1540,7 +1540,7 @@ async function invoiceEditor(id) {
     $('#useCredit') && ($('#useCredit').onclick = guard(async () => { const r = await post(`/invoices/${id}/apply-credit`); toast(`${money(r.applied, inv.currency, inv.locale)} of credit applied`); invoiceEditor(id); }));
     $('#main').querySelectorAll('[data-rev]').forEach(el => el.onclick = guard(async () => {
       const r = await get(`/invoices/${id}/revisions/${el.dataset.rev}`), v = r.snapshot, L = cOf(inv.contact_id)?.locale, m = x => money(x, v.currency, L);
-      await modal('Before the change on ' + new Date(r.at.replace(' ', 'T') + 'Z').toLocaleString(), [{ type: 'note', html: `<table class="revtab"><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Price</th></tr></thead><tbody>${v.items.map(it => `<tr><td>${esc(it.description)}${it.details ? `<br><small class="muted">${esc(it.details)}</small>` : ''}</td><td class="r">${+it.qty}</td><td class="r">${m(it.unit_price)}</td></tr>`).join('')}</tbody></table>
+      await modal('Before the change on ' + new Date(r.at.replace(' ', 'T') + 'Z').toLocaleString(), [{ type: 'note', html: `<table class="revtab"><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Price</th></tr></thead><tbody>${v.items.map(it => `<tr><td>${esc(it.description)}${it.details ? `<br><small class="muted">${esc(RT.plain(it.details))}</small>` : ''}</td><td class="r">${+it.qty}</td><td class="r">${m(it.unit_price)}</td></tr>`).join('')}</tbody></table>
         <p>Total <b>${m(r.total_before)}</b> → now <b>${m(r.total_after)}</b>${v.due_date ? ` · due ${esc(fdate(v.due_date, L))}` : ''}${+v.tax_rate ? ` · ${esc(v.tax_label)} ${+v.tax_rate}%` : ''}</p>${r.by ? `<p class="muted">Changed by ${esc(r.by)}</p>` : ''}` }], {}, { submit: 'Close' });
     }));
     $('#writeOff') && ($('#writeOff').onclick = guard(async () => { document.querySelector('details.menu[open]')?.removeAttribute('open');
@@ -1621,7 +1621,7 @@ async function quotesView() {
 async function mailQuote(id) {
   if (!S.smtp_enabled) { toast('Email isn\'t set up yet — connect an account under Settings → Email', true); return false; }
   const d = await get(`/quotes/${id}/email-draft`);
-  const v = await modal('Email quote', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea' }], d, { submit: 'Send' });
+  const v = await modal('Email quote', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea', fmt: 1 }], d, { submit: 'Send' });
   if (!v) return false; await post(`/quotes/${id}/email`, v); toast('Email sent'); return true;
 }
 async function sendQuote(q) {            // emailed, or marked sent with the link copied when email is not set up
@@ -1674,8 +1674,8 @@ async function quoteEditor(id) {
     <table class="items"><thead><tr><th>Description</th><th style="width:80px">Qty</th><th style="width:120px">Unit price</th><th class="r" style="width:120px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="rows">
       ${q.items.map((it, i) => `<tr><td><input class="d" aria-label="Line description" value="${esc(it.description)}">${lineNote(it)}</td><td><input class="q" type="number" step="0.01" value="${it.qty}" aria-label="Quantity"></td><td><input class="p" value="${major(it.unit_price)}" aria-label="Unit price"></td><td class="r a"></td><td class="lineact"><button type="button" class="btn sm ghost" data-star title="Save this line to Products & services" aria-label="Save line to Products and services">★</button>${frozen ? '' : `<button type="button" class="btn sm ghost" data-duprow="${i}" title="Duplicate this line" aria-label="Duplicate line">⧉</button>`}<button type="button" class="btn sm ghost" data-rm="${i}" title="Remove this line" aria-label="Remove line">✕</button></td></tr>`).join('')}</tbody></table>
     ${frozen ? '' : '<p><button class="btn sm" id="addrow">+ Add line</button></p>'}
-    <div class="docfoot"><div><div class="field"><label>Notes / scope (shown on the quote)</label><textarea id="f_notes">${esc(q.notes)}</textarea></div>
-      <div class="field internal"><label>Private notes <span class="muted">(only you see these)</span></label><textarea id="f_inotes" placeholder="e.g. they also asked about backups">${esc(q.internal_notes || '')}</textarea></div></div>
+    <div class="docfoot"><div><div class="field"><label>Notes / scope (shown on the quote)</label><textarea data-fmt id="f_notes">${esc(q.notes)}</textarea></div>
+      <div class="field internal"><label>Private notes <span class="muted">(only you see these)</span></label><textarea data-fmt id="f_inotes" placeholder="e.g. they also asked about backups">${esc(q.internal_notes || '')}</textarea></div></div>
       <div>${discField(q, 'quote')}<div class="totals" id="totals"></div></div></div>
     ${isNew ? '' : filesCard('quote', +id, { mail: true })}
     ${frozen ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}</div>`}`);
@@ -2312,7 +2312,7 @@ async function creditView(id) {
   crumbMore = `<a href="#/invoice/${c.invoice_id}">${esc(c.invoice_number)}</a>`;
   view(`<div class="bar"><h1 class="grow">${esc(c.number)}</h1><a class="btn" href="/api/credit-notes/${c.id}/pdf" target="_blank">Download PDF</a><button class="btn primary" id="cnMail">Email credit note</button></div>
   <div class="card"><div class="kv"><div>Client</div><div><a href="#/contact/${c.contact_id}">${esc(c.contact_company || c.contact_name)}</a></div><div>Against invoice</div><div><a href="#/invoice/${c.invoice_id}">${esc(c.invoice_number)}</a></div><div>Date</div><div>${esc(fdate(c.date, L))}</div>${c.reason ? `<div>Reason</div><div>${esc(c.reason)}</div>` : ''}${c.refunded ? `<div>Refunded</div><div>${money(c.refunded, c.currency, L)}</div>` : ''}</div></div>
-  <table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead><tbody>${c.items.map(i => `<tr><td>${esc(i.description)}${i.details ? `<div class="muted">${esc(i.details)}</div>` : ''}</td><td class="r">${+i.qty}</td><td class="r">${money(i.unit_price, c.currency, L)}</td><td class="r">${money(Math.round(i.qty * i.unit_price), c.currency, L)}</td></tr>`).join('')}</tbody></table>
+  <table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead><tbody>${c.items.map(i => `<tr><td>${esc(i.description)}${i.details ? `<div class="muted">${RT.html(i.details)}</div>` : ''}</td><td class="r">${+i.qty}</td><td class="r">${money(i.unit_price, c.currency, L)}</td><td class="r">${money(Math.round(i.qty * i.unit_price), c.currency, L)}</td></tr>`).join('')}</tbody></table>
   <div class="totals"><div><span>Subtotal</span><b>${money(c.subtotal, c.currency, L)}</b></div>${c.tax_rate ? `<div><span>${esc(c.tax_label)} (${+c.tax_rate}%)</span><b>${money(c.tax, c.currency, L)}</b></div>` : ''}<div class="grand"><span>Total credited</span><b>${money(c.total, c.currency, L)}</b></div></div>
   <p><button class="btn danger sm" id="cnDel">Delete credit note</button></p>`);
   subline([money(c.total, c.currency, L) + ' credited', 'against ' + c.invoice_number]);
@@ -2437,7 +2437,7 @@ async function productForm(p = {}) {
     { name: 'unit', label: 'Unit', type: 'select', options: [['', '— None —'], ...PRODUCT_UNITS] },
     { name: 'rates', label: 'Rates (optional): different prices for the same item, for example after hours, or per currency or country', type: 'rates' },
     { name: 'show_rate', label: 'Put the chosen rate\'s name in the line\'s notes on invoices and quotes', type: 'checkbox' },
-    { name: 'details', label: 'Details (for your reference)', type: 'textarea' },
+    { name: 'details', label: 'Details (for your reference)', type: 'textarea', fmt: 1 },
     { name: 'active', label: 'Suggest on new invoices and quotes', type: 'select', options: [['1', 'Yes'], ['0', 'No — keep it, but hide it']] }],
     p.id ? { ...p, price: (p.unit_price / 100).toFixed(2), active: String(p.active), show_rate: p.show_rate ?? 1 } : { kind: 'service', active: '1', show_rate: 1, rates: [] });
   if (!v) return false;
@@ -2486,7 +2486,7 @@ async function emailsView() {
   }, 200); };
   out.onclick = () => { hide(); box.value = ''; };
   box.onkeydown = e => { if (e.key === 'Escape') { hide(); box.blur(); } };
-  document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); box.focus(); } });
+  document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable) { e.preventDefault(); box.focus(); } });
   document.addEventListener('click', e => { if (!e.target.closest('#results,#search')) hide(); });
 })();
 

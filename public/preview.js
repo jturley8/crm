@@ -62,7 +62,7 @@
   const tiles = a => `<div class="pktiles">${a.filter(Boolean).map(([k, v, s, cls]) => `<div class="${cls || ''}"><span>${k}</span><b>${v}</b>${s ? `<small>${s}</small>` : ''}</div>`).join('')}</div>`;
   const line = (l, r) => `<div class="pkline"><span>${l}</span><span>${r}</span></div>`;
   const late = i => Math.max(1, Math.round((Date.parse(today()) - Date.parse(i.due_date)) / 864e5));
-  const first = t => String(t || '').split('\n').find(x => x.trim()) || '';
+  const first = t => RT.first(t);
   const noteText = n => n.type === 'email' ? 'Email: ' + ((/^Subject: (.*)$/m.exec(n.text) || [])[1] || '') : (n.type === 'note' ? '' : n.type[0].toUpperCase() + n.type.slice(1) + ': ') + first(n.text);
   const owes = (invs, L) => { const t = {}, open = invs.filter(i => i.status === 'sent' && i.balance > 0), od = open.filter(i => i.display_status === 'overdue').sort((a, b) => a.due_date.localeCompare(b.due_date));
     for (const i of open) t[i.currency] = (t[i.currency] || 0) + i.balance;
@@ -108,7 +108,7 @@
         + acts([can('time', 'edit') && `<button type="button" class="btn" data-pklog="${p.id}">Log time</button>`, h > 0 && can('invoices', 'edit') && edit && `<a class="btn primary" href="#/project/${p.id}">Bill ${pmHours(h)} h</a>`])
         + tiles([!fixed && can('time') && ['Not billed yet', h ? money(v, p.currency, L) : 'Nothing', h ? `${pmHours(h)} hours` : ''], ['Logged', `${pmHours(g.hours || 0)} h`, g.used_pct != null ? `${g.used_pct}% of budget` : '', g.used_pct >= 100 ? 'warn' : ''], p.due_date && ['Due', esc(fdate(p.due_date, L)), '', p.due_date < today() && p.status !== 'done' ? 'warn' : ''], fixed && ['Fixed fee', p.fixed_fee ? money(p.fixed_fee, p.currency, L) : 'Not set', '']])
         + (can('projects') ? `<h3>Tasks ${p.tasks.length ? `<span class="muted">${p.tasks.length - todo.length} of ${p.tasks.length} done</span>` : ''}</h3>${todo.length ? todo.slice(0, 10).map(t => `<label class="pktask"><input type="checkbox" data-pktask="${p.id}:${t.id}" ${edit ? '' : 'disabled'}><span>${esc(t.title)}${t.due_date ? `<br><span class="${t.due_date < today() ? 'bad' : 'muted'}">Due ${esc(fdate(t.due_date, L))}</span>` : ''}</span></label>`).join('') : `<p class="muted">${p.tasks.length ? 'All done.' : 'No tasks yet.'}</p>`}` : '')
-        + (p.notes ? `<h3>Notes</h3><p style="white-space:pre-line">${esc(p.notes)}</p>` : '');
+        + (p.notes ? `<h3>Notes</h3><div class="rt">${RT.html(p.notes)}</div>` : '');
     },
   };
 
