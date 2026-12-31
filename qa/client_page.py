@@ -15,7 +15,7 @@ with sync_playwright() as p:
     api('POST','/activities',{'contact_id':c,'type':'call','date':D(-3),'text':'Talked about the move'})
     pg.goto(B+f'#/contact/{c}'); pg.wait_for_selector('.glance'); pg.wait_for_timeout(500)
     t=pg.inner_text('.glance'); print(t.replace('\n',' | ')); assert all(x in t for x in ['$500.00','days late','Chase','$200.00','Strip project','Talked about the move','Not set']), t
-    pg.click('[data-gnext]'); pg.wait_for_timeout(300); assert pg.evaluate("document.activeElement.name")=='text'; pg.keyboard.type('Confirm the order'); pg.click('form.composer button.primary'); pg.wait_for_timeout(900)
+    pg.click('[data-gnext]'); pg.wait_for_timeout(300); assert pg.evaluate("document.activeElement.matches('.composer .rte-ed')"); pg.keyboard.type('Confirm the order'); pg.click('form.composer button.primary'); pg.wait_for_timeout(900)
     assert 'Confirm the order' in pg.inner_text('.glance'); pg.click('[data-gdone]'); pg.wait_for_timeout(900); assert 'Not set' in pg.inner_text('.glance')
     pg.click('.glance a:has-text("Bill it")'); pg.wait_for_timeout(700); assert pg.url.endswith(f'#/project/{pr}'), pg.url
     pg.goto(B+f'#/contact/{c}'); pg.wait_for_selector('.glance'); pg.click('.glance a:has-text("Chase")'); pg.wait_for_timeout(900); assert pg.url.endswith(f'#/invoice/{i}'), pg.url

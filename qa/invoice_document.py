@@ -20,7 +20,7 @@ with sync_playwright() as p:
     assert api('GET',f'/invoices/{i}')['total']==90000, 'Cancel must not save'
     pg.click('#edit'); pg.wait_for_selector('#rows .d'); pg.fill('#rows .p','950'); pg.click('#save'); pg.wait_for_selector('#modalRoot .modal'); pg.locator('#modalRoot button:not(.primary)').last.click(); pg.wait_for_selector('#docFrame'); ok()
     v=api('GET',f'/invoices/{i}'); assert v['total']==95000 and len(v['revisions'])==1, v['total']; assert '$950.00' in pg.inner_text('.glance') and '$950.00' in pg.frame_locator('#docFrame').locator('body').inner_text()
-    pg.click('#privEdit'); pg.fill('#modalRoot [name=internal_notes]','Waiting on sign-off'); pg.click('#modalRoot button.primary'); ok(); assert 'Waiting on sign-off' in pg.inner_text('.cside'); assert len(api('GET',f'/invoices/{i}')['revisions'])==1, 'a private note is not a change to the invoice'
+    pg.click('#privEdit'); pg.fill('#modalRoot .rte-ed','Waiting on sign-off'); pg.click('#modalRoot button.primary'); ok(); assert 'Waiting on sign-off' in pg.inner_text('.cside'); assert len(api('GET',f'/invoices/{i}')['revisions'])==1, 'a private note is not a change to the invoice'
     pg.click('#pay'); pg.wait_for_selector('#modalRoot [name=amount]'); pg.click('#modalRoot button.primary'); ok(); assert 'Nothing' in pg.inner_text('.glance'), pg.inner_text('.glance')
     pg.goto(B+f'#/invoice/{d}'); pg.wait_for_selector('#rows .d'); assert pg.locator('#sendNow').count() and not pg.locator('#docFrame').count()
     pg.set_viewport_size({'width':390,'height':800}); pg.goto(B+f'#/invoice/{i}'); pg.wait_for_selector('#docFrame'); ok(); assert pg.evaluate('document.documentElement.scrollWidth-innerWidth')<=1
