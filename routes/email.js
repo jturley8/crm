@@ -8,7 +8,7 @@ const {
 // ---------- email (SMTP) ----------
 const TPL = {
   invoice_subject: 'Invoice {number} from {company}',
-  invoice_body: 'Hi {first_name},\n\nHere is invoice {number} for {amount}, due {due}. The PDF is attached, and you can view it or pay online at the link below.\n\n{link}\n\nThank you,\n{company}',
+  invoice_body: 'Hi {first_name},\n\nHere is invoice {number} for {amount}, due {due}. The PDF is attached, and you can view it{or pay online} at the link below.\n\n{link}\n\nThank you,\n{company}',
   upcoming_subject: 'Invoice {number} is due on {due}',
   upcoming_body: 'Hi {first_name},\n\nJust a note that invoice {number} for {amount} is due on {due}. If you have already paid, thank you, and please ignore this note.\n\n{link}\n\nThank you,\n{company}',
   reminder_subject: 'Reminder: invoice {number} from {company}',
@@ -33,15 +33,17 @@ function emailHtml(co, body, link, label, facts) {
 <tr><td style="padding:16px 32px 26px;font:12.5px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#667;border-top:1px solid #eef1f6">${e(co.name)}${co.email ? ` · <a href="mailto:${e(co.email)}" style="color:#667">${e(co.email)}</a>` : ''}${ctx.getSettings().powered_by === '0' ? '' : `<br><span style="color:#99a">Powered by <a href="${ctx.MAKER.url}" style="color:#99a">${ctx.MAKER.name}</a></span>`}</td></tr></table></td></tr></table></body></html>`;
 }
 const mailParts = (co, text, link, label, facts) => ({ text: ctx.RT.plain(text), ...(co.email_html == null || +co.email_html ? { html: emailHtml(co, text, link, label, facts) } : {}) });
+const canPayOnline = co => !!(cfg.stripe || co.payment_url);
 function fillTemplate(inv, kind) {
   const co = getCompany(inv.company_id), c = db.prepare('SELECT * FROM contacts WHERE id=?').get(inv.contact_id);
   const vars = { number: inv.number, company: co.name, first_name: firstOf(c), amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale),
     due: fdate(inv.due_date, inv.locale), link: `${cfg.BASE_URL}/pay/${inv.token}` };
-  const f = t => t.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+  const f = t => t.replace('{or pay online}', canPayOnline(co) ? ' or pay online' : '').replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
   if (kind === 'reminder' && inv.due_date >= today()) kind = 'upcoming';      // not late yet, so it must not say it was
-  const sk = kind + '_subject', bk = kind + '_body';
-  return { to: c.email || '', subject: f(co[sk] || TPL[sk]), body: f(co[bk] || TPL[bk]) };
+  const own = kind === 'invoice' ? 'email' : kind;      // the company's own wording for an invoice is kept as email_subject and email_body
+  return { to: c.email || '', subject: f(co[own + '_subject'] || TPL[kind + '_subject']), body: f(co[own + '_body'] || TPL[kind + '_body']) };
 }
+api.get('/companies/email-wording', wrap((req, res) => res.json(Object.fromEntries(['subject', 'body'].flatMap(p => [['email_' + p, TPL['invoice_' + p].replace('{or pay online}', ' or pay online')], ['upcoming_' + p, TPL['upcoming_' + p]], ['reminder_' + p, TPL['reminder_' + p]]])))));
 api.get('/invoices/:id/email-draft', wrap((req, res) => {
   const inv = getInvoiceBy('id', req.params.id); if (!inv) throw bad('Not found', 404);
   res.json({ ...fillTemplate(inv, req.query.kind === 'reminder' ? 'reminder' : 'invoice'), enabled: mailOk(inv.company_id) });

@@ -128,20 +128,26 @@ function taskRows(co, f, limit = 300) {
   for (const r of rows) r.bucket = !r.due_date ? 'nodate' : r.due_date < t ? 'overdue' : r.due_date === t ? 'today' : r.due_date <= addDays(t, 7) ? 'week' : 'later';
   return f === 'soon' ? rows.filter(r => ['overdue', 'today', 'week'].includes(r.bucket)) : rows;
 }
+// open leads' next steps, as follow-ups: the same work, so the same list. Week and the calendar feed add these themselves
+const leadSteps = co => { const t = today(); return db.prepare(`SELECT d.id, d.title, d.next_step, d.next_step_date, COALESCE(NULLIF(c.email,''), d.lead_email, '') AS email, COALESCE(NULLIF(c.phone,''), d.lead_phone, '') AS phone, COALESCE(c.name, d.lead_name, '') AS contact_name, COALESCE(NULLIF(c.company,''), d.lead_company, '') AS contact_company
+  FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id WHERE d.stage IN ('new','contacted','meeting','proposal') AND (d.next_step<>'' OR d.next_step_date<>'') AND (? IS NULL OR d.company_id IS NULL OR d.company_id=?)`).all(co, co)
+  .map(({ id, title, next_step, next_step_date: due, ...x }) => ({ ...x, id: 'L' + id, lead: true, deal_id: id, text: next_step || 'Follow up', about: 'Lead: ' + title, href: '#/deal/' + id, due_date: due || '', done: 0, bucket: !due ? 'nodate' : due < t ? 'overdue' : due === t ? 'today' : due <= addDays(t, 7) ? 'week' : 'later' })); };
+const followRows = (co, soon) => [...taskRows(co, soon ? 'soon' : 'open', 400), ...leadSteps(co).filter(r => !soon || ['overdue', 'today', 'week'].includes(r.bucket))].sort((a, b) => !a.due_date - !b.due_date || String(a.due_date).localeCompare(String(b.due_date)));
 // follow-ups due today or late: the one count the sidebar badge and the dashboard both use
-const followupsDue = co => taskRows(co, 'open', 100000).filter(r => r.bucket === 'overdue' || r.bucket === 'today').length;
-api.get('/tasks', wrap((req, res) => res.json({ today: today(), rows: taskRows(scope(req), req.query.f === 'done' ? 'done' : 'open') })));
+const followupsDue = co => [...taskRows(co, 'open', 100000), ...leadSteps(co)].filter(r => r.bucket === 'overdue' || r.bucket === 'today').length;
+api.get('/tasks', wrap((req, res) => res.json({ today: today(), rows: req.query.f === 'done' ? taskRows(scope(req), 'done') : followRows(scope(req)) })));
 // small counts for the sidebar badges: follow-ups due or late, and overdue invoices (only for areas this person can see)
 api.get('/nav/badges', wrap((req, res) => {
   const u = authUser(req), out = {};
   if (can(u, 'contacts')) out.tasks = followupsDue(scope(req));
   if (can(u, 'projects') && ctx.dueTasks) out.tasks = (out.tasks || 0) + ctx.dueTasks(scope(req), 0).length;   // project tasks due today or late count too
   if (can(u, 'invoices')) out.overdue = invScoped(req).filter(i => i.display_status === 'overdue').length;
+  if (ctx.getSettings().simple_mode === '1') { const any = t => !!db.prepare(`SELECT 1 FROM ${t} LIMIT 1`).get(); out.used = { '#/quotes': any('quotes'), '#/expenses': any('expenses'), '#/recurring': any('recurring') }; }
   res.json(out);
 }));
 
 Object.assign(ctx, {
-  followupsDue,
+  followupsDue, followRows,
   addrOf, cleanPoints, notesFor, nowSql, pointsOf, runRecurring, savePoints, setMailQueue, taskRows
 });
 };
