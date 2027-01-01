@@ -10,7 +10,8 @@ with sync_playwright() as p:
         pg.wait_for_selector('#shell:not(.hidden)'); pg.wait_for_timeout(400)
         # the sticky save bar sits above the phone tab bar (or the bottom of the screen), not behind it
         for r in ['#/quote/1','#/settings/business','#/company/1/details']:
-            pg.goto(B+r); pg.wait_for_selector('.savebar'); pg.wait_for_timeout(500)
+            pg.goto(B+r); pg.wait_for_selector('.savebar',state='attached'); pg.wait_for_timeout(500)
+            if 'settings' in r: el=pg.locator('#main input[data-k]:visible:not([type=checkbox]):not([type=date])').first; el.fill('7'); pg.wait_for_timeout(200)      # the bar shows once something changes
             gap=pg.evaluate("(document.querySelector('#tabbar')&&getComputedStyle(document.querySelector('#tabbar')).display!=='none'?document.querySelector('#tabbar').getBoundingClientRect().top:innerHeight) - document.querySelector('.savebar').getBoundingClientRect().bottom")
             print(W,r,'savebar gap',round(gap)); assert gap>=-1, (W,r,gap)
         # tables fill their box unless too wide

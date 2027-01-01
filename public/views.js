@@ -151,7 +151,7 @@
       fields.push(td.querySelector('.badge') ? `<div class="vf vb">${td.innerHTML}</div>` : `<div class="vf"><span class="vl">${esc(H[i].t)}</span><span class="vv">${td.innerHTML}</span></div>`);
     });
     const href = tr.dataset.href;
-    return `<div class="vcard ${esc(tr.className)}" ${tr.dataset.letter ? `data-letter="${esc(tr.dataset.letter)}"` : ''} ${href ? `data-href="${esc(href)}" tabindex="0" role="link"` : ''} ${tr.dataset.id ? `data-id="${esc(tr.dataset.id)}"` : ''} ${tr.dataset.st ? `data-st="${esc(tr.dataset.st)}"` : ''} ${tr.dataset.s ? `data-s="${esc(tr.dataset.s)}"` : ''}><div class="vt">${c[pi].innerHTML}</div>${fields.join('')}${acts.length ? `<div class="vact">${acts.join('')}</div>` : ''}</div>`;
+    return `<div class="vcard ${esc(tr.className)}" ${tr.dataset.letter ? `data-letter="${esc(tr.dataset.letter)}"` : ''} ${href ? `data-href="${esc(href)}" tabindex="0" role="link"` : ''} ${tr.dataset.id ? `data-id="${esc(tr.dataset.id)}"` : ''} ${tr.dataset.st ? `data-st="${esc(tr.dataset.st)}"` : ''} ${tr.dataset.s ? `data-s="${esc(tr.dataset.s)}"` : ''}><div class="vt">${c[pi].innerHTML}</div>${fields.join('')}${!acts.length ? '' : matchMedia('(max-width:700px)').matches ? `<details class="rowmenu vmore" data-shut><summary aria-label="Actions" title="Actions">⋯</summary><div class="pop" role="menu">${acts.join('').replace(/class="btn sm/g, 'role="menuitem" class="mi')}</div></details>` : `<div class="vact">${acts.join('')}</div>`}</div>`;
   }
   function toCards(tbl) {
     const H = heads(tbl), pi = H.findIndex(h => h.t && !h.chk);

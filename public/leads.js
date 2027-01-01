@@ -352,7 +352,7 @@ async function leadsView() {
   const mode = getPref('leadView', 'board'), list = mode === 'list' || mode === 'grid'; let showClosed = getPref('leadClosed', '1') === '1';
   const sources = () => [...new Set([...listOf('lead_sources'), ...deals.map(d => d.source).filter(Boolean)])];
   const F = { tab: LTABS.some(t => t[0] === Q.get('tab')) ? Q.get('tab') : 'all', q: Q.get('q') || '', src: Q.get('src') || '', tag: Q.get('tag') || '' };
-  view(`<div class="bar"><h1 class="grow">Leads</h1><input id="q" placeholder="Search leads…" aria-label="Search leads" value="${esc(F.q)}"><select id="src" aria-label="Source"><option value="">All sources</option>${sources().map(s => `<option>${esc(s)}</option>`).join('')}</select>${tagSelect(deals)}${edit ? '<button class="btn primary" id="newLead">+ New lead</button>' : ''}</div>
+  view(`<div class="bar"><h1 class="grow">Leads</h1>${leadPages('#/leads')}<input id="q" placeholder="Search leads…" aria-label="Search leads" value="${esc(F.q)}"><select id="src" aria-label="Source"><option value="">All sources</option>${sources().map(s => `<option>${esc(s)}</option>`).join('')}</select>${tagSelect(deals)}${edit ? '<button class="btn primary" id="newLead">+ New lead</button>' : ''}</div>
   <div id="strip"></div><div class="seg ptabs" role="group" aria-label="Show"></div><div id="leadBody"></div>`);
   $('#src').value = F.src; if ($('#src').value !== F.src) { $('#src').value = ''; F.src = ''; }
   if ($('#tagf')) $('#tagf').value = F.tag; if (F.tag && $('#tagf')?.value !== F.tag) { F.tag = ''; if ($('#tagf')) $('#tagf').value = ''; }

@@ -10,7 +10,7 @@ with sync_playwright() as p:
         pg.goto(B); pg.wait_for_selector('#login:not(.hidden), #shell:not(.hidden)')
         if pg.locator('#login:not(.hidden)').count(): pg.fill('#email','admin'); pg.fill('#pw','testpassword123'); pg.click('#loginBtn')
         pg.wait_for_selector('#shell:not(.hidden)'); pg.wait_for_timeout(400); pg.keyboard.press('Escape')
-        pg.goto(B+'#/time'); pg.wait_for_selector('#toLog'); pg.click('#toLog'); pg.wait_for_selector('#tc h1')
+        pg.goto(B+'#/time'); (pg.wait_for_selector('.bar.tbtitle'), pg.wait_for_timeout(400), pg.locator('.tbopt:visible').count() and not pg.locator('.bar.tbopen').count() and pg.click('.tbopt')); pg.wait_for_selector('#toLog'); pg.click('#toLog'); pg.wait_for_selector('#tc h1')
         assert pg.text_content('#tc h1').strip()=='Time to log'
         assert pg.locator('#tc .tcrow').count() or 'Nothing waiting' in pg.inner_text('#tc')
         sw=pg.evaluate('document.documentElement.scrollWidth'); assert sw<=W+2, ('page wider than the screen', W, sw)

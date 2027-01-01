@@ -225,7 +225,7 @@ $('#logout').onclick = async e => { e.preventDefault(); if (!await docSave.signO
 const avatar = (n, cls = '') => { const t = String(n || '?').trim(), w = t.split(/\s+/).filter(Boolean); let h = 0; for (const ch of t) h = (h * 31 + ch.charCodeAt(0)) % 360; return `<i class="av2 ${cls}" style="--h:${h}" aria-hidden="true">${esc(((w[0] || '?')[0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase())}</i>`; };
 // a one-line summary under a page title, e.g. "12 clients · 3 overdue"
 function subline(parts) {
-  const bar = $('#main .bar'); if (!bar) return; bar.parentNode.querySelector(':scope > .psub')?.remove();
+  const bar = $('#main .bar'); if (!bar) return; bar.parentNode.querySelectorAll(':scope > .psub, :scope > .tabrow > .psub').forEach(x => x.remove());
   const t = parts.filter(Boolean).join(' · '); if (!t) return;
   const p = document.createElement('p'); p.className = 'psub'; p.textContent = t; bar.after(p);
 }
@@ -339,7 +339,7 @@ function route() {
   routeSeq++; crumbMore = '';
   if (ME && typeof refreshBadge === 'function') refreshBadge();
   const path = location.hash.slice(1).split('?')[0] || '/';
-  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/prospect': '/prospects', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/month-end': '/invoices', '/statement': '/contacts', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/account': '/settings' };
+  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/prospect': '/leads', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/recurring': '/invoices', '/prospects': '/leads', '/month-end': '/invoices', '/statement': '/contacts', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/account': '/settings' };
   const area = PATH_AREA[path.split('/')[1] || ''];
   if (area && !can(area) && !(area === 'companies' || area === 'settings')) {      // not allowed here: go to the first screen this person can use
     const first = Object.entries(NAV_AREA).find(([, a]) => can(a));
@@ -540,7 +540,7 @@ async function dashboard() {
   view(`<div class="dash">
   <div class="bar"><div class="grow"><h1>${hi}</h1><div class="psub">${dsub}</div></div></div>
   ${todo && todo.steps.some(x => x.done) ? setupLine(todo) : todo ? `<div class="card setup"><div class="bar"><h3 class="grow">Get set up <small class="muted">${todo.steps.filter(x => x.done).length} of ${todo.steps.length} done</small></h3><button class="btn sm primary" id="setupGo">Start guided setup</button> <span class="link" id="setupX">Hide</span></div>${todo.steps.map(x => `<div class="step ${x.done ? 'done' : ''}"><span class="tick">${x.done ? '✓' : ''}</span>${x.done ? `<span>${esc(x.label)}</span>` : `<a href="${x.href}">${esc(x.label)}</a>`}</div>`).join('')}</div>` : ''}
-  <div class="dtop">${todayPanel(items)}${moneyPanel(d)}</div>
+  <div class="dtop">${moneyPanel(d)}${todayPanel(items)}</div>
   <div class="dlower"><div>${followupsPanel(d.tasks)}</div><div>${recentPanel(recent)}</div></div>
   </div>`);
   if ($('#setupGo')) { $('#setupGo').onclick = guard(setupWizard); if (!todo.steps.some(x => x.done) && !getPref('wizardSeen', '')) { setPref('wizardSeen', '1'); guard(setupWizard)(); } }
@@ -962,6 +962,10 @@ const PM_BILLING_FIELDS = rateLabel => [
   { name: 'rate', label: rateLabel, type: 'money' }, { name: 'fixed_fee', label: 'Fixed fee (if fixed)', type: 'money' },
   { name: 'budget', label: 'Budget in money (optional)', type: 'money' }, { name: 'budget_hours', label: 'Budget in hours (optional)', type: 'number', step: '0.5' }];
 // tabs with a count each, used by Projects, Expenses and Follow-ups: [key, label, test, hint]
+// pages that belong together share one place in the menu and a switch beside the title
+const pageSeg = (on, label, pages) => { const l = pages.filter(([h, , area]) => can(area) && (h === on || !(S.simple_mode === '1' && SIMPLE_HIDE.includes(h) && !NAV_USED[h]))); return l.length < 2 ? '' : `<div class="seg pageseg" role="group" aria-label="${label}">${l.map(([h, t]) => `<a href="${h}" class="${h === on ? 'on' : ''}" ${h === on ? 'aria-current="page"' : ''}>${t}</a>`).join('')}</div>`; };
+const invPages = on => pageSeg(on, 'Invoices, recurring and credit notes', [['#/invoices', 'Invoices', 'invoices'], ['#/recurring', 'Recurring', 'recurring'], ['#/credits', 'Credit notes', 'invoices']]);
+const leadPages = on => pageSeg(on, 'Leads and prospects', [['#/leads', 'Leads', 'contacts'], ['#/prospects', 'Prospects', 'contacts']]);
 const listTabs = (tabs, rows, on) => `<div class="seg ptabs" role="group" aria-label="Show">${tabs.map(([k, l, f, hint]) => `<button type="button" data-tab="${k}" class="${k === on ? 'on' : ''}" aria-pressed="${k === on}"${hint ? ` title="${hint}"` : ''}>${l} <span class="muted">${rows.filter(f).length}</span></button>`).join('')}</div>`;
 const listHash = (page, o) => { const p = new URLSearchParams(Object.entries(o).filter(([, v]) => v && v !== 'all')).toString(); return `#/${page}${p ? '?' + p : ''}`; };
 const dayDiff = d => Math.round((Date.parse(d) - Date.parse(today())) / 864e5);
@@ -1074,8 +1078,7 @@ async function timeView() {
   const tq = qs().get('q') || '', tp = qs().get('project') || '', tb = qs().get('billed') || '', tf = qs().get('from') || '', tt = qs().get('to') || '';
   const rows = all.filter(t => (!tp || t.project_id == tp) && (!tb || (tb === 'yes') === !!t.billed_invoice_id) && (!tf || t.date >= tf) && (!tt || t.date <= tt) && [t.description, t.project_name, name(t)].join(' ').toLowerCase().includes(tq.toLowerCase()));
   const hrs = rows.reduce((n, t) => n + t.hours, 0);
-  view(`<div class="bar"><h1 class="grow">Time</h1><a class="btn" href="#/time/capture" id="toLog" data-keep>Time to log</a><a class="btn" href="/api/export/time.csv">Export CSV</a><button class="btn primary" id="log">+ Log time</button></div>
-  <form class="filt" id="timeFilt"><input name="q" placeholder="Search description, client, project…" aria-label="Search time" value="${esc(tq)}"><select name="project" aria-label="Project"><option value="">All projects</option>${projects.map(p => `<option value="${p.id}" ${p.id == tp ? 'selected' : ''}>${esc(name(p))} — ${esc(p.name)}</option>`).join('')}</select><select name="billed" aria-label="Billed"><option value="">Billed and unbilled</option><option value="no" ${tb === 'no' ? 'selected' : ''}>Unbilled only</option><option value="yes" ${tb === 'yes' ? 'selected' : ''}>Billed only</option></select><input type="date" name="from" aria-label="From date" value="${esc(tf)}"><input type="date" name="to" aria-label="To date" value="${esc(tt)}"><button class="btn sm" type="button" id="timeClear">Clear</button></form>
+  view(`<div class="bar"><h1 class="grow">Time</h1><form class="invfilt" id="timeFilt"><input type="search" name="q" placeholder="Search description, client, project…" aria-label="Search time" value="${esc(tq)}"><details class="menu filtmenu"><summary class="btn">Filter${[tp, tb, tf || tt].filter(Boolean).length ? ` <span class="fcount">${[tp, tb, tf || tt].filter(Boolean).length}</span>` : ''}</summary><div class="pop"><div class="field"><label>Project</label><select name="project" aria-label="Project"><option value="">All projects</option>${projects.map(p => `<option value="${p.id}" ${p.id == tp ? 'selected' : ''}>${esc(name(p))} — ${esc(p.name)}</option>`).join('')}</select></div><div class="field"><label>Billed</label><select name="billed" aria-label="Billed"><option value="">Billed and unbilled</option><option value="no" ${tb === 'no' ? 'selected' : ''}>Unbilled only</option><option value="yes" ${tb === 'yes' ? 'selected' : ''}>Billed only</option></select></div><div class="field"><label>Between</label><div class="frange"><input type="date" name="from" aria-label="From date" value="${esc(tf)}"><span>and</span><input type="date" name="to" aria-label="To date" value="${esc(tt)}"></div></div><div class="factions"><button class="btn" type="button" id="timeClear">Clear filters</button></div></div></details></form><a class="btn" href="#/time/capture" id="toLog" data-keep>Time to log</a><a class="btn" href="/api/export/time.csv">Export CSV</a><button class="btn primary" id="log">+ Log time</button></div>
   ${rows.length ? `<p class="muted">${plural(rows.length, 'entry', 'entries')} · ${Math.round(hrs * 100) / 100} hours${rows.length !== all.length ? ' (filtered)' : ''}</p><table><thead><tr><th>Date</th><th>Client / project</th><th>Description</th><th class="r">Hours</th><th>Billed</th></tr></thead><tbody>${rows.map(t => `<tr><td>${fdate(t.date, S.default_locale)}</td><td>${esc(name(t))} / <a href="#/project/${t.project_id}">${esc(t.project_name)}</a></td><td>${esc(t.description)}</td><td class="r">${t.hours}</td><td>${t.billed_invoice_id ? 'yes' : '—'}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${all.length ? 'No time entries match' : 'No time logged yet'}</div>`}`);
   { const mk = today().slice(0, 7), mh = rows.filter(t => t.date.startsWith(mk)).reduce((n, t) => n + t.hours, 0), ub = rows.filter(t => !t.billed_invoice_id).reduce((n, t) => n + t.hours, 0), r1 = n => Math.round(n * 10) / 10; subline([rows.length && r1(mh) + ' hours this month', ub > 0 && r1(ub) + ' not yet billed']); }
   { const f = $('#timeFilt'), go = () => { const p = new URLSearchParams(new FormData(f)); for (const [k, v] of [...p]) if (!v) p.delete(k); location.hash = '#/time' + (p.toString() ? '?' + p : ''); }; f.onsubmit = e => { e.preventDefault(); go(); }; f.onchange = go; $('#timeClear').onclick = () => location.hash = '#/time'; }
@@ -1190,7 +1193,7 @@ async function invoicesView() {
   const filtered = FK.some(k => Q.get(k)), tot = {};
   for (const i of rows) if (i.status === 'sent' || i.status === 'paid') { const t = tot[i.currency] ??= { total: 0, paid: 0, balance: 0, wo: 0, loc: i.locale }; t.total += i.total - (i.credited || 0); t.paid += i.paid - (i.written_off || 0); t.wo += i.written_off || 0; t.balance += i.balance; }   // drafts aren't billed yet; a write-off isn't money received
   const sums = Object.entries(tot).map(([c, t]) => `<div class="stat"><span>${c}</span><b>${money(t.total, c, t.loc)}</b> <span class="muted">billed · ${money(t.paid, c, t.loc)} paid${t.wo ? ` · ${money(t.wo, c, t.loc)} written off` : ''} · ${money(t.balance, c, t.loc)} owing</span></div>`).join('');
-  view(`<div class="bar"><h1 class="grow">Invoices</h1><div class="seg" id="stSeg" role="group" aria-label="Show invoices">${[['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button data-st="${k}" class="${k === st ? 'on' : ''}" aria-pressed="${k === st}">${l} <span class="muted">${k ? every.filter(i => i.display_status === k).length : every.length}</span></button>`).join('')}</div>${invFiltHtml(Q)}${can('time') && can('invoices', 'edit') ? '<a class="btn" data-keep href="#/month-end">Month-end billing</a>' : ''}<button class="btn" data-keep id="quickInv">Quick invoice</button><details class="menu"><summary class="btn">More</summary><div class="pop">${can('reports') ? '<a href="#/reports/clients">Sales by client report</a><a href="#/reports/payments">Payments received report</a>' : ''}<a href="#/credits">Credit notes</a><a href="/api/export/invoices.csv${fp.toString() ? '?' + fp : ''}">${filtered || st ? 'Export what is shown (CSV)' : 'Export every invoice (CSV)'}</a><button type="button" id="acctExp">Export for your accountant…</button></div></details><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>
+  view(`<div class="bar"><h1 class="grow">Invoices</h1>${invPages('#/invoices')}<div class="seg ptabs" id="stSeg" role="group" aria-label="Show invoices">${[['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button data-st="${k}" class="${k === st ? 'on' : ''}" aria-pressed="${k === st}">${l} <span class="muted">${k ? every.filter(i => i.display_status === k).length : every.length}</span></button>`).join('')}</div>${invFiltHtml(Q)}${can('time') && can('invoices', 'edit') ? '<a class="btn" data-keep href="#/month-end">Month-end billing</a>' : ''}<button class="btn" id="quickInv">Quick invoice</button><details class="menu"><summary class="btn">More</summary><div class="pop">${can('reports') ? '<a href="#/reports/clients">Sales by client report</a><a href="#/reports/payments">Payments received report</a>' : ''}<a href="#/credits">Credit notes</a><a href="/api/export/invoices.csv${fp.toString() ? '?' + fp : ''}">${filtered || st ? 'Export what is shown (CSV)' : 'Export every invoice (CSV)'}</a><button type="button" id="acctExp">Export for your accountant…</button></div></details><a class="btn primary" href="#/invoice/new">+ New invoice</a></div>
   ${invFiltTags(Q)}
   ${rows.length ? `<div class="invsum">${sums}</div>` : ''}<div class="bulk hidden" id="bulk"><b id="bulkN"></b><button class="btn sm" id="bulkMail">Email selected</button><button class="btn sm" id="bulkSent">Mark as sent</button><button class="btn sm" id="bulkClr">Clear</button></div>${invTable(rows, filtered || st ? 'No invoices match. Try clearing a filter.' : 'No invoices yet', can('invoices', 'edit'))}`);
   { const od = rows.filter(i => i.display_status === 'overdue').length, dr = rows.filter(i => i.display_status === 'draft').length, op = rows.filter(i => ['sent', 'overdue'].includes(i.display_status) && i.balance > 0).length; subline([plural(rows.length, 'invoice'), od && od + ' overdue', op && op + ' awaiting payment', dr && plural(dr, 'draft')]); }
@@ -1895,7 +1898,7 @@ const AREAS_ORDER = ['contacts', 'projects', 'time', 'quotes', 'invoices', 'expe
 /* ---------- recurring ---------- */
 async function recurringView() {
   const [rows, contacts] = await Promise.all([get('/recurring'), get('/contacts')]);
-  view(`<div class="bar"><h1 class="grow">Recurring invoices</h1><button class="btn" id="run">Run due now</button><button class="btn primary" id="new">+ New recurring invoice</button></div>
+  view(`<div class="bar"><h1 class="grow">Recurring</h1>${invPages('#/recurring')}<button class="btn" id="run">Run due now</button><button class="btn primary" id="new">+ New recurring invoice</button></div>
   <p class="muted">Each invoice is created on its date. It waits as a draft for you to check, unless you chose to send it automatically.</p>
   ${rows.length ? `<table><thead><tr><th>Client</th><th>Description</th><th class="r">Amount</th><th>Every</th><th>Next</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(name(r))}</td><td>${esc(r.description)}</td><td class="r">${money(r.amount, r.currency, r.locale)}</td><td>${esc(r.interval)}</td><td>${esc(fdate(r.next_date, r.locale))}</td><td>${r.active ? badge('active') : badge('inactive')}${r.auto_send ? ' auto-send' : ''}</td><td class="r"><span class="link" data-tg="${r.id}" data-a="${r.active}">${r.active ? 'pause' : 'resume'}</span> · <span class="link" data-del="${r.id}">delete</span></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No recurring invoices</div>'}`);
   $('#run').onclick = guard(async () => { const r = await post('/recurring/run'); toast(`${r.created} invoice(s) created`); recurringView(); });
@@ -2043,7 +2046,7 @@ async function settingsView(tab) {
   <div class="card" id="freshCard"><h3>Start fresh</h3><p class="muted">Clear out what you entered while trying the CRM. You choose what goes. Your companies, logos, settings, email, templates, products and users stay, and a backup is made first.</p><button class="btn" id="freshGo">Choose what to clear</button></div>` : ''}
   </section>` : ''}
   </div>
-  <div class="savebar"><button class="btn primary" id="save">Save settings</button><span class="muted">Applies to the defaults, currency and backup fields on this page. Switches and lists save as you change them.</span></div>`);
+  <div class="savebar" id="setBar" hidden><button class="btn primary" id="save">Save settings</button><span class="muted">You have changes that are not saved yet.</span></div>`);
   wireSettingsExtras();
   loadAbout();
   const showTab = k => { if (k === 'users') { location.hash = '#/users'; return; } setTab = k; location.hash.startsWith('#/settings') && history.replaceState(null, '', '#/settings/' + k); $('#main').querySelectorAll('.setnav [data-tab]').forEach(b => { const on = b.dataset.tab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }); $('#main').querySelectorAll('.sset').forEach(x => x.hidden = x.id !== 's-' + k); };
@@ -2100,8 +2103,9 @@ async function settingsView(tab) {
   $('#save').onclick = guard(async () => {
     const body = {}; document.querySelectorAll('[data-k]').forEach(el => body[el.dataset.k] = el.value);
     body.default_rate = Math.round((+body.default_rate || 0) * 100); body.fx = {}; document.querySelectorAll('[data-fx]').forEach(el => body.fx[el.dataset.fx] = +el.value || 1);
-    await put('/settings', body); S = await get('/settings'); toast('Settings saved');
+    await put('/settings', body); S = await get('/settings'); toast('Settings saved'); $('#setBar').hidden = true;
   });
+  for (const ev of ['input', 'change']) $('#main').addEventListener(ev, e => { if (e.target.matches('[data-k], [data-fx]')) $('#setBar').hidden = false; }, { signal: viewAbort.signal });      // most switches and lists save by themselves; the bar shows only when something is waiting
 }
 
 async function accountView() {      // password, two-factor and signed-in devices; opened from the user menu in the header
@@ -2407,7 +2411,7 @@ async function creditView(id) {
 }
 async function creditsView() {
   const rows = await get('/credit-notes');
-  view(`<div class="bar"><h1 class="grow">Credit notes</h1><a class="btn" href="#/invoices">Back to invoices</a></div>
+  view(`<div class="bar"><h1 class="grow">Credit notes</h1>${invPages('#/credits')}</div>
   ${rows.length ? `<table><thead><tr><th>Number</th><th>Client</th><th>Invoice</th><th>Date</th><th class="r">Total</th></tr></thead><tbody>${rows.map(c => `<tr data-href="#/credit/${c.id}"><td><b>${esc(c.number)}</b></td><td>${esc(c.contact_company || c.contact_name)}</td><td>${esc(c.invoice_number)}</td><td>${esc(fdate(c.date, c.locale))}</td><td class="r">${money(c.total, c.currency, c.locale)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No credit notes yet. Open a sent invoice and choose More → Issue credit note.</div>'}`);
   subline([plural(rows.length, 'credit note')]);
 }

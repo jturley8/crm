@@ -5,6 +5,7 @@ from playwright.sync_api import sync_playwright
 B=sys.argv[1] if len(sys.argv)>1 else __import__('os').environ.get('QA_BASE','http://localhost:3951').rstrip('/')+'/'
 with sync_playwright() as p:
     b=p.chromium.launch(); errs=[]
+    tools=lambda: (pg.wait_for_selector('.bar.tbtitle'), pg.wait_for_timeout(400), pg.locator('.tbopt:visible').count() and not pg.locator('.bar.tbopen').count() and pg.click('.tbopt'))      # on a phone the tools are behind one button
     for W in (1360, 440):
         ctx=b.new_context(viewport={'width':W,'height':950}); pg=ctx.new_page()
         pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m: errs.append(m.text) if m.type=='error' else None)
@@ -15,7 +16,7 @@ with sync_playwright() as p:
         pg.evaluate("""async(t)=>{const j=(u,b)=>fetch('/api'+u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
           const a=(await j('/contacts',{name:t+' Alpha',city:t+'ville',currency:'USD',country:'US'})).id; await j('/contacts',{name:t+' Beta',city:t+'ville',currency:'USD',country:'US'});
           await j('/invoices',{contact_id:a,status:'sent',items:[{description:t+' work',qty:1,unit_price:123400}]})}""", tag)
-        pg.goto(B+'#/contacts?tab=people'); pg.wait_for_selector('.lfbtn'); pg.click('.lfbtn'); pg.wait_for_selector('.lfpanel .fdrule')
+        pg.goto(B+'#/contacts?tab=people'); tools(); pg.wait_for_selector('.lfbtn'); pg.click('.lfbtn'); pg.wait_for_selector('.lfpanel .fdrule')
         def rule(i): return pg.locator('.lfpanel .fdrule').nth(i)
         rule(0).locator('select[data-k=field]').select_option('city'); rule(0).locator('select[data-k=op]').select_option('is'); rule(0).locator('input[data-k=value]').fill((tag+'ville').lower()); pg.wait_for_timeout(700)
         assert pg.text_content('.lfcount').startswith('2 people'), pg.text_content('.lfcount')
@@ -28,7 +29,7 @@ with sync_playwright() as p:
         pg.reload(); pg.wait_for_selector('.lfchip'); assert tag+' Beta' not in pg.inner_text('#main'), 'filter kept in the address'
         pg.click('.lfchip button'); pg.wait_for_timeout(900); assert not pg.locator('.lfchip').count(); assert 'f=' not in pg.url, pg.url
         # invoices: a pick-list condition
-        pg.goto(B+'#/invoices'); pg.wait_for_selector('.lfbtn',state='attached'); pg.click('.filtmenu > summary'); pg.click('.lfbtn'); pg.wait_for_selector('.lfpanel .fdrule')
+        pg.goto(B+'#/invoices'); pg.wait_for_selector('.lfbtn',state='attached'); tools(); pg.click('.filtmenu > summary'); pg.click('.lfbtn'); pg.wait_for_selector('.lfpanel .fdrule')
         rule(0).locator('select[data-k=field]').select_option('lines'); rule(0).locator('input[data-k=value]').fill(tag+' work'); pg.wait_for_timeout(700)
         assert pg.text_content('.lfcount').startswith('1 invoice'), pg.text_content('.lfcount')
         pg.keyboard.press('Enter'); pg.wait_for_selector('.lfchip'); pg.wait_for_timeout(500)
