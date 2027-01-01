@@ -263,6 +263,11 @@ addCol('invoices', 'deposit', 'INTEGER DEFAULT 0');
 addCol('invoices', 'late_fee_applied', 'INTEGER DEFAULT 0');
 addCol('invoices', 'late_fee_off', 'INTEGER DEFAULT 0');
 addCol('invoice_items', 'expense_id', 'INTEGER');
+// a line's own date, and lines that are only a heading: kind 'head', or 'section' for a heading whose lines get a subtotal
+addCol('invoice_items', 'line_date', "TEXT DEFAULT ''"); addCol('invoice_items', 'kind', "TEXT DEFAULT ''");
+addCol('invoices', 'po_number', "TEXT DEFAULT ''");
+addCol('companies', 'remind_before', 'INTEGER DEFAULT 0');      // days before the due date; 0 is off
+addCol('companies', 'upcoming_subject', "TEXT DEFAULT ''"); addCol('companies', 'upcoming_body', "TEXT DEFAULT ''");
 addCol('companies', 'late_fee_on', 'INTEGER DEFAULT 0');
 addCol('companies', 'email_html', 'INTEGER DEFAULT 1');
 addCol('companies', 'late_fee_days', 'INTEGER DEFAULT 14');
@@ -331,6 +336,7 @@ CREATE TABLE IF NOT EXISTS credit_items (
 CREATE INDEX IF NOT EXISTS idx_credit_inv ON credit_notes(invoice_id);`);
 addCol('companies', 'credit_prefix', "TEXT DEFAULT 'CN-'"); addCol('companies', 'next_credit_number', 'INTEGER DEFAULT 1');
 addCol('invoice_items', 'details', "TEXT NOT NULL DEFAULT ''"); addCol('quote_items', 'details', "TEXT NOT NULL DEFAULT ''");
+addCol('quote_items', 'line_date', "TEXT DEFAULT ''"); addCol('quote_items', 'kind', "TEXT DEFAULT ''");
 addCol('catalog_items', 'kind', "TEXT NOT NULL DEFAULT 'service'"); addCol('catalog_items', 'details', "TEXT NOT NULL DEFAULT ''");
 addCol('catalog_items', 'unit', "TEXT NOT NULL DEFAULT ''"); addCol('catalog_items', 'active', 'INTEGER NOT NULL DEFAULT 1');
 addCol('catalog_items', 'rates', "TEXT NOT NULL DEFAULT '[]'");          // JSON [{label, currency ('' = any), unit_price}]: one item, several prices

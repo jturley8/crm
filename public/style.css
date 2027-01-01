@@ -1821,3 +1821,12 @@ textarea.rte-src{display:none!important}
 .notes .composer .rte{margin:8px 0}.field.internal .rte{background:color-mix(in srgb,#f59e0b 8%,var(--surface));border-style:dashed}
 form.composer.collapsed .rte-bar{display:none}form.composer.collapsed .rte-ed{min-height:0!important;max-height:42px;overflow:hidden}
 @media (max-width:640px){.rte-bar>button{min-width:42px;height:40px}.rte-ed{font-size:16px}}
+
+/* line dates, headings and the move buttons on an invoice or quote */
+#rows .dt{width:auto;min-height:0;height:30px;padding:2px 8px;font-size:13.5px}#rows .dt:not(.open),#rows .dt.open{margin:0}#rows .dt:not(.open),#rows [data-reveal=dt]:has(+.dt.open),#rows [data-reveal=dt]:has(+.dt:disabled){display:none}
+table.items tr.hrow td{background:var(--surface2);vertical-align:middle;padding-top:8px;padding-bottom:8px}table.items tr.hrow td.a{font-weight:600}
+.hline{display:flex;gap:14px;align-items:center}.hline input.hd{flex:1;min-width:0;font-weight:650}.hline label{display:flex;gap:6px;align-items:center;white-space:nowrap;font-size:14px;color:var(--muted);margin:0}
+table.items .hline label input{width:auto}.lineact .btn:disabled{opacity:.3}
+/* a tick box in company settings sits beside its words */
+.sset .field>label:has(>input[type=checkbox]){display:flex;gap:9px;align-items:center;width:fit-content}.sset .field>label>input[type=checkbox]{width:auto;flex:none}
+@media (min-width:701px){.invgrid.four{grid-template-columns:repeat(4,minmax(0,1fr))}.invgrid.four>.field:has(#f_project){grid-column:span 2}}

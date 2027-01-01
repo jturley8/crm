@@ -442,7 +442,7 @@ api.post('/projects/:id/bill-time', wrap((req, res) => {
   const entries = db.prepare('SELECT * FROM time_entries WHERE project_id=? AND billed_invoice_id IS NULL ORDER BY date').all(p.id);
   if (p.billing === 'fixed') throw bad('This project has a fixed fee. Use "Invoice the fixed fee" instead of billing hours.');
   if (!entries.length) throw bad('No unbilled time');
-  const items = entries.map(e => ({ description: `${e.date} — ${e.description || p.name}`, qty: e.hours, unit_price: e.rate || rateFor(p.id), time_entry_ids: [e.id] }));
+  const items = entries.map(e => ({ line_date: e.date, description: e.description || p.name, qty: e.hours, unit_price: e.rate || rateFor(p.id), time_entry_ids: [e.id] }));
   res.json({ id: createInvoice({ contact_id: p.contact_id, project_id: p.id, items, notes: '' }) });
 }));
 
@@ -478,8 +478,8 @@ api.post('/billing/month-end', wrap((req, res) => {
   db.transaction(() => {
     for (const g of monthEnd(req, through).filter(g => want.has(g.contact_id))) {
       const multi = g.projects.length > 1;
-      const items = g.entries.map(e => ({ description: `${multi ? e.project_name + ': ' : ''}${e.date} — ${e.description || e.project_name}`, qty: e.hours, unit_price: e.rate, time_entry_ids: [e.id] }))
-        .concat(g.expenses.map(e => ({ description: [e.vendor || e.category, e.notes].filter(Boolean).join(' — ') + ` (${e.date})`, qty: 1, unit_price: e.amount, expense_id: e.id })));
+      const items = g.entries.map(e => ({ line_date: e.date, description: `${multi && e.description ? e.project_name + ': ' : ''}${e.description || e.project_name}`, qty: e.hours, unit_price: e.rate, time_entry_ids: [e.id] }))
+        .concat(g.expenses.map(e => ({ description: [e.vendor || e.category, e.notes].filter(Boolean).join(' — '), line_date: e.date, qty: 1, unit_price: e.amount, expense_id: e.id })));
       if (!items.length) continue;
       made.push(createInvoice({ contact_id: g.contact_id, project_id: multi || !g.projects.length ? null : g.projects[0].id, items, notes: '' }));
     }

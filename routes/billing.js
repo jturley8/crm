@@ -6,7 +6,7 @@ const {
   today, userRow, wrap
 } = ctx;
 // ---------- billable expenses → invoice lines ----------
-const expenseLine = e => [e.vendor || e.category, e.notes].filter(Boolean).join(' — ') + ` (${e.date})`;
+const expenseLine = e => [e.vendor || e.category, e.notes].filter(Boolean).join(' — ');
 const needExpenses = req => { if (!can(authUser(req), 'expenses', 'view')) throw bad('You do not have access to expenses', 403); };
 api.get('/invoices/:id/billable-expenses', wrap((req, res) => {
   needExpenses(req); const inv = getInvoiceBy('id', req.params.id); if (!inv) throw bad('Not found', 404);
@@ -22,7 +22,7 @@ api.post('/invoices/:id/expenses', wrap((req, res) => {
     for (const id of ids) {
       const e = db.prepare('SELECT * FROM expenses WHERE id=? AND contact_id=? AND billable=1 AND invoice_id IS NULL AND currency=?').get(id, inv.contact_id, inv.currency);
       if (!e) throw bad('One of those expenses is no longer available to bill');
-      db.prepare('INSERT INTO invoice_items (invoice_id,description,qty,unit_price,sort,expense_id) VALUES (?,?,?,?,?,?)').run(inv.id, expenseLine(e), 1, e.amount, sort++, e.id);
+      db.prepare('INSERT INTO invoice_items (invoice_id,description,qty,unit_price,sort,expense_id,line_date) VALUES (?,?,?,?,?,?,?)').run(inv.id, expenseLine(e), 1, e.amount, sort++, e.id, e.date);
       db.prepare('UPDATE expenses SET invoice_id=? WHERE id=?').run(inv.id, e.id);
     }
     logEvent(inv.id, 'expenses', `${ids.length} billable expense${ids.length === 1 ? '' : 's'} added`);
@@ -37,7 +37,7 @@ api.post('/expenses/:id/invoice', wrap((req, res) => {
   if (!e.contact_id || !+e.billable) throw bad('Choose a client and tick "Bill this to the client" first');
   if (e.invoice_id) throw bad('This expense is already on an invoice');
   const rows = db.prepare('SELECT * FROM expenses WHERE contact_id=? AND company_id=? AND currency=? AND billable=1 AND invoice_id IS NULL ORDER BY date,id LIMIT 200').all(e.contact_id, e.company_id, e.currency);
-  const id = ctx.createInvoice({ contact_id: e.contact_id, company_id: e.company_id, currency: e.currency, items: rows.map(x => ({ description: expenseLine(x), qty: 1, unit_price: x.amount, expense_id: x.id })) });
+  const id = ctx.createInvoice({ contact_id: e.contact_id, company_id: e.company_id, currency: e.currency, items: rows.map(x => ({ description: expenseLine(x), qty: 1, unit_price: x.amount, expense_id: x.id, line_date: x.date })) });
   res.json({ id, count: rows.length });
 }));
 

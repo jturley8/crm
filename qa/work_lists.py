@@ -31,7 +31,7 @@ with sync_playwright() as p:
     for m in ('cards','board'): pg.evaluate(f"localStorage.setItem('projView','{m}')"); go('#/projects?q=Wl&tab=due'); assert pg.locator('#main .vcard, #main .pcard').count()==2,m
     pg.evaluate("localStorage.removeItem('projView')")
     # ---- expenses
-    ex=lambda v,a,**o: api('POST','/expenses',{'vendor':'Wl '+v,'amount':a,'currency':'USD','date':D(-1),**o})['id']
+    ex=lambda v,a,**o: api('POST','/expenses',{'vendor':'Wl '+v,'amount':a,'currency':'USD','date':T0,**o})['id']
     b1,b2,own,mil=ex('hotel',12000,contact_id=c,billable=1),ex('taxi',3000,contact_id=c,billable=1),ex('desk',5000),ex('drive',700,miles=10,mile_rate=70); old=ex('old',900,date=f'{int(T0[:4])-1}-03-01')
     er=lambda i: pg.locator(f'#main tr[data-eid="{i}"]'); ids=lambda: sorted(int(x) for x in pg.evaluate("[...document.querySelectorAll('#main tr[data-eid]')].map(r=>r.dataset.eid)"))
     go('#/expenses?q=wl'); assert ids()==sorted([b1,b2,own,mil,old]),ids(); assert 'to bill' in er(b1).inner_text() and 'Add receipt' in er(own).inner_text() and 'Mileage' in er(mil).inner_text(); assert '$150.00' in pg.inner_text('#main .grid'); shot('wl_expenses')

@@ -47,7 +47,7 @@ const fxFor = cur => { const fx = JSON.parse(getSettings().fx || '{}'); return +
 const INV_FIELDS = {
   project_id: S.fk('projects', true), currency: S.enm(...CURRENCIES), issue_date: S.date(), due_date: S.date(), tax_rate: S.num(0, 100), tax_label: S.str(40),
   fx_rate: S.num(0.000001, 1e6), notes: S.str(5000), internal_notes: S.str(5000), number: S.str(40, true), reminders_paused: S.bool, deposit: S.int(0, 1e12), late_fee_off: S.bool,
-  discount_pct: S.num(0, 100), discount_amt: S.int(0, 1e12),
+  discount_pct: S.num(0, 100), discount_amt: S.int(0, 1e12), po_number: S.str(60),
 };
 const createInvoice = db.transaction((d) => {
   const contact = db.prepare('SELECT * FROM contacts WHERE id=?').get(+d.contact_id);
@@ -70,6 +70,7 @@ const createInvoice = db.transaction((d) => {
     d.tax_rate ?? t.tax_rate, d.tax_label ?? t.tax_label, d.fx_rate || fxFor(currency), d.notes || '', token(), d.recurring_id || null);
   const id = info.lastInsertRowid;
   setItems(id, d.items);
+  if (f.po_number) db.prepare('UPDATE invoices SET po_number=? WHERE id=?').run(f.po_number, id);
   if (f.internal_notes) db.prepare('UPDATE invoices SET internal_notes=? WHERE id=?').run(f.internal_notes, id);
   if (f.deposit || f.late_fee_off) db.prepare('UPDATE invoices SET deposit=?, late_fee_off=? WHERE id=?').run(f.deposit || 0, f.late_fee_off || 0, id);
   if (f.discount_pct || f.discount_amt) db.prepare('UPDATE invoices SET discount_pct=?, discount_amt=? WHERE id=?').run(f.discount_pct || 0, f.discount_amt || 0, id);
@@ -87,8 +88,8 @@ function syncExpenses(invoiceId, items) {
 }
 function setItems(invoiceId, items) {
   db.prepare('DELETE FROM invoice_items WHERE invoice_id=?').run(invoiceId);
-  const ins = db.prepare('INSERT INTO invoice_items (invoice_id,description,qty,unit_price,sort,expense_id,details,disc_pct,disc_amt,notax) VALUES (?,?,?,?,?,?,?,?,?,?)');
-  items.forEach((it, i) => ins.run(invoiceId, it.description || '', +it.qty || 0, Math.round(+it.unit_price || 0), i, it.expense_id || null, it.details || '', +it.disc_pct || 0, Math.round(+it.disc_amt || 0), it.notax ? 1 : 0));
+  const ins = db.prepare('INSERT INTO invoice_items (invoice_id,description,qty,unit_price,sort,expense_id,details,disc_pct,disc_amt,notax,line_date,kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+  items.forEach((it, i) => ins.run(invoiceId, it.description || '', +it.qty || 0, Math.round(+it.unit_price || 0), i, it.expense_id || null, it.details || '', +it.disc_pct || 0, Math.round(+it.disc_amt || 0), it.notax ? 1 : 0, it.line_date || '', it.kind || ''));
   syncExpenses(invoiceId, items);
   // link time entries (only when supplied; editing an invoice leaves existing links alone)
   const claim = db.prepare(`UPDATE time_entries SET billed_invoice_id=? WHERE id=? AND (billed_invoice_id IS NULL OR billed_invoice_id=?)
@@ -222,8 +223,8 @@ api.put('/invoices/:id', wrap((req, res) => {
   if (f.project_id && db.prepare('SELECT contact_id FROM projects WHERE id=?').get(f.project_id).contact_id !== inv.contact_id) throw bad('That project belongs to a different client');
   if ((f.due_date || inv.due_date) < (f.issue_date || inv.issue_date)) throw bad('Due date is before the issue date');
   // a sent invoice: keep what it looked like before, so the change is on record (the client may already have the old one)
-  const shape = i => JSON.stringify([i.currency, i.issue_date, i.due_date, +i.tax_rate, i.tax_label, i.notes, +i.discount_pct || 0, +i.discount_amt || 0, +i.deposit || 0,
-    db.prepare('SELECT description,qty,unit_price,details,disc_pct,disc_amt,notax FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(i.id)]);
+  const shape = i => JSON.stringify([i.currency, i.issue_date, i.due_date, +i.tax_rate, i.tax_label, i.notes, +i.discount_pct || 0, +i.discount_amt || 0, +i.deposit || 0, i.po_number || '',
+    db.prepare('SELECT description,qty,unit_price,details,disc_pct,disc_amt,notax,line_date,kind FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(i.id)]);
   const beforeShape = inv.status !== 'draft' ? shape(inv) : null;
   let revised = false;
   try {
@@ -236,7 +237,7 @@ api.put('/invoices/:id', wrap((req, res) => {
       if (inv.paid > 0) { const after = getInvoiceBy('id', inv.id); if (after.total !== inv.total) logEvent(inv.id, 'edited_after_payment', `${money(inv.total, inv.currency, inv.locale)} → ${money(after.total, inv.currency, inv.locale)}`); }   // visible in the history
       if (beforeShape) { const after = getInvoiceBy('id', inv.id);
         if (shape(after) !== beforeShape) {
-          const snap = { ...Object.fromEntries(['number', 'currency', 'issue_date', 'due_date', 'tax_rate', 'tax_label', 'notes', 'discount_pct', 'discount_amt', 'deposit', 'subtotal', 'tax', 'total'].map(k => [k, inv[k]])), items: JSON.parse(beforeShape).at(-1) };
+          const snap = { ...Object.fromEntries(['number', 'currency', 'issue_date', 'due_date', 'tax_rate', 'tax_label', 'notes', 'discount_pct', 'discount_amt', 'deposit', 'po_number', 'subtotal', 'tax', 'total'].map(k => [k, inv[k]])), items: JSON.parse(beforeShape).at(-1) };
           db.prepare('INSERT INTO invoice_revisions (invoice_id,by,total_before,total_after,snapshot) VALUES (?,?,?,?,?)').run(inv.id, ctx.actor.getStore()?.name || '', inv.total, after.total, JSON.stringify(snap));
           logEvent(inv.id, 'revised', after.total !== inv.total ? `${money(inv.total, inv.currency, inv.locale)} → ${money(after.total, inv.currency, inv.locale)}` : 'details changed, same total');
           revised = { total_changed: after.total !== inv.total };

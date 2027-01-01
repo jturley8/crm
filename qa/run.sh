@@ -98,6 +98,7 @@ step contact-layout contact_layout.py
 step quotes-list quotes_list.py
 step work-lists work_lists.py
 step duplicate-line duplicate_line.py
+step line-tools line_tools.py
 step invoice-layout invoice_layout.py
 step text-formatting text_formatting.py
 step help help.py

@@ -36,7 +36,7 @@ test('creating drafts bills the time and expenses once, one invoice per client',
   const ia = (await api.get('/invoices/' + out.ids[0])).data, ib = (await api.get('/invoices/' + out.ids[1])).data;
   assert.equal(ia.status, 'draft'); assert.equal(ia.contact_id, A); assert.equal(ia.project_id, null, 'two projects: no single project');
   assert.equal(ia.items.length, 3); assert.equal(ia.subtotal, 34500);
-  assert.ok(ia.items.some(i => /^Site: 2026-11-03/.test(i.description)), 'project named when several');
+  assert.ok(ia.items.some(i => /^Site/.test(i.description) && i.line_date === '2026-11-03'), 'project named when several');
   assert.equal(ib.project_id, pb); assert.equal(ib.currency, 'GBP'); assert.equal(ib.subtotal, 27000);
   const left = (await api.get('/billing/month-end?through=2026-11-30')).data.clients;
   assert.deepEqual(left, [], 'nothing left to bill');
