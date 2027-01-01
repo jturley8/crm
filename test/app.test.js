@@ -387,6 +387,7 @@ describe('reminder before the due date', () => {
     const m = T.smtp.messages.slice(before); assert.ok(m.some(x => /is due on/.test(x.raw)) && !m.some(x => /was due on/.test(x.raw)));
     D.prepare("UPDATE invoice_events SET at=datetime('now','-5 days') WHERE invoice_id=?").run(soon);
     await api.post('/reminders/run'); assert.equal(await ev(soon, 'early_reminder'), 1, 'once per invoice');
+    assert.match((await api.get(`/invoices/${later}/email-draft?kind=reminder`)).data.body, /is due on/, 'a reminder you send early does not say it was due');
     await api.put('/companies/1', { remind_before: 0 }); D.close();
   });
 });

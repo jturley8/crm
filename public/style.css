@@ -1830,3 +1830,10 @@ table.items .hline label input{width:auto}.lineact .btn:disabled{opacity:.3}
 /* a tick box in company settings sits beside its words */
 .sset .field>label:has(>input[type=checkbox]){display:flex;gap:9px;align-items:center;width:fit-content}.sset .field>label>input[type=checkbox]{width:auto;flex:none}
 @media (min-width:701px){.invgrid.four{grid-template-columns:repeat(4,minmax(0,1fr))}.invgrid.four>.field:has(#f_project){grid-column:span 2}}
+/* rows in the payment plan and credit note boxes */
+.card>.frow{display:flex;flex-wrap:wrap;gap:3px 12px;align-items:baseline;padding:9px 0}.card>.frow+.frow{border-top:1px solid var(--border)}.card>.frow>.grow{flex:1}
+#stSeg .muted{font-variant-numeric:tabular-nums;margin-left:3px}
+table:has(.rowmenu[open]){overflow:visible}      /* a menu on one of the last rows isn't cut off by the table's edge */
+.card>.frow.cnrow>.muted{flex-basis:100%}
+#main .rowmenu .mi{font-family:inherit;line-height:1.35;text-decoration:none}
+#main table.sheetgrid td.rmcell{overflow:visible}#main table.tw:has(.rowmenu[open]){padding-bottom:210px}      /* the same, in Spreadsheet and when a list scrolls sideways */
