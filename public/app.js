@@ -70,7 +70,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { const x = 
 
 
 /* quick add: "+ New" menu and the N key */
-const QUICK = [['Contact', 'contacts', () => editContact()], ['Lead', 'contacts', () => editDeal()], ['Project', 'contacts', () => newProject()], ['Time entry', 'contacts', () => logTime()], ['Invoice', 'invoices', () => quickInvoice()], ['Expense', 'invoices', () => expenseForm()]];
+const QUICK = [['Contact', 'contacts', () => editContact()], ['Lead', 'contacts', () => editDeal()], ['Project', 'contacts', () => newProject()], ['Time entry', 'time', () => logAny()], ['Quote', 'quotes', () => { location.hash = '#/quote/new'; }], ['Invoice', 'invoices', () => quickInvoice()], ['Expense', 'invoices', () => expenseForm()]];
 function buildQuick() {
   const box = $('#quick'), pop = $('#quickPop'); if (!box || !ME) return;
   const items = QUICK.filter(q => can(q[1], 'edit'));
@@ -87,6 +87,8 @@ document.addEventListener('keydown', e => {
 // every menu marked data-shut closes on a click elsewhere: one listener for the whole app, not one per menu left behind on each page change
 document.addEventListener('click', e => { for (const d of document.querySelectorAll('details[data-shut][open]')) if (!d.contains(e.target)) d.open = false; });
 document.addEventListener('click', e => { const box = $('#quick'); if (box && box.open && !box.contains(e.target)) box.open = false; });
+window.addEventListener('hashchange', () => { const box = $('#quick'); if (box) box.open = false; });
+document.addEventListener('keydown', e => { const box = $('#quick'); if (e.key === 'Escape' && box?.open) { box.open = false; box.querySelector('summary')?.focus(); } });
 document.addEventListener('click', e => { const m = $('#userMenu'); if (m && m.open && (!m.contains(e.target) || e.target.closest('#userPop a'))) m.open = false; });
 document.addEventListener('keydown', e => { const m = $('#userMenu'); if (e.key === 'Escape' && m?.open) { m.open = false; $('#userBtn').focus(); } });
 
@@ -116,7 +118,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
       if (f.type === 'money') return `<input name="${f.name}" inputmode="decimal" value="${v === '' ? '' : major(v)}">`;
       return `<input name="${f.name}" type="${f.type || 'text'}" ${f.step ? `step="${f.step}"` : ''} ${f.list ? `list="dl_${f.name}" autocomplete="off"` : ''} value="${esc(v)}">${f.list ? `<datalist id="dl_${f.name}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
     };
-    const fieldHtml = f => f.type === 'section' ? `<h2 class="fsec">${esc(f.label)}</h2>` : f.type === 'note' ? `<div class="field note">${f.html}</div>` : f.type === 'checkbox'
+    const fieldHtml = f => f.type === 'section' ? `<h2 class="fsec">${esc(f.label)}</h2>` : f.type === 'note' ? `<div class="field note" ${f.when ? 'data-note="' + esc(f.name) + '"' : ''}>${f.html}</div>` : f.type === 'checkbox'
       ? `<div class="field cb"><label>${input(f)} ${esc(f.label)}</label></div>`
       : `<div class="field ${f.type === 'textarea' || f.type === 'methods' || f.type === 'rates' || f.wide ? 'wide' : ''}"><label>${esc(f.label)}</label>${input(f)}</div>`;
     let form, dirty = false;
@@ -140,6 +142,8 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
       if (!isPhone || !el.value.trim()) return;
       try { const r = await get(`/phone/format?number=${encodeURIComponent(el.value)}&country=${encodeURIComponent(form.elements.country?.value || '')}`); el.value = r.value; el.classList.toggle('bad', !r.valid); el.title = r.valid ? '' : 'This number looks incomplete. Add the area code, or the country code starting with +'; } catch { }
     });
+    const only = fields.filter(f => f.when), fit = () => only.forEach(f => { const box = f.type === 'note' ? form.querySelector(`[data-note="${f.name}"]`) : form.elements[f.name]?.closest?.('.field') || form.querySelector(`[name="${f.name}"]`)?.closest('.field'); if (box) box.classList.toggle('hidden', !f.when.slice(1).includes(form.elements[f.when[0]].value)); });      // when: ['mode', 'amount'] shows a field only for that choice
+    if (only.length) { fit(); form.addEventListener('change', fit); }
     if (onchange) form.addEventListener('change', e => onchange(e.target.name, form));
     form.onsubmit = e => {
       e.preventDefault();
@@ -226,10 +230,11 @@ function subline(parts) {
   const p = document.createElement('p'); p.className = 'psub'; p.textContent = t; bar.after(p);
 }
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
+let NAV_USED = {};      // Simple mode still shows a page once something is on it
 const SIMPLE_HIDE = ['#/quotes', '#/expenses', '#/recurring', '#/reports'];
 function applyNav() {
   const simple = S && S.simple_mode === '1';
-  document.querySelectorAll('#nav a[href^="#/"]').forEach(a => { const h = a.getAttribute('href'), ar = NAV_AREA[h]; a.classList.toggle('hidden', (!!ar && !can(ar)) || (simple && SIMPLE_HIDE.includes(h))); });
+  document.querySelectorAll('#nav a[href^="#/"]').forEach(a => { const h = a.getAttribute('href'), ar = NAV_AREA[h]; a.classList.toggle('hidden', (!!ar && !can(ar)) || (simple && SIMPLE_HIDE.includes(h) && !NAV_USED[h])); });
   document.querySelectorAll('#nav .navgrp').forEach(g => { let n = g.nextElementSibling, any = false; while (n && !n.classList.contains('navgrp') && !n.classList.contains('spacer')) { if (n.tagName === 'A' && !n.classList.contains('hidden')) any = true; n = n.nextElementSibling; } g.classList.toggle('hidden', !any); });      // hide a group's label when none of its links show
 }
 function paintMe() {      // your name and initials in the account menu at the top right
@@ -540,7 +545,7 @@ async function dashboard() {
   </div>`);
   if ($('#setupGo')) { $('#setupGo').onclick = guard(setupWizard); if (!todo.steps.some(x => x.done) && !getPref('wizardSeen', '')) { setPref('wizardSeen', '1'); guard(setupWizard)(); } }
   if ($('#setupX')) $('#setupX').onclick = guard(async () => { await post('/setup-status/dismiss'); dashboard(); });
-  $('#main').onchange = guard(async e => { if (e.target.dataset.done) { await put('/activities/' + e.target.dataset.done, { done: e.target.checked ? 1 : 0 }); dashboard(); } });
+  $('#main').onchange = guard(async e => { if (e.target.dataset.done) { await saveFollow(e.target.dataset.done, { done: e.target.checked ? 1 : 0 }); dashboard(); } });
   refreshBadge();
   const again = async msg => { if (msg) toast(msg); const y = scrollY; await dashboard(); requestAnimationFrame(() => scrollTo(0, y)); };
   const expand = async (key, on) => {
@@ -556,8 +561,8 @@ async function dashboard() {
     if (k.tdremind) { if (await mailInvoice(k.tdremind, 'reminder')) await again('Reminder sent'); return; }
     if (k.tdsend) { if (await mailInvoice(k.tdsend, 'invoice')) await again('Invoice sent'); return; }
     if (k.tdpay) { const i = await get('/invoices/' + k.tdpay, true); if (await receivePayment(i.contact_id, { invoiceId: i.id, currency: i.currency, receiptsOn: i.receipts_on })) await again(); return; }
-    if (k.tddone) { const [w, id, pid] = k.tddone.split(':'); await put(w === 'a' ? '/activities/' + id : `/projects/${pid}/tasks/${id}`, { done: 1 }); return again('Done'); }
-    if (k.tdmove) { const [w, id, n, pid] = k.tdmove.split(':'), due_date = addDays(today(), +n); await put(w === 'a' ? '/activities/' + id : `/projects/${pid}/tasks/${id}`, { due_date }); return again('Moved to ' + fdate(due_date, appLocale())); }
+    if (k.tddone) { const [w, id, pid] = k.tddone.split(':'); await (w === 'a' ? saveFollow(id, { done: 1 }) : put(`/projects/${pid}/tasks/${id}`, { done: 1 })); return again('Done'); }
+    if (k.tdmove) { const [w, id, n, pid] = k.tdmove.split(':'), due_date = addDays(today(), +n); await (w === 'a' ? saveFollow(id, { due_date }) : put(`/projects/${pid}/tasks/${id}`, { due_date })); return again('Moved to ' + fdate(due_date, appLocale())); }
   });
   await Promise.all([...todayOpen].map(k => expand(k, true)));       // what was open stays open after an action
 }
@@ -584,9 +589,9 @@ function todayItems(d) {
     (d.domain_problems || 0) > 0 && ['bad', plural(d.domain_problems, 'client domain has', 'client domains have') + ' a serious problem', 'Found in the latest domain check', '#/domains', 'Review domains'],
     (d.low_blocks || []).length > 0 && [d.low_blocks.some(b => b.used_up) ? 'bad' : 'warn', d.low_blocks.length === 1 ? `${d.low_blocks[0].client}: prepaid hours ${d.low_blocks[0].used_up ? 'used up' : 'running low'}` : plural(d.low_blocks.length, 'block') + ' of prepaid hours running low', 'Top up before more work is done', '#/contact/' + d.low_blocks[0].contact_id, 'Top up'],
     (d.over_budget || []).length > 0 && [d.over_budget.some(b => b.budget_state === 'over') ? 'bad' : 'warn', plural(d.over_budget.length, 'project is', 'projects are') + ' near or over budget', 'Time logged against the agreed budget', '#/projects?budget=1', 'Review'],
-    fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due today or overdue', 'Calls, emails and notes you planned', '#/tasks', 'Open follow-ups', 'fu', fu],
+    fu && ['warn', plural(fu, 'follow-up', 'follow-ups') + ' due today or overdue', 'Calls, emails and next steps you planned', '#/tasks', 'Open follow-ups', 'fu', fu],
     (d.project_tasks_due || 0) > 0 && ['warn', plural(d.project_tasks_due, 'project task') + ' due today or overdue', 'On your active projects', '#/tasks', 'Open tasks', 'pt', d.project_tasks_due],
-    (p.overdue || 0) > 0 && ['warn', plural(p.overdue, 'lead has', 'leads have') + ' a late next step', 'The date you set has passed', '#/leads?tab=due', 'Open leads'],
+    (d.quotes_to_invoice || 0) > 0 && ['warn', plural(d.quotes_to_invoice, 'quote') + ' accepted', 'Ready to turn into ' + (d.quotes_to_invoice === 1 ? 'an invoice' : 'invoices'), d.quotes_to_invoice === 1 && d.quote_to_invoice ? '#/quote/' + d.quote_to_invoice : '#/quotes?tab=toinvoice', d.quotes_to_invoice === 1 ? 'Open quote' : 'Open quotes'],
     (p.no_next_step || 0) > 0 && ['warn', plural(p.no_next_step, 'lead has', 'leads have') + ' no next step', 'Add a follow-up so it doesn\'t go cold', '#/leads?tab=none', 'Open leads'],
     d.secure_signin === false && ['warn', 'Your sign-in has no second step', 'A passkey keeps your account safe if your password leaks', '#/account', 'Add a passkey'],
     (p.new_unseen || 0) > 0 && ['info', plural(p.new_unseen, 'new lead'), 'Not looked at yet', '#/leads', 'Open leads'],
@@ -602,6 +607,7 @@ function todayPanel(items) {
     ? `<ul class="card attnlist todaylist">${items.map(i => `<li class="${i[0]}"><i class="tdot" aria-hidden="true"></i><span class="tw"><span class="tt">${esc(i[1])}</span><span class="td">${esc(i[2])}</span></span>${TODAY[i[5]] && can(TODAY[i[5]].area, 'edit') ? `<button type="button" class="btn sm" data-tdopen="${i[5]}" data-n="${i[6]}" aria-expanded="false" aria-controls="td-${i[5]}">${esc(i[4])}</button><div class="tmore" id="td-${i[5]}" hidden></div>` : `<a class="btn sm" href="${i[3]}">${esc(i[4])}</a>`}</li>`).join('')}</ul>`
     : '<div class="card attnlist todaylist"><p class="muted" style="margin:0;padding:16px 20px">All caught up. Nothing overdue, unbilled or waiting on you.</p></div>'}</section>`;
 }
+const invBadge = i => i.display_status === 'sent' && i.paid > 0 && i.balance > 0 ? '<span class="badge partpaid">Part paid</span>' : badge(i.display_status);
 // under a due date: how late it is, or that it is due within a week
 const dueNote = i => { const n = i.status === 'sent' && i.balance > 0 ? dayDiff(i.due_date) : 99; return n > 7 ? '' : `<div class="pl ${n < 0 ? 'bad' : 'muted'}">${n < 0 ? plural(-n, 'day') + ' late' : n ? `in ${plural(n, 'day')}` : 'today'}</div>`; };
 // what the ⋯ menu beside an invoice offers (toolbar.js gathers these into the menu)
@@ -613,7 +619,7 @@ const invActs = i => {
 function invTable(rows, emptyMsg = 'No invoices yet', pick = false) {
   if (!rows.length) return `<div class="empty">${emptyMsg}</div>`;
   return `<table><thead><tr>${pick ? '<th style="width:34px"><input type="checkbox" id="pickAll" aria-label="Select all"></th>' : ''}<th>Number</th><th>Client</th><th>Issued</th><th>Due</th><th>Status</th><th class="r">Total</th><th class="r">Balance</th>${pick ? '<th></th>' : ''}</tr></thead><tbody>${rows.map(i =>
-    `<tr data-href="#/invoice/${i.id}">${pick ? `<td><input type="checkbox" class="pick" value="${i.id}" aria-label="Select ${esc(i.number)}"></td>` : ''}<td><b>${esc(i.number)}</b>${i.match ? `<div class="smatch">${esc(i.match)}</div>` : ''}</td><td>${esc(name(i))}</td><td data-sort="${esc(i.issue_date)}">${esc(fdate(i.issue_date, i.locale))}</td><td data-sort="${esc(i.due_date)}">${esc(fdate(i.due_date, i.locale))}${dueNote(i)}</td><td>${badge(i.display_status)}${i.status === "draft" && i.send_on ? `<br><small class="muted">Sends ${esc(fdate(i.send_on, i.locale))}</small>` : ""}</td><td class="r">${money(i.total, i.currency, i.locale)}</td><td class="r">${money(i.balance, i.currency, i.locale)}</td>${pick ? `<td class="r">${invActs(i)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+    `<tr data-href="#/invoice/${i.id}">${pick ? `<td><input type="checkbox" class="pick" value="${i.id}" aria-label="Select ${esc(i.number)}"></td>` : ''}<td><b>${esc(i.number)}</b>${i.match ? `<div class="smatch">${esc(i.match)}</div>` : ''}</td><td>${esc(name(i))}</td><td data-sort="${esc(i.issue_date)}">${esc(fdate(i.issue_date, i.locale))}</td><td data-sort="${esc(i.due_date)}">${esc(fdate(i.due_date, i.locale))}${dueNote(i)}</td><td>${invBadge(i)}${i.status === "draft" && i.send_on ? `<br><small class="muted">Sends ${esc(fdate(i.send_on, i.locale))}</small>` : ""}</td><td class="r">${money(i.total, i.currency, i.locale)}</td><td class="r">${money(i.balance, i.currency, i.locale)}</td>${pick ? `<td class="r">${invActs(i)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
 }
 
 /* ---------- contacts ---------- */
@@ -1019,6 +1025,13 @@ async function logTime(project) {
     { name: 'description', label: 'What did you do?' }, ...(project.billing === 'fixed' ? [] : [{ name: 'rate', label: 'Rate override (blank = project rate)', type: 'money' }])], { date: today(), rate: '' });
   if (v && v.hours > 0) { if (!v.task_id) delete v.task_id; await post('/time_entries', { ...v, project_id: project.id, rate: v.rate || project.rate }); return true; }
 }
+// time for a project chosen first: + New › Time entry, and the Time page
+async function logAny() {
+  const act = (await get('/projects')).filter(p => p.status === 'active'); if (!act.length) { toast('Create an active project first', true); return false; }
+  const v = act.length === 1 ? { p: act[0].id } : await modal('Choose project', [{ name: 'p', label: 'Project', type: 'select', options: act.map(p => [p.id, `${name(p)} — ${p.name}`]) }], {}, { submit: 'Next' });
+  if (!v || !await logTime(await get('/projects/' + v.p))) return false;
+  toast('Time logged'); if (/^#\/project\//.test(location.hash)) route(); return true;
+}
 async function projectView(id) {
   const p = await get('/projects/' + id), L = p.locale, g = p.progress, fixed = p.billing === 'fixed', un = fixed ? [] : p.time.filter(t => !t.billed_invoice_id), notes = can('contacts') ? await get('/activities?project_id=' + id) : null;
   const taskName = Object.fromEntries(p.tasks.map(t => [t.id, t.title])), blocks = fixed ? [] : (await get('/hour-blocks?project_id=' + id).catch(() => [])).filter(b => b.status === 'active' && (!b.project_id || b.project_id === p.id));
@@ -1066,11 +1079,7 @@ async function timeView() {
   ${rows.length ? `<p class="muted">${plural(rows.length, 'entry', 'entries')} · ${Math.round(hrs * 100) / 100} hours${rows.length !== all.length ? ' (filtered)' : ''}</p><table><thead><tr><th>Date</th><th>Client / project</th><th>Description</th><th class="r">Hours</th><th>Billed</th></tr></thead><tbody>${rows.map(t => `<tr><td>${fdate(t.date, S.default_locale)}</td><td>${esc(name(t))} / <a href="#/project/${t.project_id}">${esc(t.project_name)}</a></td><td>${esc(t.description)}</td><td class="r">${t.hours}</td><td>${t.billed_invoice_id ? 'yes' : '—'}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">${all.length ? 'No time entries match' : 'No time logged yet'}</div>`}`);
   { const mk = today().slice(0, 7), mh = rows.filter(t => t.date.startsWith(mk)).reduce((n, t) => n + t.hours, 0), ub = rows.filter(t => !t.billed_invoice_id).reduce((n, t) => n + t.hours, 0), r1 = n => Math.round(n * 10) / 10; subline([rows.length && r1(mh) + ' hours this month', ub > 0 && r1(ub) + ' not yet billed']); }
   { const f = $('#timeFilt'), go = () => { const p = new URLSearchParams(new FormData(f)); for (const [k, v] of [...p]) if (!v) p.delete(k); location.hash = '#/time' + (p.toString() ? '?' + p : ''); }; f.onsubmit = e => { e.preventDefault(); go(); }; f.onchange = go; $('#timeClear').onclick = () => location.hash = '#/time'; }
-  $('#log').onclick = guard(async () => {
-    const act = projects.filter(p => p.status === 'active'); if (!act.length) return toast('Create an active project first', true);
-    const v = await modal('Choose project', [{ name: 'p', label: 'Project', type: 'select', options: act.map(p => [p.id, `${name(p)} — ${p.name}`]) }], {}, { submit: 'Next' });
-    if (v && await logTime(projects.find(p => p.id == v.p))) timeView();
-  });
+  $('#log').onclick = guard(async () => { if (await logAny()) timeView(); });
   get('/time/suggestions').then(r => { const b = $('#toLog'); if (b && r.items.length) b.textContent = `Time to log (${r.items.length})`; }).catch(() => { });   // meetings and emails waiting to be logged
 }
 
@@ -1417,6 +1426,11 @@ async function receivePayment(contactId, { invoiceId = 0, currency = '', email =
     if (invoiceId) root.querySelector('[name=amount]').dispatchEvent(new Event('input'));
   });
 }
+// the client's own page inside the CRM, as tall as it needs to be
+function fitDoc() {
+  const fr = $('#docFrame'), fit = () => { try { const d = fr.contentDocument; if (!d || !d.body) return; fr.style.height = '0'; fr.style.height = d.documentElement.scrollHeight + 'px'; } catch { /* still loading */ } };
+  let wide = 0; fr.onload = fit; new ResizeObserver(() => { if (fr.clientWidth !== wide) { wide = fr.clientWidth; fit(); } }).observe(fr);
+}
 async function invoiceEditor(id) {
   const isNew = id === 'new'; await docSave.settle();
   let editing = false;                       // an invoice that has gone out opens as the finished document; the form is behind Edit
@@ -1460,7 +1474,7 @@ async function invoiceEditor(id) {
         ['Opened by client', seen ? day(seen.at) : 'Not yet', !seen && out ? 'Sent ' + day(out.at) : ''],
         ['Last reminder', rem ? day(rem.at) : 'None', rem ? auto ? 'Sent automatically' : 'Sent by you' : inv.reminders_paused ? 'Automatic reminders are paused' : '']];
       const edit = !voided && can('invoices', 'edit'), pr = projects.find(x => x.id === inv.project_id);
-      view(`<div class="bar rechead"><h1 class="grow">${esc(inv.number)} ${badge(st)}</h1>${edit ? '<button class="btn" id="edit">Edit</button>' : ''}${share}${more}${late && open ? payBtn(false) + '<button class="btn primary" id="remind">Send reminder</button>' : main}</div>
+      view(`<div class="bar rechead"><h1 class="grow">${esc(inv.number)} ${invBadge(inv)}</h1>${edit ? '<button class="btn" id="edit">Edit</button>' : ''}${share}${more}${late && open ? payBtn(false) + '<button class="btn primary" id="remind">Send reminder</button>' : main}</div>
       <div class="recsub"><span class="rsfacts"><a href="#/contact/${inv.contact_id}">${esc(c.name)}</a>${c.company && c.company !== c.name ? ' at ' + esc(c.company) : ''}${pr ? `<span aria-hidden="true"> · </span><a href="#/project/${pr.id}">${esc(pr.name)}</a>` : ''}</span></div>
       <section class="sumstrip glance" aria-label="Where this invoice stands">${tiles.map(([k, v, sub, cls]) => `<div class="${cls || ''}"><span>${k}</span><b>${v}</b><small>${sub || ''}</small></div>`).join('')}</section>
       <div class="cpage idoc"><div class="cmain"><div class="card ipaper"><iframe id="docFrame" src="/pay/${esc(inv.token)}?embed=1" title="Invoice ${esc(inv.number)} as your client sees it"></iframe></div></div>
@@ -1474,8 +1488,7 @@ async function invoiceEditor(id) {
         ${filesCard('invoice', +id, { mail: true })}
       </aside></div>`);
       document.querySelector('#livepv')?.remove(); document.body.classList.remove('withlpv', 'lpvdrag');
-      const fr = $('#docFrame'), fit = () => { try { const d = fr.contentDocument; if (!d || !d.body) return; fr.style.height = '0'; fr.style.height = d.documentElement.scrollHeight + 'px'; } catch { /* still loading */ } };
-      let wide = 0; fr.onload = fit; new ResizeObserver(() => { if (fr.clientWidth !== wide) { wide = fr.clientWidth; fit(); } }).observe(fr);
+      fitDoc();
       wire();
       $('#edit') && ($('#edit').onclick = () => { editing = true; render(); });
       $('#privEdit') && ($('#privEdit').onclick = guard(async () => { const v = await modal('Private notes', [{ name: 'internal_notes', label: 'Only you see these; they never go to the client', type: 'textarea', fmt: 1 }], inv, { submit: 'Save' }); if (v) { await put('/invoices/' + id, { internal_notes: v.internal_notes }); toast('Saved'); invoiceEditor(id); } }));
@@ -1576,7 +1589,7 @@ async function invoiceEditor(id) {
       const d = await get(`/invoices/${id}/email-draft?kind=${kind}`);
       const later = kind === 'invoice' && inv.status === 'draft';      // a draft can go out on a chosen date instead
       const v = await modal(kind === 'reminder' ? 'Send payment reminder' : 'Email invoice', [{ name: 'to', label: 'To (comma-separate for several)' }, { name: 'subject', label: 'Subject' }, { name: 'body', label: 'Message (sent as a styled email with the PDF attached)', type: 'textarea', fmt: 1 },
-        ...(later ? [{ name: 'when', label: 'When', type: 'select', options: [['now', 'Send now'], ['later', 'Send on a date']] }, { name: 'date', label: 'Date to send (goes out from 8am, dated that day)', type: 'date' }] : [])],
+        ...(later ? [{ name: 'when', label: 'When', type: 'select', options: [['now', 'Send now'], ['later', 'Send on a date']] }, { name: 'date', label: 'Date to send (goes out from 8am, dated that day)', type: 'date', when: ['when', 'later'] }] : [])],
         { ...d, when: 'now', date: addDays(today(), 1) }, { submit: 'Send' });
       if (!v) return;
       if (later && v.when === 'later') { await post(`/invoices/${id}/schedule`, { to: v.to, subject: v.subject, body: v.body, date: v.date }); toast('Scheduled for ' + fdate(v.date, cOf(inv.contact_id).locale)); return invoiceEditor(id); }
@@ -1602,7 +1615,7 @@ async function invoiceEditor(id) {
     $('#credit') && ($('#credit').onclick = guard(async () => { document.querySelector('details.menu[open]')?.removeAttribute('open');
       const v = await modal('Issue a credit note', [{ type: 'note', html: `Against ${esc(inv.number)} (total ${money(inv.total, inv.currency, inv.locale)}). Credit notes reduce what the client owes. If they have already paid, you can record a refund afterwards.` },
         { name: 'mode', label: 'Credit', type: 'select', options: [['full', 'Everything on the invoice'], ['amount', 'Just one amount']] },
-        { name: 'description', label: 'Description (for one amount)' }, { name: 'amount', label: `Amount before tax (${inv.currency}, for one amount)`, type: 'money' },
+        { name: 'description', label: 'Description', when: ['mode', 'amount'] }, { name: 'amount', label: `Amount before tax (${inv.currency})`, type: 'money', when: ['mode', 'amount'] },
         { name: 'reason', label: 'Reason (shown on the credit note)' }, { name: 'date', label: 'Date', type: 'date' }], { mode: 'full', date: today() }, { submit: 'Create credit note' });
       if (!v) return;
       const items = v.mode === 'full' ? creditAll(inv) : [{ description: v.description || 'Credit', qty: 1, unit_price: v.amount || 0 }];
@@ -1685,9 +1698,9 @@ async function sendQuote(q) {            // emailed, or marked sent with the lin
 }
 async function convertQuote(q) {         // opens the new invoice
   const fields = [{ name: 'plan', label: 'How should it be billed?', type: 'select', options: [['single', 'One invoice for the full amount'], ['deposit', 'A deposit now and the balance later'], ['installments', 'Equal instalments']] },
-    { name: 'pct', label: 'Deposit % (deposit plan)', type: 'text' }, { name: 'balance_days', label: 'Days until the balance invoice is dated (deposit plan)', type: 'text' },
-    { name: 'count', label: 'Number of instalments (2 to 12)', type: 'text' }, { name: 'every_days', label: 'Days between instalments', type: 'text' },
-    { type: 'note', html: 'Each part becomes its own draft invoice, dated on its schedule, so you can send them one at a time. The amounts add up to the quote, with any rounding on the last one.' },
+    { name: 'pct', label: 'Deposit %', type: 'text', when: ['plan', 'deposit'] }, { name: 'balance_days', label: 'Days until the balance invoice is dated', type: 'text', when: ['plan', 'deposit'] },
+    { name: 'count', label: 'Number of instalments (2 to 12)', type: 'text', when: ['plan', 'installments'] }, { name: 'every_days', label: 'Days between instalments', type: 'text', when: ['plan', 'installments'] },
+    { type: 'note', name: 'parts', when: ['plan', 'deposit', 'installments'], html: 'Each part becomes its own draft invoice, dated on its schedule, so you can send them one at a time. The amounts add up to the quote, with any rounding on the last one.' },
     ...(q.project_id ? [] : [{ name: 'create_project', label: 'Also create a project for this work', type: 'checkbox' }])];
   const v = await modal('Convert to invoice', fields, { create_project: 1, plan: 'single', pct: 30, balance_days: 30, count: 3, every_days: 30 }, { submit: 'Create invoice' });
   if (!v) return false;
@@ -1709,6 +1722,7 @@ async function quoteEditor(id) {
     const dl = qs().get('deal') && can('contacts') ? await get('/deals/' + qs().get('deal')).catch(() => null) : null;      // a quote started from a lead begins with that lead's title and value
     if (dl) { q.items = [{ description: dl.title, qty: 1, unit_price: dl.value || 0 }]; if (CURRENCIES.includes(dl.currency)) q.currency = dl.currency; }
   } else q = await get('/quotes/' + id);
+  let editing = false;
   const frozen = !isNew && (q.converted_invoice_id || ['accepted', 'declined'].includes(q.status));
   const render = () => {
     const stt = q.status, draft = isNew || stt === 'draft', conv = !!q.converted_invoice_id, declined = stt === 'declined', accepted = stt === 'accepted';
@@ -1716,10 +1730,23 @@ async function quoteEditor(id) {
     const main = isNew ? '' : conv ? `<a class="btn primary" href="#/invoice/${q.converted_invoice_id}">Open invoice ${esc(q.invoice_number || '')}</a>` : draft ? '<button class="btn primary" id="sendQuote">Send quote</button>' : accepted ? '<button class="btn primary" id="convert">Convert to invoice</button>' : declined ? '<button class="btn primary" id="reopen">Reopen</button>' : '<button class="btn primary" id="markAcc">Mark accepted</button><button class="btn" id="mailQuote">Email again</button>';
     const share = isNew ? '' : `<details class="menu"><summary class="btn">Share</summary><div class="pop"><a href="/quote/${q.token}" target="_blank">View as your client sees it</a><button type="button" id="copy">Copy quote link</button><a href="/api/quotes/${q.id}/pdf" target="_blank">Download PDF</a></div></details>`;
     const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop">${!draft && !conv && !declined && !accepted ? '<button type="button" id="markDec">Mark declined</button>' : ''}${!conv && (accepted || stt === 'sent') ? '<button type="button" id="reopen2">Move back to sent</button>' : ''}${!conv && !accepted ? '<button type="button" id="convert2">Convert to invoice now</button>' : ''}${!conv ? '<button type="button" class="dangerItem" id="delq">Delete quote</button>' : ''}</div></details>`;
-    view(`<div class="bar rechead"><h1 class="grow">${isNew ? 'New quote' : esc(q.number)} ${isNew ? '' : badge(q.display_status)}</h1>${draft && !isNew && !conv ? '<button class="btn" id="preview">Preview</button>' : ''}${share}${more}${main}</div>
-    <div class="flowrow"><span class="muted">${esc(hint)}</span></div>
-    ${!isNew && q.response_name ? `<div class="card">${q.status === 'accepted' ? 'Accepted' : 'Declined'} by <b>${esc(q.response_name)}</b>${q.response_note ? ` — “${esc(q.response_note)}”` : ''}</div>` : ''}
-    ${!isNew && q.viewed_at && q.status === 'sent' ? `<p class="muted">Viewed by the client on ${esc(new Date(q.viewed_at.replace(' ', 'T') + 'Z').toLocaleString())}.</p>` : ''}
+    if (!draft && !editing) {
+      const L = cOf(q.contact_id).locale, day = t => esc(fdate(localDay(t), L)), left = dayDiff(q.valid_until), pr = projects.find(x => x.id === q.project_id), edit = can('quotes', 'edit') && !frozen;
+      const tiles = [['Total', money(q.total, q.currency, L), '', 'big'], ['Valid until', esc(fdate(q.valid_until, L)), stt !== 'sent' ? '' : left < 0 ? '<span class="bad">Expired</span>' : left ? plural(left, 'day') + ' left' : 'Last day'],
+        ['Opened by client', q.viewed_at ? day(q.viewed_at) : 'Not yet', ''], ['Answer', conv || accepted ? 'Accepted' : declined ? 'Declined' : 'Waiting', q.response_name ? `${esc(q.response_name)}${q.responded_at ? ', ' + day(q.responded_at) : ''}` : '']];
+      view(`<div class="bar rechead"><h1 class="grow">${esc(q.number)} ${badge(q.display_status)}</h1>${edit ? '<button class="btn" id="edit">Edit</button>' : ''}${share}${more}${main}</div>
+      <div class="recsub"><span class="rsfacts"><a href="#/contact/${q.contact_id}">${esc(clientLabel(cOf(q.contact_id)))}</a>${pr ? `<span aria-hidden="true"> · </span><a href="#/project/${pr.id}">${esc(pr.name)}</a>` : ''}</span></div>
+      <div class="flowrow"><span class="muted">${esc(hint)}</span></div>
+      <section class="sumstrip glance" aria-label="Where this quote stands">${tiles.map(([k, v, sub, cls]) => `<div class="${cls || ''}"><span>${k}</span><b>${v}</b><small>${sub || ''}</small></div>`).join('')}</section>
+      <div class="cpage idoc"><div class="cmain"><div class="card ipaper"><iframe id="docFrame" src="/quote/${esc(q.token)}?embed=1" title="Quote ${esc(q.number)} as your client sees it"></iframe></div></div>
+      <aside class="cside">${q.response_note ? `<section class="card"><h3>Their comment</h3><p>${esc(q.response_note)}</p></section>` : ''}
+        ${conv ? `<section class="card"><h3>Invoice</h3><p><a href="#/invoice/${q.converted_invoice_id}">${esc(q.invoice_number || 'Open the invoice')}</a></p></section>` : ''}
+        <section class="card"><h3>Private notes</h3><p class="muted">Only you see these.</p>${q.internal_notes ? `<div class="rt">${RT.html(q.internal_notes)}</div>` : ''}</section>
+        ${filesCard('quote', +id, { mail: true })}</aside></div>`);
+      fitDoc(); wire(); $('#edit') && ($('#edit').onclick = () => { editing = true; render(); }); return;
+    }
+    view(`<div class="bar rechead"><h1 class="grow">${isNew ? 'New quote' : esc(q.number)} ${isNew ? '' : badge(q.display_status)}</h1>${draft ? (isNew ? '' : '<button class="btn" id="preview">Preview</button>') + share + more + main : '<button class="btn" id="cancelEdit">Cancel</button><button class="btn primary" id="save">Save changes</button>'}</div>
+    ${draft ? `<div class="flowrow"><span class="muted">${esc(hint)}</span></div>` : `<div class="editnote">${q.viewed_at ? 'Your client has already opened this quote.' : 'This quote has already gone out.'} Saving changes what they see.</div>`}
     <div class="card invhead"><div class="invgrid wideclient"><div class="field"><label>Client</label><select id="f_contact" title="${esc(clientLabel(cOf(q.contact_id)))}" ${isNew ? '' : 'disabled'}>${contacts.filter(x => !+x.archived || x.id == q.contact_id).map(x => `<option value="${x.id}" ${x.id == q.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
       ${numField(q, 'Quote', COS.find(x => x.id == q.company_id) || COS[0] || {}, isNew || q.status === 'draft')}<div class="field"><label>Issue date</label><input id="f_issue" type="date" value="${q.issue_date}"></div><div class="field"><label>Valid until</label><input id="f_until" type="date" value="${q.valid_until}"></div>
       <div class="field"><label>Project ${projShown(q) ? '(client sees it)' : '(optional)'}</label><select id="f_project"><option value="">—</option>${projects.filter(p => p.contact_id == q.contact_id).map(p => `<option value="${p.id}" ${p.id == q.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div></div>
@@ -1731,7 +1758,7 @@ async function quoteEditor(id) {
       <div class="field internal"><label>Private notes <span class="muted">(only you see these)</span></label><textarea data-fmt id="f_inotes" placeholder="e.g. they also asked about backups">${esc(q.internal_notes || '')}</textarea></div></div>
       <div>${discField(q, 'quote')}<div class="totals" id="totals"></div></div></div>
     ${isNew ? '' : filesCard('quote', +id, { mail: true })}
-    ${frozen ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}</div>`}`);
+    ${!draft ? '' : `<div class="savebar"><button class="btn primary" id="save">Save draft</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}</div>`}`);
     if (frozen) document.querySelectorAll('#rows input,#rows textarea,#f_disc,#f_project,#f_cur,#f_issue,#f_until,#f_taxl,#f_tax,#f_notes').forEach(el => el.disabled = true);
     wire(); recalc(); if (!frozen) ds.attach();
   };
@@ -1758,9 +1785,10 @@ async function quoteEditor(id) {
   }
   function wire() {
     const m = $('#main');
-    m.oninput = recalc;
-    $('#f_contact').onchange = () => { sync(); const c = cOf(q.contact_id), co = coOf(c.company_id), t = taxDefaults(c, co); Object.assign(q, { company_id: co.id, project_id: null, currency: c.currency, tax_label: t.label, tax_rate: t.rate }); render(); };
-    addButtons(sync, () => q.items, render);
+    m.oninput = $('#rows') ? recalc : null;
+    $('#cancelEdit') && ($('#cancelEdit').onclick = guard(async () => { if (await ds.leave()) quoteEditor(id); }));
+    if ($('#rows')) $('#f_contact').onchange = () => { sync(); const c = cOf(q.contact_id), co = coOf(c.company_id), t = taxDefaults(c, co); Object.assign(q, { company_id: co.id, project_id: null, currency: c.currency, tax_label: t.label, tax_rate: t.rate }); render(); };
+    if ($('#rows')) addButtons(sync, () => q.items, render);
     m.onclick = e => { const t = e.target; if (!frozen && lineClick(t, sync, () => q.items, render)) return; document.querySelectorAll('details.menu[open]').forEach(d => { if (!(d.contains(t) && t.closest('summary'))) d.open = false; }); };
     $('#save') && ($('#save').onclick = guard(() => save(false)));
     $('#saveSend') && ($('#saveSend').onclick = guard(() => save(true)));
@@ -1778,7 +1806,7 @@ async function quoteEditor(id) {
     $('#delq') && ($('#delq').onclick = guard(async () => { if (await confirmBox('Delete this quote?')) { ds.done(); await del('/quotes/' + id); location.hash = '#/quotes'; } }));
     $('#copy') && ($('#copy').onclick = () => navigator.clipboard.writeText(q.view_url).then(() => toast('Link copied')));
     const convertFlow = guard(async () => {
-      if (!isNew && !frozen) await ds.put(readForm());
+      if (!isNew && !frozen && $('#rows')) await ds.put(readForm());
       await convertQuote(q);
     });
     $('#convert') && ($('#convert').onclick = convertFlow); $('#convert2') && ($('#convert2').onclick = convertFlow);
@@ -1868,7 +1896,7 @@ const AREAS_ORDER = ['contacts', 'projects', 'time', 'quotes', 'invoices', 'expe
 async function recurringView() {
   const [rows, contacts] = await Promise.all([get('/recurring'), get('/contacts')]);
   view(`<div class="bar"><h1 class="grow">Recurring invoices</h1><button class="btn" id="run">Run due now</button><button class="btn primary" id="new">+ New recurring invoice</button></div>
-  <p class="muted">Invoices are created automatically when the next date arrives (checked at startup and every 6 hours), as drafts unless auto-send is on.</p>
+  <p class="muted">Each invoice is created on its date. It waits as a draft for you to check, unless you chose to send it automatically.</p>
   ${rows.length ? `<table><thead><tr><th>Client</th><th>Description</th><th class="r">Amount</th><th>Every</th><th>Next</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(name(r))}</td><td>${esc(r.description)}</td><td class="r">${money(r.amount, r.currency, r.locale)}</td><td>${esc(r.interval)}</td><td>${esc(fdate(r.next_date, r.locale))}</td><td>${r.active ? badge('active') : badge('inactive')}${r.auto_send ? ' auto-send' : ''}</td><td class="r"><span class="link" data-tg="${r.id}" data-a="${r.active}">${r.active ? 'pause' : 'resume'}</span> · <span class="link" data-del="${r.id}">delete</span></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No recurring invoices</div>'}`);
   $('#run').onclick = guard(async () => { const r = await post('/recurring/run'); toast(`${r.created} invoice(s) created`); recurringView(); });
   $('#new').onclick = guard(async () => {
@@ -1969,7 +1997,7 @@ async function settingsView(tab) {
   <div class="card" id="aboutCard"><h3>About this CRM</h3><div class="kv" id="aboutKv"><div>Version</div><div>Loading…</div></div><p><button type="button" class="btn sm" id="aboutCopy">Copy details</button></p></div>
   <div class="card"><h3>Credit on client pages</h3><p>Built by <a href="https://boxtobox.tech" target="_blank" rel="noopener">BoxToBox.tech</a>.</p><div class="field cb"><label><input type="checkbox" id="poweredBy" ${S.powered_by === '0' ? '' : 'checked'}> Show “Powered by BoxToBox.tech” on client pages and emails</label></div><p class="muted">A small credit at the bottom of the invoice, quote, client portal and enquiry pages, and in invoice emails.</p></div>
   <div class="card" id="aiCard"></div>
-  <div class="card"><h3>Simple mode</h3><div class="field cb"><label><input type="checkbox" id="simpleMode" ${S.simple_mode === '1' ? 'checked' : ''}> Show only the essentials</label></div><p class="muted">Hides Quotes, Expenses, Recurring and Reports from the menu so you see just the essentials. Nothing is deleted, and you can switch it off any time.</p></div>
+  <div class="card"><h3>Simple mode</h3><div class="field cb"><label><input type="checkbox" id="simpleMode" ${S.simple_mode === '1' ? 'checked' : ''}> Show only the essentials</label></div><p class="muted">Keeps Quotes, Expenses, Recurring and Reports out of the menu until you have something on them. Nothing is deleted, and you can switch it off any time.</p></div>
   ${ME.is_admin ? `<div class="card" id="outCard"><h3>Signing out</h3><div class="two">
     <div class="field"><label for="idleSel">Sign out when idle</label><select id="idleSel">${[15, 30, 60, 120, 240, 480, 720, 1440, 0].map(m => `<option value="${m}" ${m === +(S.idle_minutes ?? 120) ? 'selected' : ''}>${m ? 'After ' + window.idle.lengthOf(m) : 'Never'}</option>`).join('')}</select></div>
     <div class="field"><label for="daysSel">Sign in again after</label><select id="daysSel">${[1, 7, 14, 30].map(d => `<option value="${d}" ${d === +(S.session_days ?? 14) ? 'selected' : ''}>${plural(d, 'day')}</option>`).join('')}</select></div></div>
@@ -2593,11 +2621,12 @@ async function companyView(id, tab) {
   const c = isNew ? { name: '', address: '', email: '', tax_id: '', invoice_prefix: 'INV-', next_invoice_number: 1, number_digits: 6, default_terms_days: 30, us_tax_label: 'Sales tax', us_tax_rate: 0, gb_tax_label: 'VAT', gb_tax_rate: 20, bank_USD: '', bank_GBP: '', bank_EUR: '', payment_url: '', payment_label: '', invoice_footer: 'Thank you for your business.', accent: '#3b6cf6', quote_prefix: 'Q-', next_quote_number: 1, credit_prefix: 'CN-', next_credit_number: 1, reminders_on: 0, reminder_days: '3,10,20' }
     : (await get('/companies')).find(x => x.id == id);
   if (!c) return view('<div class="empty">Company not found</div>');
-  const F = (k, label, type = 'text') => `<div class="field"><label>${label}</label>${type === 'textarea' ? `<textarea data-k="${k}">${esc(c[k])}</textarea>` : `<input data-k="${k}" type="${type}" ${type === 'number' ? 'step="any"' : ''} value="${esc(c[k])}">`}</div>`;
+  const MAIL_TPL = await get('/companies/email-wording', true).catch(() => ({}));      // what goes out when a box is left blank, shown in grey
+  const F = (k, label, type = 'text') => `<div class="field"><label>${label}</label>${type === 'textarea' ? `<textarea data-k="${k}" ${MAIL_TPL[k] ? 'rows="9"' : ''} placeholder="${esc(MAIL_TPL[k] || '')}">${esc(c[k])}</textarea>` : `<input data-k="${k}" type="${type}" ${type === 'number' ? 'step="any"' : ''} placeholder="${esc(MAIL_TPL[k] || '')}" value="${esc(c[k])}">`}</div>`;
   view(`<div class="bar"><h1 class="grow">${isNew ? 'New company' : esc(c.name)}</h1></div>
   ${tabsHtml(CO_TABS, coTab, 'Company sections', 'c')}<div class="setcol">
   <section class="sset" id="c-details" role="tabpanel" aria-labelledby="t-details" ${coTab === 'details' ? '' : 'hidden'}><h2>Business details</h2><p class="muted sd">Your name, address and contact details, and logo.</p>
-    <div class="card"><h3>Business details (shown on invoices)</h3>${F('name', 'Company name')}${F('address', 'Address', 'textarea')}${F('email', 'Email')}${F('from_name', 'Sender name on emails (leave blank to use the company name)')}${F('reply_to', 'Replies go to (leave blank to use the email above)')}${F('tax_id', 'Tax / VAT / EIN number')}${F('invoice_footer', 'Invoice footer')}</div>
+    <div class="card"><h3>Shown on your invoices</h3>${F('name', 'Company name')}${F('address', 'Address', 'textarea')}${F('email', 'Email')}${F('from_name', 'Sender name on emails (leave blank to use the company name)')}${F('reply_to', 'Replies go to (leave blank to use the email above)')}${F('tax_id', 'Tax / VAT / EIN number')}${F('invoice_footer', 'Invoice footer')}</div>
     ${isNew ? '<div class="card muted">Save the company first, then you can upload its logo.</div>' : `<div class="card"><h3>Logo</h3>${c.has_logo ? `<img class="logo-prev" src="/logo/${c.id}?v=${c.logo_v}" alt="Logo">` : '<p class="muted">No logo yet — the company name is shown instead.</p>'}
       <input type="file" id="logoFile" aria-label="Logo file" accept="image/png,image/jpeg,image/svg+xml,image/webp"> ${c.has_logo ? '<button class="btn sm danger" id="logoDel" style="margin-top:8px">Remove logo</button>' : ''}
       <p class="muted">PNG, JPG, SVG or WebP. Transparent PNG works best. It appears on the client's invoice page and the PDF.</p></div>`}
@@ -2617,7 +2646,7 @@ async function companyView(id, tab) {
   </section>
   <section class="sset" id="c-email" role="tabpanel" aria-labelledby="t-email" ${coTab === 'email' ? '' : 'hidden'}><h2>Email</h2><p class="muted sd">This company\'s mailbox, the messages it sends and the alerts it gets.</p>
     ${isNew || !ME.is_admin ? '' : '<div id="cmail"></div>'}
-    <div class="card"><h3>Email templates</h3><p class="muted">Used by "Email invoice" and "Send reminder". Placeholders: {number} {first_name} {amount} {due} {link} {company}. Leave blank for the defaults.</p>${F('email_subject', 'Invoice email subject')}${F('email_body', 'Invoice email message', 'textarea')}${F('upcoming_subject', 'Before-due reminder subject')}${F('upcoming_body', 'Before-due reminder message', 'textarea')}${F('reminder_subject', 'Late reminder subject')}${F('reminder_body', 'Late reminder message', 'textarea')}</div>
+    <div class="card"><h3>Email templates</h3><p class="muted">Used by "Email invoice" and "Send reminder". Placeholders: {number} {first_name} {amount} {due} {link} {company}. Leave a box blank to use the wording shown in grey.</p>${F('email_subject', 'Invoice email subject')}${F('email_body', 'Invoice email message', 'textarea')}${F('upcoming_subject', 'Before-due reminder subject')}${F('upcoming_body', 'Before-due reminder message', 'textarea')}${F('reminder_subject', 'Late reminder subject')}${F('reminder_body', 'Late reminder message', 'textarea')}</div>
     <div class="card"><h3>Email style</h3><p class="muted">Invoices, reminders and quotes go out as a clean branded email with a button to view and pay, and your logo when this site has a public https:// address. A plain-text copy is always included for mail apps that need it.</p><div class="field"><label><input type="checkbox" data-k="email_html" ${c.email_html == null || +c.email_html ? 'checked' : ''}> Send styled HTML emails</label></div></div>
     <div class="card"><h3>Automatic reminders</h3><p class="muted">Emails the client (with the PDF attached) before an invoice is due, and again once it is late. Sent during business hours only, at most one every 3 days. Needs email set up.</p><div class="field"><label for="f_rb">Before the due date</label><select id="f_rb" data-k="remind_before">${[0, 1, 2, 3, 5, 7, 10, 14].concat([0, 1, 2, 3, 5, 7, 10, 14].includes(+c.remind_before || 0) ? [] : [+c.remind_before]).map(n => `<option value="${n}" ${n === (+c.remind_before || 0) ? 'selected' : ''}>${n ? `${n} day${n === 1 ? '' : 's'} before` : 'Don’t send one'}</option>`).join('')}</select></div><div class="field"><label><input type="checkbox" data-k="reminders_on" ${+c.reminders_on ? 'checked' : ''}> Send reminders automatically when an invoice is late</label></div>${F('reminder_days', 'Days overdue (comma-separated)')}</div>
     <div class="card"><h3>Payment receipts</h3><div class="field"><label><input type="checkbox" data-k="receipts_on" ${+c.receipts_on ? 'checked' : ''}> Email the client a thank-you receipt when they pay</label></div><p class="muted">Sent automatically for online payments. When you record a payment yourself, you can choose each time.</p></div>

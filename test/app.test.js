@@ -392,6 +392,29 @@ describe('reminder before the due date', () => {
   });
 });
 
+describe('found while running a first month', () => {
+  const line = [{ description: 'w', qty: 1, unit_price: 5000 }];
+  test('the invoice email uses your own wording, and offers online payment only when there is some', async () => {
+    const id = await mkInvoice({ tax_rate: 0 }), draft = async () => (await api.get(`/invoices/${id}/email-draft`)).data;
+    assert.match((await draft()).body, /or pay online at the link/, 'cards are taken here');
+    await api.put('/companies/1', { payment_url: '', email_subject: 'Bill {number}', email_body: 'Dear {first_name}, {amount}' }); const d = await draft(); assert.match(d.subject, /^Bill \S/); assert.match(d.body, /^Dear \S+, \$/);
+    await api.put('/companies/1', { email_subject: '', email_body: '' }); assert.match((await api.get('/companies/email-wording')).data.email_subject, /\{number\}/);
+  });
+  test('a lead\'s next step is a follow-up, until it is done', async () => {
+    const day = new Date().toISOString().slice(0, 10), before = (await api.get('/nav/badges')).data.tasks, id = (await api.post('/deals', { title: 'Fm lead', lead_first_name: 'Fm', next_step: 'Ring Fm', next_step_date: day })).data.id;
+    const row = async () => (await api.get('/tasks')).data.rows.find(r => r.id === 'L' + id); assert.equal((await row()).bucket, 'today'); assert.equal((await api.get('/nav/badges')).data.tasks, before + 1); assert.ok((await api.get('/dashboard')).data.followups_due >= 1);
+    await api.put('/deals/' + id, { next_step: '', next_step_date: '' }); assert.equal(await row(), undefined);
+  });
+  test('an accepted quote shows on the dashboard, and its project is named after the lead', async () => {
+    const deal = (await api.post('/deals', { title: 'Fm cabling', contact_id: US })).data.id, q = (await api.post('/quotes', { contact_id: US, deal_id: deal, items: line })).data.id, n = (await api.get('/dashboard')).data.quotes_to_invoice;
+    await api.post(`/quotes/${q}/status`, { status: 'sent' }); await api.post(`/quotes/${q}/status`, { status: 'accepted' }); assert.equal((await api.get('/dashboard')).data.quotes_to_invoice, n + 1);
+    await api.post(`/quotes/${q}/convert`, { create_project: true }); assert.equal((await api.get('/dashboard')).data.quotes_to_invoice, n); assert.ok((await api.get('/projects')).data.some(p => p.name === 'Fm cabling'));
+  });
+  test('a client is not told their invoice is "sent"', async () => {
+    const d = await inv(await mkInvoice({ status: 'sent', issue_date: '2031-01-01', due_date: '2031-02-01' })); assert.ok(!/>SENT</.test(await (await fetch(`${T.base}/pay/${d.token}`)).text()));
+  });
+});
+
 describe('drafts that save themselves', () => {
   const line = [{ description: 'w', qty: 1, unit_price: 5000 }];
   for (const kind of ['invoice', 'quote']) test(`${kind}: an out-of-date or too-late save is refused, and the activity log stays short`, async () => {

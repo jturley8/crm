@@ -19,7 +19,7 @@ with sync_playwright() as p:
         assert pg.evaluate("document.activeElement===document.querySelectorAll('#rows .d')[1]"),'ready to edit the copy'; pg.keyboard.type(' again')
         if SHOT: pg.screenshot(path=f'{SHOT}/dl_{kind}.png')
         pg.click('#save'); ok(1200); got=api('GET',f'/{kind}s/{d}')['items']; assert [i['description'] for i in got]==['Dl one','Dl one again','Dl two']; assert pick(got[0])[1:]==pick(got[1])[1:],(got[0],got[1])
-    api('POST',f'/quotes/{d}/status',{'status':'accepted'}); pg.goto(B+'#/'); ok(); pg.goto(B+f'#/quote/{d}'); pg.wait_for_selector('#rows'); ok(); assert pg.locator('[data-duprow]').count()==0,'an accepted quote is fixed'
+    api('POST',f'/quotes/{d}/status',{'status':'accepted'}); pg.goto(B+'#/'); ok(); pg.goto(B+f'#/quote/{d}'); pg.wait_for_selector('#docFrame'); ok(); assert pg.locator('[data-duprow],#edit').count()==0,'an accepted quote is fixed'
     # an expense line: the copy is an ordinary line
     e=api('POST','/expenses',{'vendor':'Dl taxi','amount':1500,'currency':'USD','date':'2026-01-02','contact_id':c,'billable':1})['id']; v=api('POST',f'/expenses/{e}/invoice')['id']
     pg.goto(B+f'#/invoice/{v}'); pg.wait_for_selector('#rows [data-duprow]'); ok(); pg.click('[data-duprow]'); ok(); pg.click('#save'); ok(1200)

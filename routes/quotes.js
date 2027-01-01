@@ -122,7 +122,7 @@ function convertQuote(q, { create_project = false, plan = null } = {}) {
     let projectId = q.project_id;
     if (!projectId && create_project) {
       const c = billTo(q.contact_id);
-      projectId = db.prepare("INSERT INTO projects (contact_id,name,status,rate,start_date) VALUES (?,?,'active',?,?)").run(q.contact_id, `Quote ${q.number}`, c.rate || 0, today()).lastInsertRowid;
+      projectId = db.prepare("INSERT INTO projects (contact_id,name,status,rate,start_date) VALUES (?,?,'active',?,?)").run(q.contact_id, db.prepare('SELECT title FROM deals WHERE quote_id=? ORDER BY id DESC').get(q.id)?.title || `Quote ${q.number}`, c.rate || 0, today()).lastInsertRowid;
     }
     const base = { contact_id: q.contact_id, company_id: q.company_id, project_id: projectId, currency: q.currency, tax_rate: q.tax_rate, tax_label: q.tax_label };
     const ids = [];
@@ -176,7 +176,7 @@ api.post('/quotes/:id/email', wrap(async (req, res) => {
 }));
 
 // public quote page: the client reads it and accepts or declines
-function renderQuotePage(q, { done, error, admin } = {}) {
+function renderQuotePage(q, { done, error, admin, embed } = {}) {
   const co = getCompany(q.company_id), LO = ctx.layoutOf(co), L = q.locale, cur = q.currency, acc = hexOk(co.accent) ? co.accent : '#3b6cf6';
   const items = db.prepare('SELECT * FROM quote_items WHERE quote_id=? ORDER BY sort,id').all(q.id);
   const dated = items.some(i => i.line_date), cols = dated ? 5 : 4;
@@ -184,12 +184,12 @@ function renderQuotePage(q, { done, error, admin } = {}) {
   const badge = q.display_status.toUpperCase();
   const open = q.status === 'sent' && q.display_status !== 'expired';
   return `<!doctype html><html lang="${esc(L)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quote ${esc(q.number)}</title>
-<style>${pageCss(acc)}input,textarea{font:inherit;padding:9px;border:1px solid #cdd5e0;border-radius:8px;width:100%;box-sizing:border-box;margin:4px 0 10px}.decline{background:#fff;color:#a01919;border:1px solid #e3b3b3}.badge.ACCEPTED{background:#d6f5df;color:#14703a}.badge.DECLINED,.badge.EXPIRED{background:#fde0e0;color:#a01919}</style></head><body><div class="sheet">${admin ? `<p class="noprint" style="margin:0 0 14px"><a href="/#/quote/${q.id}" target="_top">← Back to the CRM</a> <span class="muted">· this is what your client sees</span></p>` : ''}
+<style>${pageCss(acc)}${embed ? 'body{background:#fff;padding:0;margin:0}.sheet{box-shadow:none;border:0;border-radius:0;margin:0;max-width:none}.noprint{display:none!important}' : ''}.pay.decline{margin-top:10px}input,textarea{font:inherit;padding:9px;border:1px solid #cdd5e0;border-radius:8px;width:100%;box-sizing:border-box;margin:4px 0 10px}.decline{background:#fff;color:#a01919;border:1px solid #e3b3b3}.badge.ACCEPTED{background:#d6f5df;color:#14703a}.badge.DECLINED,.badge.EXPIRED{background:#fde0e0;color:#a01919}</style></head><body><div class="sheet">${admin ? `<p class="noprint" style="margin:0 0 14px"><a href="/#/quote/${q.id}" target="_top">← Back to the CRM</a> <span class="muted">· this is what your client sees</span></p>` : ''}
 ${done === 'accepted' ? '<div class="note ok noprint">Thank you — the quote has been accepted and we have been notified.</div>' : ''}
 ${done === 'declined' ? '<div class="note warn noprint">The quote has been declined. Thank you for letting us know.</div>' : ''}
 ${error ? `<div class="note warn noprint">${esc(error)}</div>` : ''}
 <div class="top"><div>${co.logo ? `<img src="/logo/${co.id}?v=${co.logo_v}" alt="${esc(co.name)}" style="max-height:70px;max-width:240px;display:block;margin-bottom:8px">` : `<h1>${esc(co.name)}</h1>`}<div class="muted" style="white-space:pre-line">${co.logo ? '<b>' + esc(co.name) + '</b>\n' : ''}${esc(co.address)}${co.email ? '\n' + esc(co.email) : ''}${co.tax_id ? '\nTax ID: ' + esc(co.tax_id) : ''}</div></div>
-<div class="r"><h1>QUOTE</h1><div><b>${esc(q.number)}</b> <span class="badge ${badge}">${badge}</span></div><div class="muted">Issued ${esc(fdate(q.issue_date, L))}<br>Valid until ${esc(fdate(q.valid_until, L))}${LO.show_project && ctx.projectName(q.project_id) ? `<br>${esc(LO.labels.project)}: ${esc(ctx.projectName(q.project_id))}` : ''}</div></div></div>
+<div class="r"><h1>QUOTE</h1><div><b>${esc(q.number)}</b> ${admin || !['SENT', 'VIEWED'].includes(badge) ? `<span class="badge ${badge}">${badge}</span>` : ''}</div><div class="muted">Issued ${esc(fdate(q.issue_date, L))}<br>Valid until ${esc(fdate(q.valid_until, L))}${LO.show_project && ctx.projectName(q.project_id) ? `<br>${esc(LO.labels.project)}: ${esc(ctx.projectName(q.project_id))}` : ''}</div></div></div>
 <div style="margin-top:26px"><div class="muted">Prepared for</div><b>${esc(c.company || c.name)}</b>${c.company ? '<br>' + esc(c.name) : ''}<div style="white-space:pre-line">${esc(c.address)}</div></div>
 <table><thead><tr>${dated ? `<th>${esc(LO.labels.date)}</th>` : ''}<th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
 ${ctx.layLines(items, i => ctx.lineNet(i.qty, i.unit_price, i.disc_pct, i.disc_amt)).map(({ row, it: i, label, amount }) => row !== 'line' ? `<tr class="${row}">${row === 'head' ? `<td colspan="${cols}">${esc(label)}</td>` : `<td colspan="${cols - 1}" class="r">${esc(label)}</td><td class="r">${money(amount, cur, L)}</td>`}</tr>` : `<tr>${dated ? `<td class="ld">${i.line_date ? esc(fdate(i.line_date, L)) : ''}</td>` : ''}<td>${esc(i.description)}${ctx.lineNote(i, q, cur, L) ? `<div class="ldet">${esc(ctx.lineNote(i, q, cur, L))}</div>` : ''}${i.details ? `<div class="ldet rt">${ctx.RT.html(i.details)}</div>` : ''}</td><td class="r">${+i.qty}</td><td class="r">${money(i.unit_price, cur, L)}</td><td class="r">${money(ctx.lineNet(i.qty, i.unit_price, i.disc_pct, i.disc_amt), cur, L)}</td></tr>`).join('')}</tbody></table>
@@ -205,7 +205,7 @@ app.get('/quote/:token', wrap((req, res) => {
   const q = getQuoteBy('token', req.params.token);
   if (!q || (q.status === 'draft' && !authed(req))) return res.status(404).send('Quote not found');
   if (!authed(req) && !q.viewed_at) db.prepare("UPDATE quotes SET viewed_at=datetime('now') WHERE id=?").run(q.id);
-  res.send(renderQuotePage(q, { done: req.query.done, admin: authed(req) }));
+  res.send(renderQuotePage(q, { done: req.query.done, admin: authed(req), embed: authed(req) && req.query.embed === '1' }));
 }));
 app.get('/quote/:token/pdf', wrap((req, res) => {
   const q = getQuoteBy('token', req.params.token);

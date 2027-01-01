@@ -40,7 +40,7 @@ with sync_playwright() as p:
         if SHOT: open(f'{SHOT}/{kind}.pdf','wb').write(bytes(pdf))
         pg2.close()
         if kind=='quote':
-            api('POST',f'/quotes/{d}/status',{'status':'accepted'}); pg.goto(B+'#/'); ok(); pg.goto(B+f'#/quote/{d}'); pg.wait_for_selector('#rows .d'); ok(); assert not pg.locator('#rows [data-up], #addhead').count() and pg.locator('#rows .hd').first.is_disabled()
+            api('POST',f'/quotes/{d}/status',{'status':'accepted'}); pg.goto(B+'#/'); ok(); pg.goto(B+f'#/quote/{d}'); pg.wait_for_selector('#docFrame'); ok(); assert not pg.locator('#rows, #addhead, #edit').count()
     # a new invoice: the heading goes above the blank line, and a heading alone is not enough to save
     pg.goto(B+f'#/invoice/new?contact={c}'); pg.wait_for_selector('#addhead'); ok(); pg.click('#addhead'); ok(200); pg.keyboard.type('Only'); assert descs()==['Only','']
     pg.fill('#rows .p','0'); pg.click('#save'); ok(); assert 'invoice/new' in pg.url

@@ -27,7 +27,8 @@ const LIST_META = {
 async function loadLists() { try { const r = await get('/lists', true); LISTS = r.lists; CFIELDS = r.custom_fields || []; if (r.countries) COUNTRIES = r.countries; } catch { LISTS = LISTS || {}; } }
 const listOf = (name, cur) => { const l = [...(LISTS[name] || [])]; if (cur && !l.some(x => x.toLowerCase() === String(cur).toLowerCase())) l.push(String(cur)); return l; };
 const LIST_AREA = { expense_categories: 'expenses|settings', payment_methods: 'invoices|settings', tax_labels: 'invoices|quotes|settings' };       // who may add to a list; the server checks the same (RULES in lib/auth.js)
-const managedOptions = (name, cur) => listOf(name, cur).map(x => `<option value="${esc(x)}" ${String(x) === String(cur ?? '') ? 'selected' : ''}>${esc(x)}</option>`).join('') + (can(LIST_AREA[name] || 'contacts|settings', 'edit') ? '<option value="__add__">+ Add new…</option>' : '');
+const upFirst = x => String(x).charAt(0).toUpperCase() + String(x).slice(1);      // shown with a capital, stored as it was typed
+const managedOptions = (name, cur) => listOf(name, cur).map(x => `<option value="${esc(x)}" ${String(x) === String(cur ?? '') ? 'selected' : ''}>${esc(upFirst(x))}</option>`).join('') + (can(LIST_AREA[name] || 'contacts|settings', 'edit') ? '<option value="__add__">+ Add new…</option>' : '');
 async function learnList(name, value) {        // a new word typed into a free-text box is remembered for next time
   value = String(value || '').trim();
   if (!value || (LISTS[name] || []).some(x => x.toLowerCase() === value.toLowerCase())) return;
@@ -144,7 +145,7 @@ async function refreshBadge() {
   try { const n = (await get('/deals/badge', true)).new; el.textContent = n; el.classList.toggle('hidden', !n); } catch { }
   try {
     const b = await get('/nav/badges', true), set = (id, n, what) => { const e = $(id); if (!e) return; e.textContent = n > 99 ? '99+' : n; e.title = n + ' ' + what; e.classList.toggle('hidden', !n); };
-    set('#taskBadge', b.tasks || 0, 'follow-ups due or late'); set('#invBadge', b.overdue || 0, 'overdue invoices');
+    if (b.used) { NAV_USED = b.used; applyNav(); } set('#taskBadge', b.tasks || 0, 'follow-ups due or late'); set('#invBadge', b.overdue || 0, 'overdue invoices');
   } catch { }
 }
 
@@ -227,13 +228,15 @@ function wireNotes(reload) {
 /* ---------- follow-ups ---------- */
 const bucketLabel = { overdue: 'Overdue', today: 'Today', week: 'Next 7 days', later: 'Later', nodate: 'No date' };
 const cutText = (t, n) => { const p = RT.plain(t); return p.length > n ? p.slice(0, n) + '…' : p; };     // the words of a note, without its formatting marks
+// follow-ups are notes with a date, or a lead's next step (id 'L' + the lead)
+const saveFollow = (id, b) => !/^L/.test(id) ? put('/activities/' + id, b) : put('/deals/' + String(id).slice(1), b.done ? { next_step: '', next_step_date: '' } : { ...('text' in b ? { next_step: RT.plain(b.text).replace(/\s+/g, ' ').slice(0, 300) } : {}), ...('due_date' in b ? { next_step_date: b.due_date } : {}) });
 function taskRow(t, L = 'en-US') {
   const cls = t.bucket === 'overdue' ? 'late' : t.bucket === 'today' ? 'today' : '';
   return `<div class="task ${+t.done ? 'done' : ''}"><input type="checkbox" data-done="${t.id}" ${+t.done ? 'checked' : ''} aria-label="Mark done"><span><b>${esc(cutText(t.text, 90))}</b><br><a href="${esc(t.href)}">${esc(t.about)}</a>${t.due_date ? ` · <span class="due ${cls}">${t.bucket === 'overdue' ? 'overdue ' : ''}${esc(fdate(t.due_date, L))}</span>` : ''}</span></div>`;
 }
 function followupsPanel(tasks) {
   if (!can('contacts')) return '';
-  return `<div class="bar"><h2 class="grow">Follow-ups <small class="muted">next 7 days</small></h2><a href="#/tasks">All follow-ups</a></div>${tasks.length ? `<div class="card">${tasks.map(t => taskRow(t)).join('')}</div>` : '<div class="empty">Nothing due in the next 7 days. Add a follow-up date to any note to see it here.</div>'}`;
+  return `<div class="bar"><h2 class="grow">Follow-ups <small class="muted">next 7 days</small></h2><a href="#/tasks">All follow-ups</a></div>${tasks.length ? `<div class="card">${tasks.map(t => taskRow(t)).join('')}</div>` : '<div class="empty">Nothing due in the next 7 days. Lead next steps and notes with a follow-up date show here.</div>'}`;
 }
 // asks for a new follow-up and saves it; true when one was added (the Follow-ups and Week screens)
 async function newFollowUp(due_date = addDays(today(), 1)) {
@@ -258,17 +261,17 @@ async function tasksView() {
   const go = (t = tab[0], f = done) => { location.hash = listHash('tasks', { f: f ? 'done' : '', tab: f ? '' : t, q: $('#fq').value.trim() }); }, again = async () => { const y = scrollY; await tasksView(); refreshBadge(); requestAnimationFrame(() => scrollTo(0, y)); };
   $('#main').querySelectorAll('.seg button[data-f]').forEach(x => x.onclick = () => go('all', x.dataset.f === 'done'));
   $('#fq').onchange = () => go(); if ($('#fClear')) $('#fClear').onclick = () => { location.hash = '#/tasks'; };
-  $('#main').onchange = guard(async e => { if (e.target.dataset.done) { const on = e.target.checked; await put('/activities/' + e.target.dataset.done, { done: on ? 1 : 0 }); toast(on ? 'Marked done' : 'Open again'); await again(); } });
+  $('#main').onchange = guard(async e => { if (e.target.dataset.done) { const on = e.target.checked; await saveFollow(e.target.dataset.done, { done: on ? 1 : 0 }); toast(on ? 'Marked done' : 'Open again'); await again(); } });
   $('#main').onclick = guard(async e => {
     const tb = e.target.closest('.ptabs [data-tab]'); if (tb) return go(tb.dataset.tab);
     const x = e.target.closest('[data-fa]'); if (!x) return; const t = r.rows.find(y => y.id == x.closest('[data-fid]').dataset.fid), a = x.dataset.fa; if (x.closest('details')) x.closest('details').open = false;
     if (a === 'email') { if (await composeEmail(t.deal_id ? { deal_id: t.deal_id } : { contact_id: t.client_id })) await again(); return; }
-    if (a === 'del') { if (!await confirmBox('Delete this follow-up? If it is a note, the note goes too.')) return; await del('/activities/' + t.id); toast('Deleted'); return again(); }
+    if (a === 'del') { if (!await confirmBox(t.lead ? 'Remove this next step from the lead?' : 'Delete this follow-up? If it is a note, the note goes too.')) return; await (t.lead ? saveFollow(t.id, { done: 1 }) : del('/activities/' + t.id)); toast('Deleted'); return again(); }
     if (a === 'change') {
       const v = await modal('Change follow-up', [{ name: 'text', label: 'What needs doing?', type: 'textarea', fmt: 1 }, { name: 'due_date', label: 'When', type: 'date' }], { text: t.text, due_date: t.due_date }, { submit: 'Save' });
-      if (!v) return; if (!v.text.trim()) return toast('Say what needs doing', true); await put('/activities/' + t.id, { text: v.text.trim(), due_date: v.due_date || '' }); toast('Saved'); return again();
+      if (!v) return; if (!v.text.trim()) return toast('Say what needs doing', true); await saveFollow(t.id, { text: v.text.trim(), due_date: v.due_date || '' }); toast('Saved'); return again();
     }
-    const from = t.due_date && t.due_date > today() ? t.due_date : today(), to = a === 'd1' ? addDays(today(), 1) : addDays(from, 7); await put('/activities/' + t.id, { due_date: to }); toast('Moved to ' + fdate(to, L)); await again();
+    const from = t.due_date && t.due_date > today() ? t.due_date : today(), to = a === 'd1' ? addDays(today(), 1) : addDays(from, 7); await saveFollow(t.id, { due_date: to }); toast('Moved to ' + fdate(to, L)); await again();
   });
   if ($('#newTask')) $('#newTask').onclick = guard(async () => { if (await newFollowUp()) tasksView(); });
 }

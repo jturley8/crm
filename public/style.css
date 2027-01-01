@@ -1841,3 +1841,9 @@ table:has(.rowmenu[open]){overflow:visible}      /* a menu on one of the last ro
 /* saving as you go (docsave.js) */
 .dsstate{font-size:14px;color:var(--muted)}.dsstate.bad{color:var(--danger)}#dsUndo[hidden]{display:none}.dsclash{display:inline-flex;gap:8px}
 .keptnote{display:grid;gap:8px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:0 0 14px}.keptnote>div{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.keptnote span{flex:1 1 240px}
+
+/* first-month run-through */
+.empty p,.empty.big p{margin-inline:auto}
+.mhead button.link{font-family:inherit;background:none;border:0;padding:4px 0;color:var(--accent-ink);cursor:pointer}.mhead button.link:hover{text-decoration:underline}
+.badge.partpaid{background:var(--info-bg);color:var(--info-fg,inherit)}
+#emFilt{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;margin:0 0 14px}#emFilt input{flex:1;min-width:0}

@@ -57,18 +57,17 @@ with sync_playwright() as p:
         p2.fill('#rows .d','Last words'); saved(p2); ok(200); api('POST',f'/{kind}s/{i}/status',{'status':'sent'}); p2.fill('#rows .d','Too late'); p2.wait_for_timeout(1700); assert 'no longer an ordinary draft' in state(p2) and d0(kind,i)['items'][0]['description']=='Last words' and not p2.locator('.dsclash [data-m]').count(); p2.close(); pg.bring_to_front(); pg.evaluate("localStorage.removeItem('unsavedDocs')"); go('#/')
         # ---- sent: only Save changes it, and leaving asks
         go(f'#/{kind}/{i}'); ok(600)
-        if kind=='invoice': pg.click('#edit'); ok(500)
+        pg.click('#edit'); ok(500)
         go('#/contacts'); assert not asked() and '#/contacts' in pg.url,'no question when nothing changed'
         go(f'#/{kind}/{i}'); ok(500)
-        if kind=='invoice': pg.click('#edit'); ok(500)
+        pg.click('#edit'); ok(500)
         pg.fill('#rows .d','Changed after sending'); ok(1600); assert d0(kind,i)['items'][0]['description']=='Last words'
         go('#/contacts'); assert asked(); shot('as-ask'); confirm('Cancel'); assert f'#/{kind}/{i}' in pg.url and pg.input_value('#rows .d')=='Changed after sending','stays, with the changes'
         pg.evaluate('history.back()'); ok(900); asked() or (pg.evaluate('history.back()'),ok(900)); assert asked(),'the Back button asks too'; confirm('Leave'); assert f'#/{kind}/{i}' not in pg.url and copies()==0
         go(f'#/{kind}/{i}'); ok(600)
-        if kind=='invoice': pg.click('#edit'); ok(500); pg.fill('#rows .d','X'); ok(300); pg.click('#cancelEdit'); confirm('Discard'); assert not pg.locator('#rows').count(); pg.click('#edit'); ok(500)
+        pg.click('#edit'); ok(500); pg.fill('#rows .d','X'); ok(300); pg.click('#cancelEdit'); confirm('Discard'); assert not pg.locator('#rows').count(); pg.click('#edit'); ok(500)
         pg.fill('#rows .d','Saved on purpose'); ok(300)
-        if kind=='quote': pg.click('#markAcc'); confirm('Save and carry on'); ok(600); x=d0(kind,i); assert x['status']=='accepted' and x['items'][0]['description']=='Saved on purpose',x['status']
-        else: pg.click('#save'); ok(800); asked() and confirm('Cancel'); assert d0(kind,i)['items'][0]['description']=='Saved on purpose'
+        pg.click('#save'); ok(800); asked() and confirm('Cancel'); assert d0(kind,i)['items'][0]['description']=='Saved on purpose'
         go('#/contacts'); assert not asked()
         # ---- new: kept here, no number used, offered back, survives a refresh
         n=len(api('GET',f'/{kind}s')); go(f'#/{kind}/new?contact={c}'); pg.wait_for_selector('#rows .d'); go('#/contacts'); assert copies()==0,'looking is not starting'
