@@ -58,8 +58,7 @@ api.put('/projects/:id/tasks/:tid', wrap((req, res) => {
 }));
 api.delete('/projects/:id/tasks/:tid', wrap((req, res) => {
   const p = projectOf(req.params.id); inScope(req, p); const t = taskOf(p.id, req.params.tid);
-  db.transaction(() => { db.prepare('UPDATE time_entries SET task_id=NULL WHERE task_id=?').run(t.id); db.prepare('DELETE FROM project_tasks WHERE id=?').run(t.id); })();
-  res.json({ ok: true });
+  res.json({ ok: true, undo: ctx.trash('task', t.id, `${t.title}, ${p.name}`, () => { db.prepare('UPDATE time_entries SET task_id=NULL WHERE task_id=?').run(t.id); db.prepare('DELETE FROM project_tasks WHERE id=?').run(t.id); }) });
 }));
 api.post('/projects/:id/tasks/order', wrap((req, res) => {       // new order of the open tasks, top first
   const p = projectOf(req.params.id); inScope(req, p);
@@ -74,8 +73,8 @@ const dueTasks = (co, days = 7) => {
   const t = today(), until = addDays(t, days);
   return db.prepare(`SELECT k.id, k.title, k.due_date, k.project_id, p.name AS project_name, c.name AS contact_name, c.company AS contact_company
     FROM project_tasks k JOIN projects p ON p.id=k.project_id JOIN contacts c ON c.id=p.contact_id
-    WHERE k.done=0 AND k.due_date<>'' AND k.due_date<=? AND p.status NOT IN ('done') AND (? IS NULL OR c.company_id=?) ORDER BY k.due_date, k.id LIMIT 200`)
-    .all(until, co, co).map(r => ({ ...r, bucket: r.due_date < t ? 'overdue' : r.due_date === t ? 'today' : 'week', href: `#/project/${r.project_id}` }));
+    WHERE k.done=0 AND k.due_date<>'' AND k.due_date<=? AND p.status NOT IN ('done') AND (? IS NULL OR c.company_id=?) ORDER BY k.due_date, k.id LIMIT 400`)
+    .all(until, co, co).map(r => ({ ...r, bucket: r.due_date < t ? 'overdue' : r.due_date === t ? 'today' : r.due_date <= addDays(t, 7) ? 'week' : 'later', href: `#/project/${r.project_id}` }));
 };
 api.get('/project-tasks/due', wrap((req, res) => res.json({ today: today(), rows: dueTasks(scope(req)) })));
 

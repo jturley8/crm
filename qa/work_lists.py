@@ -45,9 +45,9 @@ with sync_playwright() as p:
     # ---- follow-ups
     fu=lambda t,d,**o: api('POST','/activities',{'type':'task','text':'Wl '+t,'date':T0,'due_date':d,**(o or {'contact_id':c})})['id']
     ld=api('POST','/deals',{'title':'Wl lead','lead_name':'Lee'})['id']; f1,f2,f3,f4,f5=fu('late',D(-2)),fu('now',T0),fu('week',D(5)),fu('later',D(40)),fu('some day','',deal_id=ld)
-    api('POST',f'/projects/{late}/tasks',{'title':'Wl ptask','due_date':T0}); fr=lambda i: pg.locator(f'[data-fid="{i}"]'); fids=lambda: sorted(int(x) for x in pg.evaluate("[...document.querySelectorAll('[data-fid]')].map(r=>r.dataset.fid)"))
-    go('#/tasks?q=wl'); assert fids()==sorted([f1,f2,f3,f4,f5]),fids(); assert '2 days late' in fr(f1).inner_text() and fr(f1).locator('a[href^="tel:"]').count()==1 and fr(f5).locator('.fuact > .btn').count()==0; assert 'Wl ptask' in pg.inner_text('#pmDue'); shot('wl_followups')
-    for k,w,pt in (('overdue',[f1],0),('today',[f2],1),('week',[f3],0),('later',[f4],0),('nodate',[f5],0)): tab(k); assert fids()==w,(k,fids()); assert pg.locator('#pmDue .task').count()==pt,k
+    api('POST',f'/projects/{late}/tasks',{'title':'Wl ptask','due_date':T0}); fr=lambda i: pg.locator(f'[data-fid="{i}"]'); ptasks=lambda: pg.locator('[data-fid^="T"]'); fids=lambda: sorted(int(x) for x in pg.evaluate("[...document.querySelectorAll('[data-fid]')].map(r=>r.dataset.fid).filter(x=>!x.startsWith('T'))"))
+    go('#/tasks?q=wl'); assert fids()==sorted([f1,f2,f3,f4,f5]),fids(); assert '2 days late' in fr(f1).inner_text() and fr(f1).locator('a[href^="tel:"]').count()==1 and fr(f5).locator('.fuact > .btn').count()==0; assert 'Wl ptask' in ptasks().inner_text(); shot('wl_followups')
+    for k,w,pt in (('overdue',[f1],0),('today',[f2],1),('week',[f3],0),('later',[f4],0),('nodate',[f5],0)): tab(k); assert fids()==w,(k,fids()); assert ptasks().count()==pt,k
     tab('all'); fact=lambda i,a: (fr(i).locator('.rowmenu > summary').click(),fr(i).locator(f'[data-fa={a}]').click(),ok(900)); due=lambda i:[x for x in api('GET','/tasks')['rows'] if x['id']==i][0]
     fact(f1,'d1'); assert due(f1)['due_date']==D(1); fact(f3,'d7'); assert due(f3)['due_date']==D(12); fact(f5,'change'); pg.fill('.rte-ed','Wl changed'); pg.fill('[name=due_date]',D(2)); primary(); ok(1000); assert (due(f5)['text'],due(f5)['due_date'])==('Wl changed',D(2))
     fr(f2).locator('input').check(); ok(1000); assert f2 not in fids(); pg.click('.seg [data-f=done]'); ok(900); assert f2 in fids(); fr(f2).locator('input').uncheck(); ok(900); assert due(f2)

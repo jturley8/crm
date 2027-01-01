@@ -102,7 +102,7 @@ function methodRow(k, p = {}, prim = false, isPrim = false) {
 function methodsInput(f, vals) {
   const pts = Array.isArray(vals.points) ? vals.points : [];
   return `<div class="methods">${f.kinds.map(k => {
-    const pc = f.primary && f.primary[k], rows = [...(pc && vals[pc[0]] ? [{ kind: k, value: vals[pc[0]], label: vals[pc[1]] }] : []), ...pts.filter(p => p.kind === k)];
+    const pc = f.primary && f.primary[k], rows = [...(pc && vals[pc[0]] ? [{ kind: k, value: vals[pc[0]], label: vals[pc[1]] }] : []), ...pts.filter(p => p.kind === k)]; if (f.open && !rows.length) rows.push({});
     return `<div class="mgroup" data-kind="${k}" data-prim="${pc ? 1 : 0}"><div class="mhead"><span>${f.kinds.length === 1 && f.title ? esc(f.title) : KIND_PLURAL[k]}</span><button type="button" class="link" data-editlbl="${LBL_LIST[k]}">Edit labels</button></div>
       <div class="mrows">${rows.map((p, n) => methodRow(k, p, !!pc, !!pc && n === 0)).join('')}</div>
       <button type="button" class="btn sm" data-addm="${k}">+ Add ${k === 'address' ? 'an address' : k === 'email' ? 'an email' : 'a phone number'}</button></div>`;
@@ -208,7 +208,7 @@ function wireNotes(reload) {
       f.querySelectorAll('[data-fu]').forEach(b => b.classList.toggle('on', addDays(today(), +b.dataset.fu) === d.value)); return;
     }
     if (el.dataset.pin) { const a = NOTE_CACHE[el.dataset.pin]; await put('/activities/' + a.id, { pinned: +a.pinned ? 0 : 1 }); return reload(); }
-    if (el.dataset.delnote) { if (await confirmBox('Delete this note?')) { await del('/activities/' + el.dataset.delnote); reload(); } return; }
+    if (el.dataset.delnote) { if (await confirmBox('Delete this note?', 'Delete')) { await del('/activities/' + el.dataset.delnote); reload(); } return; }
     if (el.dataset.editnote) {
       const a = NOTE_CACHE[el.dataset.editnote];
       const v = await modal('Edit note', [{ name: 'type', label: 'Type', type: 'select', options: NOTE_TYPES }, { name: 'text', label: 'Note', type: 'textarea', fmt: 1 }, { name: 'date', label: 'Date', type: 'date' }, { name: 'due_date', label: 'Follow-up date (optional)', type: 'date' }, { name: 'pinned', label: 'Pin to the top', type: 'checkbox' }], a);
@@ -228,8 +228,8 @@ function wireNotes(reload) {
 /* ---------- follow-ups ---------- */
 const bucketLabel = { overdue: 'Overdue', today: 'Today', week: 'Next 7 days', later: 'Later', nodate: 'No date' };
 const cutText = (t, n) => { const p = RT.plain(t); return p.length > n ? p.slice(0, n) + '…' : p; };     // the words of a note, without its formatting marks
-// follow-ups are notes with a date, or a lead's next step (id 'L' + the lead)
-const saveFollow = (id, b) => !/^L/.test(id) ? put('/activities/' + id, b) : put('/deals/' + String(id).slice(1), b.done ? { next_step: '', next_step_date: '' } : { ...('text' in b ? { next_step: RT.plain(b.text).replace(/\s+/g, ' ').slice(0, 300) } : {}), ...('due_date' in b ? { next_step_date: b.due_date } : {}) });
+// follow-ups are notes with a date, a lead's next step (id 'L' + the lead), or a project's task (id 'T' + project:task)
+const saveFollow = (id, b) => /^T/.test(id) ? put(`/projects/${String(id).slice(1).replace(':', '/tasks/')}`, { ...('done' in b ? { done: b.done } : {}), ...('text' in b ? { title: RT.plain(b.text).replace(/\s+/g, ' ').slice(0, 300) } : {}), ...('due_date' in b ? { due_date: b.due_date } : {}) }) : !/^L/.test(id) ? put('/activities/' + id, b) : put('/deals/' + String(id).slice(1), b.done ? { next_step: '', next_step_date: '' } : { ...('text' in b ? { next_step: RT.plain(b.text).replace(/\s+/g, ' ').slice(0, 300) } : {}), ...('due_date' in b ? { next_step_date: b.due_date } : {}) });
 function taskRow(t, L = 'en-US') {
   const cls = t.bucket === 'overdue' ? 'late' : t.bucket === 'today' ? 'today' : '';
   return `<div class="task ${+t.done ? 'done' : ''}"><input type="checkbox" data-done="${t.id}" ${+t.done ? 'checked' : ''} aria-label="Mark done"><span><b>${esc(cutText(t.text, 90))}</b><br><a href="${esc(t.href)}">${esc(t.about)}</a>${t.due_date ? ` · <span class="due ${cls}">${t.bucket === 'overdue' ? 'overdue ' : ''}${esc(fdate(t.due_date, L))}</span>` : ''}</span></div>`;
@@ -251,12 +251,12 @@ async function tasksView() {
   const base = r.rows.filter(x => [x.text, x.about, x.contact_name, x.contact_company, x.email].join(' ').toLowerCase().includes(q.toLowerCase())), rows = done ? base : base.filter(tab[2]);
   const groups = done ? [['done', rows]] : ['overdue', 'today', 'week', 'later', 'nodate'].map(b => [b, rows.filter(x => x.bucket === b)]).filter(g => g[1].length);
   const b = (a, l, c = 'btn sm') => `<button type="button" class="${c}" data-fa="${a}">${l}</button>`;
-  const row = x => `<div class="task fu ${+x.done ? 'done' : ''}" data-fid="${x.id}"><input type="checkbox" data-done="${x.id}" ${+x.done ? 'checked' : ''} ${edit ? '' : 'disabled'} aria-label="Done: ${esc(cutText(x.text, 60))}"><span><b>${esc(cutText(x.text, 160))}</b><br><a href="${esc(x.href)}">${esc(x.about)}</a>${x.due_date ? ` · <span class="due ${x.bucket === 'overdue' ? 'late' : x.bucket === 'today' ? 'today' : ''}">${x.bucket === 'overdue' ? plural(-dayDiff(x.due_date), 'day') + ' late' : x.bucket === 'today' ? 'today' : esc(fdate(x.due_date, L))}</span>` : ''}</span>${done || !edit ? '' : `<div class="fuact">${x.phone ? `<a class="btn sm" href="tel:${esc(telHref(x.phone))}">Call</a>` : ''}${x.email && (x.deal_id || x.client_id) ? b('email', 'Email') : ''}<details class="menu rowmenu"><summary class="btn sm" aria-label="More for ${esc(cutText(x.text, 40))}">⋯</summary><div class="pop" role="menu">${b('change', 'Change', 'mi')}${b('d1', 'Move to tomorrow', 'mi')}${b('d7', 'Move a week on', 'mi')}${b('del', 'Delete', 'mi danger')}</div></details></div>`}</div>`;
+  const ok = x => x.task ? can('projects', 'edit') : edit;
+  const row = x => `<div class="task fu ${+x.done ? 'done' : ''}" data-fid="${x.id}"><input type="checkbox" data-done="${x.id}" ${+x.done ? 'checked' : ''} ${ok(x) ? '' : 'disabled'} aria-label="Done: ${esc(cutText(x.text, 60))}"><span><b>${esc(cutText(x.text, 160))}</b><br><a href="${esc(x.href)}">${esc(x.about)}</a>${x.due_date ? ` · <span class="due ${x.bucket === 'overdue' ? 'late' : x.bucket === 'today' ? 'today' : ''}">${x.bucket === 'overdue' ? plural(-dayDiff(x.due_date), 'day') + ' late' : x.bucket === 'today' ? 'today' : esc(fdate(x.due_date, L))}</span>` : ''}</span>${done || !ok(x) ? '' : `<div class="fuact">${x.phone ? `<a class="btn sm" href="tel:${esc(telHref(x.phone))}">Call</a>` : ''}${x.email && (x.deal_id || x.client_id) ? b('email', 'Email') : ''}<details class="menu rowmenu"><summary class="btn sm" aria-label="More for ${esc(cutText(x.text, 40))}">⋯</summary><div class="pop" role="menu">${b('change', 'Change', 'mi')}${b('d1', 'Move to tomorrow', 'mi')}${b('d7', 'Move a week on', 'mi')}${b('del', 'Delete', 'mi danger')}</div></details></div>`}</div>`;
   const none = done ? (q ? 'Nothing done matches that search.' : 'Nothing completed yet.') : q ? 'No follow-ups match. <button type="button" class="btn sm" id="fClear">Show all follow-ups</button>' : tab[0] !== 'all' && r.rows.length ? 'Nothing here. <button type="button" class="btn sm" id="fClear">Show all follow-ups</button>' : 'All clear. Add a follow-up date to a note on any person, project or lead and it will appear here.';
   view(`<div class="bar"><h1 class="grow">Follow-ups</h1><div class="seg" role="group" aria-label="Open or done"><button data-f="" class="${done ? '' : 'on'}">Open</button><button data-f="done" class="${done ? 'on' : ''}">Done</button></div><input id="fq" placeholder="Search follow-ups…" aria-label="Search follow-ups" value="${esc(q)}">${edit ? '<button class="btn primary" id="newTask">+ Follow-up</button>' : ''}</div>
-  ${done ? '' : listTabs(FTABS, base, tab[0])}${done || !window.pmFollowups || ['later', 'nodate'].includes(tab[0]) ? '' : '<div id="pmDue"></div>'}
+  ${done ? '' : listTabs(FTABS, base, tab[0])}
   ${groups.length && rows.length ? groups.map(([k, l]) => `<h2 class="${k === 'overdue' ? 'neg' : ''}">${done ? 'Recently done' : k === 'overdue' ? 'Late' : bucketLabel[k]} <span class="muted">${l.length}</span></h2><div class="card">${l.map(row).join('')}</div>`).join('') : `<div class="empty">${none}</div>`}`);
-  if ($('#pmDue')) pmFollowups($('#pmDue'), t => (tab[0] === 'all' || t.bucket === tab[0]) && [t.title, t.project_name, t.contact_company, t.contact_name].join(' ').toLowerCase().includes(q.toLowerCase()));
   if (!done) { const n = k => r.rows.filter(x => x.bucket === k).length; subline([plural(r.rows.length, 'open follow-up'), n('overdue') && n('overdue') + ' late', n('today') && n('today') + ' due today']); }
   const go = (t = tab[0], f = done) => { location.hash = listHash('tasks', { f: f ? 'done' : '', tab: f ? '' : t, q: $('#fq').value.trim() }); }, again = async () => { const y = scrollY; await tasksView(); refreshBadge(); requestAnimationFrame(() => scrollTo(0, y)); };
   $('#main').querySelectorAll('.seg button[data-f]').forEach(x => x.onclick = () => go('all', x.dataset.f === 'done'));
@@ -266,7 +266,7 @@ async function tasksView() {
     const tb = e.target.closest('.ptabs [data-tab]'); if (tb) return go(tb.dataset.tab);
     const x = e.target.closest('[data-fa]'); if (!x) return; const t = r.rows.find(y => y.id == x.closest('[data-fid]').dataset.fid), a = x.dataset.fa; if (x.closest('details')) x.closest('details').open = false;
     if (a === 'email') { if (await composeEmail(t.deal_id ? { deal_id: t.deal_id } : { contact_id: t.client_id })) await again(); return; }
-    if (a === 'del') { if (!await confirmBox(t.lead ? 'Remove this next step from the lead?' : 'Delete this follow-up? If it is a note, the note goes too.')) return; await (t.lead ? saveFollow(t.id, { done: 1 }) : del('/activities/' + t.id)); toast('Deleted'); return again(); }
+    if (a === 'del') { if (!await confirmBox(t.lead ? 'Remove this next step from the lead?' : t.task ? 'Delete this task from the project?' : 'Delete this follow-up? If it is a note, the note goes too.', t.lead ? 'Remove' : 'Delete')) return; await (t.lead ? saveFollow(t.id, { done: 1 }) : del(t.task ? `/projects/${t.id.slice(1).replace(':', '/tasks/')}` : '/activities/' + t.id)); toast('Deleted'); return again(); }
     if (a === 'change') {
       const v = await modal('Change follow-up', [{ name: 'text', label: 'What needs doing?', type: 'textarea', fmt: 1 }, { name: 'due_date', label: 'When', type: 'date' }], { text: t.text, due_date: t.due_date }, { submit: 'Save' });
       if (!v) return; if (!v.text.trim()) return toast('Say what needs doing', true); await saveFollow(t.id, { text: v.text.trim(), due_date: v.due_date || '' }); toast('Saved'); return again();
@@ -311,15 +311,14 @@ async function editDeal(d = {}) {
   const v = await modal(fresh ? 'New lead' : 'Edit lead', [
     { name: 'title', label: 'What is it for? (optional, we will name it after the lead)' },
     ...(fresh ? [{ name: 'contact_id', label: 'Existing contact', type: 'select', options: [['', '— New person —'], ...people.map(c => [c.id, clientLabel(c)])] }] : []),
-    ...NAME_FIELDS('lead_'), { name: 'lead_company', label: 'Company' }, { name: 'lead_email', label: 'Email', type: 'email' }, { name: 'lead_phone', label: 'Phone' },
-    ...(d.contact_id ? [] : [{ name: 'points', label: 'More emails and phone numbers', type: 'methods', kinds: ['phone', 'email'] }]),
+    ...NAME_FIELDS('lead_'), { name: 'lead_company', label: 'Company' }, ...(d.contact_id ? [{ name: 'lead_email', label: 'Email', type: 'email' }, { name: 'lead_phone', label: 'Phone' }] : [{ name: 'methods', label: 'Phone and email', type: 'methods', kinds: ['phone', 'email'], open: true, primary: { phone: ['lead_phone', 'phone_label'], email: ['lead_email', 'email_label'] } }]),
     { name: 'value', label: 'Estimated value', type: 'money' }, { name: 'currency', label: 'Currency', type: 'select', options: CURRENCIES },
     { name: 'source', label: 'Where did it come from?', type: 'select', managed: 'lead_sources' }, { name: 'stage', label: 'Stage', type: 'select', options: STAGES.map(([k, l]) => [k, l]) },
     { name: 'expected_close', label: 'Expected close date', type: 'date' }, { name: 'next_step', label: 'Next step' }, { name: 'next_step_date', label: 'Next step date', type: 'date' },
     { name: 'tags', label: 'Tags (separate with commas)' }, ...cfFields(),
     ...(fresh ? [{ name: 'note', label: 'What do they need? (saved as the first note)', type: 'textarea', fmt: 1 }] : []),
   ], { ...(fresh ? { currency: S.base_currency, stage: 'new', source: listOf('lead_sources')[0] || '', ...d } : d), ...cfVals(d) }, {
-    onchange: (n, f) => { if (n !== 'contact_id') return; const c = people.find(x => x.id == f.elements.contact_id.value); if (!c) return; f.elements.lead_first_name.value = c.first_name || ''; f.elements.lead_last_name.value = c.last_name || ''; f.elements.lead_company.value = c.company || ''; f.elements.lead_email.value = c.email || ''; f.elements.lead_phone.value = c.phone || ''; f.elements.currency.value = c.currency; },
+    onchange: (n, f) => { if (n !== 'contact_id') return; const c = people.find(x => x.id == f.elements.contact_id.value); if (!c) return; f.elements.lead_first_name.value = c.first_name || ''; f.elements.lead_last_name.value = c.last_name || ''; f.elements.lead_company.value = c.company || ''; for (const k of ['email', 'phone']) { const x = f.querySelector(`.mgroup[data-kind="${k}"] .mv`); if (x) x.value = c[k] || ''; } f.elements.currency.value = c.currency; },
   });
   if (!v) return;
   cfPack(v); v.contact_id = v.contact_id ? +v.contact_id : null; if (!fresh) delete v.contact_id;
@@ -449,7 +448,7 @@ async function dealView(id) {
   if ($('#convert')) $('#convert').onclick = run(async () => { await post(`/deals/${id}/convert`); toast('Added to your contacts'); });
   if ($('#share')) $('#share').onclick = guard(() => shareCard('deals', d.id, d.who || d.title));
   if ($('#edit')) $('#edit').onclick = guard(async () => { if (await editDeal(d)) reload(); });
-  if ($('#del')) $('#del').onclick = guard(async () => { if (await confirmBox('Delete this lead and its notes? This cannot be undone.')) { await del('/deals/' + id); location.hash = '#/leads'; } });
+  if ($('#del')) $('#del').onclick = guard(async () => { if (await confirmBox('Delete this lead and its notes? You can put it back for 30 days.', 'Delete')) { await del('/deals/' + id); location.hash = '#/leads'; } });
 }
 
 /* ---------- dashboard & reports ---------- */

@@ -98,15 +98,16 @@ api.post('/reports/schedules/:id/send', wrap(async (req, res) => {      // "send
 api.delete('/reports/schedules/:id', wrap((req, res) => { db.prepare('DELETE FROM report_schedules WHERE id=?').run(req.params.id); res.json({ ok: true }); }));
 api.get('/reports', wrap((req, res) => {
   const s = getSettings(), base = s.base_currency, co = scope(req);
-  const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : today().slice(0, 4);
+  const rolling = req.query.period === '12m', year = rolling ? 'the last 12 months' : /^\d{4}$/.test(req.query.year || '') ? req.query.year : today().slice(0, 4);
+  const from = rolling ? ctx.addMonths(today().slice(0, 8) + '01', -11) : year + '-01-01', to = rolling ? today() : year + '-12-31';        // either way, twelve months
   const payRows = db.prepare(`SELECT p.date, p.amount, i.currency, i.fx_rate, c.id cid, COALESCE(NULLIF(c.company,''),c.name) cname, 0 AS ledger
-    FROM payments p JOIN invoices i ON i.id=p.invoice_id JOIN contacts c ON c.id=i.contact_id WHERE substr(p.date,1,4)=? AND p.method NOT IN ('credit','writeoff') AND (? IS NULL OR i.company_id=?)
-    UNION ALL SELECT k.date, k.amount, k.currency, 1.0, c.id, COALESCE(NULLIF(c.company,''),c.name), 1 FROM client_credit k JOIN contacts c ON c.id=k.contact_id WHERE k.kind IN ('overpayment','refund') AND substr(k.date,1,4)=? AND (? IS NULL OR c.company_id=? OR c.company_id IS NULL)`).all(year, co, co, year, co, co)
+    FROM payments p JOIN invoices i ON i.id=p.invoice_id JOIN contacts c ON c.id=i.contact_id WHERE p.date BETWEEN ? AND ? AND p.method NOT IN ('credit','writeoff') AND (? IS NULL OR i.company_id=?)
+    UNION ALL SELECT k.date, k.amount, k.currency, 1.0, c.id, COALESCE(NULLIF(c.company,''),c.name), 1 FROM client_credit k JOIN contacts c ON c.id=k.contact_id WHERE k.kind IN ('overpayment','refund') AND k.date BETWEEN ? AND ? AND (? IS NULL OR c.company_id=? OR c.company_id IS NULL)`).all(from, to, co, co, from, to, co, co)
     .map(r => r.ledger && r.currency !== base ? { ...r, fx_rate: +JSON.parse(s.fx || '{}')[r.currency] || 1 } : r);   // credit has no invoice rate: use today's rate from Settings
-  const months = Array.from({ length: 12 }, (_, i) => ({ month: `${year}-${String(i + 1).padStart(2, '0')}`, base: 0, by_currency: {} }));
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: ctx.addMonths(from, i).slice(0, 7), base: 0, by_currency: {} }));
   const clients = {};
   for (const p of payRows) {
-    const m = months[+p.date.slice(5, 7) - 1];
+    const m = months.find(x => x.month === p.date.slice(0, 7)); if (!m) continue;
     m.base += p.amount * p.fx_rate; m.by_currency[p.currency] = (m.by_currency[p.currency] || 0) + p.amount;
     clients[p.cname] = (clients[p.cname] || 0) + p.amount * p.fx_rate;
   }
@@ -118,24 +119,24 @@ api.get('/reports', wrap((req, res) => {
     aging[i.currency][b] += i.balance;
   }
   const tax = {};   // tax on invoices issued this year, for VAT / sales-tax returns
-  for (const i of all.filter(i => i.issue_date.startsWith(year) && ['sent', 'paid'].includes(i.status) && i.tax_rate > 0)) {
+  for (const i of all.filter(i => i.issue_date >= from && i.issue_date <= to && ['sent', 'paid'].includes(i.status) && i.tax_rate > 0)) {
     const k = `${i.currency}|${i.tax_label}`; tax[k] = (tax[k] || 0) + i.tax;
   }
-  for (const c of db.prepare('SELECT id, currency, tax_label, tax_rate FROM credit_notes WHERE substr(date,1,4)=? AND tax_rate>0 AND (? IS NULL OR company_id=?)').all(year, co, co)) { const k = `${c.currency}|${c.tax_label}`; tax[k] = (tax[k] || 0) - ctx.creditTotals(c.id).tax; }
+  for (const c of db.prepare('SELECT id, currency, tax_label, tax_rate FROM credit_notes WHERE date BETWEEN ? AND ? AND tax_rate>0 AND (? IS NULL OR company_id=?)').all(from, to, co, co)) { const k = `${c.currency}|${c.tax_label}`; tax[k] = (tax[k] || 0) - ctx.creditTotals(c.id).tax; }
   const pnl = {};
   for (const p of payRows) (pnl[p.currency] ??= { income: 0, expenses: 0 }).income += p.amount;
-  for (const e of db.prepare(`SELECT currency, SUM(amount) a FROM expenses WHERE substr(date,1,4)=? AND (? IS NULL OR company_id=?) GROUP BY currency`).all(year, co, co)) (pnl[e.currency] ??= { income: 0, expenses: 0 }).expenses += e.a;
+  for (const e of db.prepare(`SELECT currency, SUM(amount) a FROM expenses WHERE date BETWEEN ? AND ? AND (? IS NULL OR company_id=?) GROUP BY currency`).all(from, to, co, co)) (pnl[e.currency] ??= { income: 0, expenses: 0 }).expenses += e.a;
   const itemRows = db.prepare(`SELECT ii.description d, i.currency c, SUM(ii.qty) q, SUM(line_net(ii.qty,ii.unit_price,ii.disc_pct,ii.disc_amt)) a, COUNT(DISTINCT i.id) n
-    FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE ii.kind='' AND i.status IN ('sent','paid') AND substr(i.issue_date,1,4)=? AND (? IS NULL OR i.company_id=?)
-    GROUP BY lower(ii.description), i.currency ORDER BY a DESC LIMIT 40`).all(year, co, co);
+    FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE ii.kind='' AND i.status IN ('sent','paid') AND i.issue_date BETWEEN ? AND ? AND (? IS NULL OR i.company_id=?)
+    GROUP BY lower(ii.description), i.currency ORDER BY a DESC LIMIT 40`).all(from, to, co, co);
   const kinds = Object.fromEntries(db.prepare('SELECT description, kind FROM catalog_items').all().map(r => [r.description.toLowerCase(), r.kind]));
   const byKey = new Map(itemRows.map(r => [r.d.toLowerCase() + '|' + r.c, { name: r.d, currency: r.c, qty: r.q, amount: r.a, invoices: r.n }]));
   for (const r of db.prepare(`SELECT ci.description d, cn.currency c, SUM(ci.qty) q, SUM(line_amt(ci.qty,ci.unit_price)) a FROM credit_items ci JOIN credit_notes cn ON cn.id=ci.credit_id
-      WHERE substr(cn.date,1,4)=? AND (? IS NULL OR cn.company_id=?) GROUP BY lower(ci.description), cn.currency`).all(year, co, co)) {       // credit notes come off the items they credited
+      WHERE cn.date BETWEEN ? AND ? AND (? IS NULL OR cn.company_id=?) GROUP BY lower(ci.description), cn.currency`).all(from, to, co, co)) {       // credit notes come off the items they credited
     const k = r.d.toLowerCase() + '|' + r.c, it = byKey.get(k) || (byKey.set(k, { name: r.d, currency: r.c, qty: 0, amount: 0, invoices: 0 }), byKey.get(k)); it.qty -= r.q; it.amount -= r.a;
   }
   const items = [...byKey.values()].sort((a, b) => b.amount - a.amount).slice(0, 40).map(r => ({ ...r, saved: r.name.toLowerCase() in kinds, kind: kinds[r.name.toLowerCase()] || '' }));
-  res.json({ year, base, pnl, months, items, clients: Object.entries(clients).sort((a, b) => b[1] - a[1]).map(([name, amount]) => ({ name, amount })), aging, tax });
+  res.json({ year, from, to, base, pnl, months, items, clients: Object.entries(clients).sort((a, b) => b[1] - a[1]).map(([name, amount]) => ({ name, amount })), aging, tax });
 }));
 
 Object.assign(ctx, {

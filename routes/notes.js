@@ -14,6 +14,9 @@ function nextOccurrence(r) {                // anchored to the original start da
   while (addMonths(start, k * step) <= r.cur) k++;
   return addMonths(start, k * step);
 }
+// {month}, {last month} and {year} in a line become the date the invoice is for, so "Support, {month}" reads "Support, January 2027"
+const monthOf = d => new Date(d + 'T12:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const fill = (t, d) => String(t || '').replace(/\{month\}/gi, () => monthOf(d)).replace(/\{last month\}/gi, () => monthOf(addDays(d.slice(0, 8) + '01', -1))).replace(/\{year\}/gi, d.slice(0, 4));
 // Invoices waiting for their automatic email. They join this list in the same step that creates them, so a restart before the email goes out can't lose it.
 const setMailQueue = q => ctx.setSetting('mail_queue', JSON.stringify(q));
 async function drainMailQueue() {
@@ -31,26 +34,30 @@ async function drainMailQueue() {
 async function runRecurring() {
   if (recurringBusy) return 0;
   recurringBusy = true;
-  let made = 0;
+  let made = 0; const failed = [];
   try {
     const todayStr = today();
     for (const r of db.prepare('SELECT * FROM recurring WHERE active=1 AND next_date<=?').all(todayStr)) {
       if (ctx.stopping) break;
+      try {
       const dates = []; let cur = r.next_date;
       while (cur <= todayStr && dates.length < 600) { dates.push(cur); cur = nextOccurrence({ ...r, cur }); }
       const create = dates.slice(-3);                 // after a long outage only the most recent invoices are created
       const ids = db.transaction(() => {
         const out = create.map(d => createInvoice({ contact_id: r.contact_id, project_id: r.project_id, issue_date: d, due_date: addDays(d, r.terms_days ?? 30),
-          status: r.auto_send ? 'sent' : 'draft', recurring_id: r.id, items: [{ description: r.description, qty: 1, unit_price: r.amount }] }));
+          status: r.auto_send ? 'sent' : 'draft', recurring_id: r.id, po_number: r.po_number || '', notes: fill(r.notes, d),
+          items: r.items ? JSON.parse(r.items).map(i => ({ ...i, description: fill(i.description, d), details: fill(i.details, d) })) : [{ description: fill(r.description, d), qty: 1, unit_price: r.amount }] }));
         db.prepare('UPDATE recurring SET next_date=? WHERE id=?').run(cur, r.id);
         if (r.auto_send) setMailQueue([...ctx.readList('mail_queue'), ...out.map(id => ({ id, at: todayStr }))]);       // "send automatically" really emails the invoice
         return out;
       })();
       made += ids.length;
       if (dates.length > create.length) console.warn(`recurring #${r.id}: skipped ${dates.length - create.length} old invoices after downtime`);
+      } catch (e) { failed.push(`${r.description}: ${e.message}`); }      // one that cannot be made must not hold up the others
     }
     await drainMailQueue();
   } finally { recurringBusy = false; }
+  if (failed.length) throw bad('Could not create: ' + failed.join('; '));
   return made;
 }
 api.post('/recurring/run', wrap(async (req, res) => res.json({ created: await runRecurring() })));
@@ -132,10 +139,16 @@ function taskRows(co, f, limit = 300) {
 const leadSteps = co => { const t = today(); return db.prepare(`SELECT d.id, d.title, d.next_step, d.next_step_date, COALESCE(NULLIF(c.email,''), d.lead_email, '') AS email, COALESCE(NULLIF(c.phone,''), d.lead_phone, '') AS phone, COALESCE(c.name, d.lead_name, '') AS contact_name, COALESCE(NULLIF(c.company,''), d.lead_company, '') AS contact_company
   FROM deals d LEFT JOIN contacts c ON c.id=d.contact_id WHERE d.stage IN ('new','contacted','meeting','proposal') AND (d.next_step<>'' OR d.next_step_date<>'') AND (? IS NULL OR d.company_id IS NULL OR d.company_id=?)`).all(co, co)
   .map(({ id, title, next_step, next_step_date: due, ...x }) => ({ ...x, id: 'L' + id, lead: true, deal_id: id, text: next_step || 'Follow up', about: 'Lead: ' + title, href: '#/deal/' + id, due_date: due || '', done: 0, bucket: !due ? 'nodate' : due < t ? 'overdue' : due === t ? 'today' : due <= addDays(t, 7) ? 'week' : 'later' })); };
-const followRows = (co, soon) => [...taskRows(co, soon ? 'soon' : 'open', 400), ...leadSteps(co).filter(r => !soon || ['overdue', 'today', 'week'].includes(r.bucket))].sort((a, b) => !a.due_date - !b.due_date || String(a.due_date).localeCompare(String(b.due_date)));
+// a project's tasks are follow-ups too: the same list and the same count
+const projectSteps = co => ctx.dueTasks(co, 3650).map(r => ({ id: `T${r.project_id}:${r.id}`, task: true, project_id: r.project_id, text: r.title, about: `${r.project_name}, ${r.contact_company || r.contact_name}`, href: r.href, contact_name: r.contact_name, contact_company: r.contact_company, due_date: r.due_date, done: 0, bucket: r.bucket }));
+const doneTasks = co => db.prepare(`SELECT k.id, k.title, k.due_date, k.done_at, k.project_id, p.name AS project_name, c.name AS contact_name, c.company AS contact_company FROM project_tasks k JOIN projects p ON p.id=k.project_id JOIN contacts c ON c.id=p.contact_id
+  WHERE k.done=1 AND (? IS NULL OR c.company_id=?) ORDER BY k.done_at DESC, k.id DESC LIMIT 100`).all(co, co).map(r => ({ id: `T${r.project_id}:${r.id}`, task: true, project_id: r.project_id, text: r.title, about: `${r.project_name}, ${r.contact_company || r.contact_name}`, href: '#/project/' + r.project_id, contact_name: r.contact_name, contact_company: r.contact_company, due_date: r.due_date, done_at: r.done_at, done: 1, bucket: 'done' }));
+const byDue = (a, b) => !a.due_date - !b.due_date || String(a.due_date).localeCompare(String(b.due_date));
+const followRows = (co, soon) => [...taskRows(co, soon ? 'soon' : 'open', 400), ...leadSteps(co).filter(r => !soon || ['overdue', 'today', 'week'].includes(r.bucket))].sort(byDue);
 // follow-ups due today or late: the one count the sidebar badge and the dashboard both use
 const followupsDue = co => [...taskRows(co, 'open', 100000), ...leadSteps(co)].filter(r => r.bucket === 'overdue' || r.bucket === 'today').length;
-api.get('/tasks', wrap((req, res) => res.json({ today: today(), rows: req.query.f === 'done' ? taskRows(scope(req), 'done') : followRows(scope(req)) })));
+api.get('/tasks', wrap((req, res) => res.json({ today: today(), rows: req.query.f === 'done' ? [...taskRows(scope(req), 'done'), ...(can(authUser(req), 'projects') ? doneTasks(scope(req)) : [])].sort((a, b) => String(b.done_at || '').localeCompare(String(a.done_at || '')))
+  : [...followRows(scope(req)), ...(can(authUser(req), 'projects') ? projectSteps(scope(req)) : [])].sort(byDue) })));
 // small counts for the sidebar badges: follow-ups due or late, and overdue invoices (only for areas this person can see)
 api.get('/nav/badges', wrap((req, res) => {
   const u = authUser(req), out = {};

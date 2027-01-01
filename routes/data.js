@@ -135,6 +135,7 @@ api.post('/data/fresh', wrap(async (req, res) => {
     db.transaction(() => {
       for (const g of Object.keys(FRESH)) if (picked.has(g)) for (const sql of FRESH_SQL[g]) db.exec(sql);
       for (const [type, table] of Object.entries(FILE_OWNERS)) db.prepare(`DELETE FROM files WHERE owner_type=? AND owner_id NOT IN (SELECT id FROM ${table})`).run(type);
+      db.exec('DELETE FROM trash');                                                             // nor does anything wait in Recently deleted
       if (picked.has('money')) setSetting('mail_queue', '[]');                                  // nothing waiting to go out is sent for an invoice that is gone
       for (const [k, n, id] of nums) db.prepare(`UPDATE companies SET next_${k}_number=? WHERE id=?`).run(n, id);
       if (db.pragma('foreign_key_check').length) throw bad('Some records are linked in a way that could not be cleared, so nothing was changed.');

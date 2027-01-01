@@ -60,7 +60,7 @@ api.post('/prospects/:id/notes', wrap((req, res) => {
   if (!text) throw bad('Write a note first');
   db.prepare("INSERT INTO activities (prospect_id,type,text,date,by) VALUES (?,'note',?,?,?)").run(p.id, text, today(), actor.getStore()?.name || ''); res.json({ ok: true });
 }));
-api.delete('/prospects/:id', wrap((req, res) => { byId(req.params.id); db.prepare('DELETE FROM activities WHERE prospect_id=?').run(req.params.id); db.prepare('DELETE FROM prospects WHERE id=?').run(req.params.id); res.json({ ok: true }); }));
+api.delete('/prospects/:id', wrap((req, res) => { const p = byId(req.params.id); res.json({ ok: true, undo: ctx.trash('prospect', p.id, p.org_name || p.name || p.email, () => { db.prepare('DELETE FROM activities WHERE prospect_id=?').run(p.id); db.prepare('DELETE FROM prospects WHERE id=?').run(p.id); }) }); }));
 // ---- outreach ----
 const fill = (t, p, co, s) => String(t || '').replace(/\{(first_name|company|org|my_company|booking_link)\}/g, (_, k) => ({ first_name: p.first_name || 'there', company: p.org_name || '', org: p.org_name || '', my_company: co.from_name || co.name, booking_link: s.booking_url || '' }[k]));
 const DEFAULT_SUBJECT = 'IT support for {company}', DEFAULT_BODY = "Hi {first_name},\n\nI'm an IT consultant working with small and mid-sized firms on Microsoft 365 and Google Workspace administration, security and day-to-day support. If {company} could use an extra pair of hands, I'd be glad to talk it through.\n\nIf it's easier, you can pick a time that suits you here: {booking_link}\n\nBest,\n{my_company}";

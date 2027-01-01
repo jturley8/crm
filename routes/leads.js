@@ -155,8 +155,7 @@ api.post('/deals/:id/project', wrap((req, res) => {
 }));
 api.delete('/deals/:id', wrap((req, res) => {
   const row = dealById(req.params.id);
-  db.transaction(() => { db.prepare('DELETE FROM activities WHERE deal_id=?').run(row.id); db.prepare('DELETE FROM deals WHERE id=?').run(row.id); })();
-  res.json({ ok: true });
+  res.json({ ok: true, undo: ctx.trash('lead', row.id, row.title, () => { db.prepare('DELETE FROM activities WHERE deal_id=?').run(row.id); db.prepare('DELETE FROM deals WHERE id=?').run(row.id); }) });
 }));
 function linkDealQuote(dealId, quoteId) {      // a quote made from a lead is attached to it and moves it to Proposal
   const row = dealId && db.prepare('SELECT * FROM deals WHERE id=?').get(+dealId); if (!row) return;
