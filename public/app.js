@@ -419,7 +419,7 @@ const view = html => {
       return [base, ...(rs.length > 1 ? rs.map(r => `<option value="${esc(x.description + ' — ' + r.label)}" label="${esc(money(r.unit_price, cur()))}${star}"></option>`) : [])];
     }).join('');
     m.insertAdjacentHTML('beforeend', `<datalist id="itemList">${opts()}</datalist>`);
-    m.querySelectorAll('input.d').forEach(i => i.setAttribute('list', 'itemList'));
+    m.querySelectorAll('input.d:not(.hd)').forEach(i => i.setAttribute('list', 'itemList'));
     m.addEventListener('change', e => {                                                 // currency changed: offer that currency's rates
       if (e.target.id === 'f_cur' && $('#itemList')) $('#itemList').innerHTML = opts();
     }, { signal: viewAbort.signal });
@@ -429,7 +429,7 @@ const view = html => {
       if (n && +(x.show_rate ?? 1)) { const cur0 = n.value.trim(); if (!cur0.split('\n')[0].startsWith(r.label)) { n.value = cur0 ? r.label + '\n' + cur0 : r.label; n.dispatchEvent(new Event('input', { bubbles: true })); } }
     };
     m.addEventListener('change', e => {                                                 // picking a known item fills the price (and a rate, when it has them)
-      if (!e.target.matches('input.d')) return;
+      if (!e.target.matches('input.d:not(.hd)')) return;
       const v = e.target.value.trim().toLowerCase(), tr = e.target.closest('tr'), p = tr.querySelector('input.p');
       const hit = ITEMS.find(x => x.description.toLowerCase() === v);
       if (hit && hit.rates) { const rs = fits(hit); if (rs.length === 1) return useRate(tr, hit, rs[0]); if (rs.length > 1) return toast(`${hit.description} has ${rs.length} rates. Pick one from the list.`); }
@@ -1207,12 +1207,13 @@ const docTotalsJS = (items, dpct, damt, rate) => {
 };
 const readLineOpts = tr => { const d = parseDisc(tr.querySelector('.ld')?.value); return { disc_pct: d.pct, disc_amt: d.amt, notax: !!tr.querySelector('.tx') && !tr.querySelector('.tx').checked }; };
 // a line's note and discount stay out of the way until they are used: an empty box is hidden (style.css) and these two buttons bring it back
-const lineOpts = it => `<div class="lineopts"><input class="ld" value="${esc(discStr(it.disc_pct, it.disc_amt))}" placeholder="10% or 50" title="A discount on this line: an amount, or a percentage such as 10%" aria-label="Discount on this line (amount or %)"><span class="ldl muted">off this line</span><button type="button" class="linkb" data-reveal="n">+ Note</button><button type="button" class="linkb" data-reveal="ld">+ Discount</button><label class="lt"><input type="checkbox" class="tx" ${+it.notax ? '' : 'checked'}> Taxed</label></div>`;
+const lineOpts = it => `<div class="lineopts"><input class="ld" value="${esc(discStr(it.disc_pct, it.disc_amt))}" placeholder="10% or 50" title="A discount on this line: an amount, or a percentage such as 10%" aria-label="Discount on this line (amount or %)"><span class="ldl muted">off this line</span><button type="button" class="linkb" data-reveal="n">+ Note</button><button type="button" class="linkb" data-reveal="ld">+ Discount</button><button type="button" class="linkb" data-reveal="dt">+ Date</button><input type="date" class="dt${it.line_date ? ' open' : ''}" value="${esc(it.line_date || '')}" title="The date of this work. Your client sees a Date column when any line has one" aria-label="Date of this line"><button type="button" class="linkb" data-star title="Save this line to Products &amp; services">★ Save item</button><label class="lt"><input type="checkbox" class="tx" ${+it.notax ? '' : 'checked'}> Taxed</label></div>`;
 document.addEventListener('click', e => { const b = e.target.closest('[data-reveal]'); if (!b) return; const x = b.closest('td').querySelector('.' + b.dataset.reveal); x.classList.add('open'); x.focus(); });
 const totalsHtml = (t, rate, label, cur, L, dpct) => `${t.discount || rate ? `<div><span>Subtotal</span><span>${money(t.sub, cur, L)}</span></div>` : ''}${t.discount ? `<div><span>Discount${+dpct ? ` (${+dpct}%)` : ''}</span><span>−${money(t.discount, cur, L)}</span></div>` : ''}${rate ? `<div><span>${esc(label)} (${rate}%)</span><span>${money(t.tax, cur, L)}</span></div>` : ''}<div class="big"><span>Total</span><span>${money(t.total, cur, L)}</span></div>`;
 const discField = (d, kind) => `<div class="field docdisc"><label for="f_disc">Discount on the whole ${kind}</label><input id="f_disc" value="${esc(discStr(d.discount_pct, d.discount_amt))}" placeholder="None — or e.g. 10% or 50"></div>`;
 // a credit for everything on an invoice: its lines after their discounts, with any whole-invoice discount shared across them (a credit note has no discount of its own)
-const creditAll = inv => {
+const creditAll = inv0 => {
+  const inv = { ...inv0, items: inv0.items.filter(i => !i.kind) };      // headings are not credited
   const hasDisc = inv.discount || inv.items.some(i => +i.disc_pct || +i.disc_amt);
   if (!hasDisc) return inv.items.map(i => ({ description: i.description, details: i.details, qty: i.qty, unit_price: i.unit_price, notax: !!+i.notax }));
   const nets = inv.items.map(lineNetJS), sub = nets.reduce((a, b) => a + b, 0); let left = inv.discount || 0;
@@ -1223,6 +1224,36 @@ const creditAll = inv => {
 const lineNote = it => `<textarea data-fmt class="n\" rows="${Math.min(6, Math.max(2, String(it.details || '').split('\n').length))}" maxlength="2000" placeholder="What was done (your client sees this)" aria-label="Notes for this line">${esc(it.details || '')}</textarea>${lineOpts(it)}`;
 // a copy of a line goes straight below it, ready to edit. An expense is billed once, so a copy of its line is an ordinary one
 const dupLine = (items, i) => { const { expense_id, ...copy } = items[i]; void expense_id; items.splice(i + 1, 0, copy); };
+// one line of an invoice or quote being edited: an ordinary line, or a heading (kind 'head', or 'section' when its lines get a subtotal)
+const lineRow = (it, i, n, off) => {
+  const b = (at, sym, title, dis) => `<button type="button" class="btn sm ghost" ${at}="${i}" title="${title}" aria-label="${title}" ${dis ? 'disabled' : ''}>${sym}</button>`, what = it.kind ? 'heading' : 'line';
+  const acts = `<td class="lineact">${off ? '' : b('data-up', '↑', `Move this ${what} up`, !i) + b('data-down', '↓', `Move this ${what} down`, i === n - 1) + (it.kind ? '' : b('data-duprow', '⧉', 'Duplicate this line')) + b('data-rm', '✕', `Remove this ${what}`)}</td>`;
+  return it.kind ? `<tr class="hrow"><td colspan="3"><div class="hline"><input class="d hd" maxlength="200" value="${esc(it.description)}" placeholder="Heading, such as Support" aria-label="Heading"><label><input type="checkbox" class="sec" ${it.kind === 'section' ? 'checked' : ''}> Subtotal</label></div></td><td class="r a"></td>${acts}</tr>`
+    : `<tr data-exp="${it.expense_id || ''}"><td><input class="d" aria-label="Line description" value="${esc(it.description)}">${lineNote(it)}</td><td><input class="q" type="number" step="0.01" value="${it.qty}" aria-label="Quantity"></td><td><input class="p" value="${major(it.unit_price)}" aria-label="Unit price"></td><td class="r a"></td>${acts}</tr>`;
+};
+const readLines = () => [...document.querySelectorAll('#rows tr')].map(tr => tr.classList.contains('hrow') ? { kind: tr.querySelector('.sec').checked ? 'section' : 'head', description: tr.querySelector('.d').value, qty: 0, unit_price: 0 }
+  : { description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value), line_date: tr.querySelector('.dt').value, ...readLineOpts(tr), ...(+tr.dataset.exp ? { expense_id: +tr.dataset.exp } : {}) });
+// amounts down the right: each line's own, and beside a heading what its lines come to
+const lineAmounts = (items, cur, L) => document.querySelectorAll('#rows tr').forEach((tr, i) => {
+  let v = lineNetJS(items[i]); if (items[i].kind) { v = 0; for (let k = i + 1; k < items.length && !items[k].kind; k++) v += lineNetJS(items[k]); }
+  tr.querySelector('.a').textContent = items[i].kind === 'head' ? '' : money(v, cur, L);
+});
+const newLine = items => ({ description: '', details: '', qty: 1, unit_price: items.findLast(x => !x.kind)?.unit_price || 0 });
+// the buttons beside a line; true when one was used. sync() first, so nothing typed is lost
+function lineClick(t, sync, items, render) {
+  const d = t.dataset, go = d.up !== undefined ? -1 : d.down !== undefined ? 1 : 0;
+  if (go) { const i = +(d.up ?? d.down), j = i + go; sync(); const L = items(); [L[i], L[j]] = [L[j], L[i]]; render(); const at = document.querySelectorAll('#rows tr')[j], b = at?.querySelector(go < 0 ? '[data-up]' : '[data-down]'); (b?.disabled ? at.querySelector(go < 0 ? '[data-down]' : '[data-up]') : b)?.focus(); return true; }
+  if (d.duprow !== undefined) { const i = +d.duprow; sync(); dupLine(items(), i); render(); focusLine(i + 1); return true; }
+  if (d.rm !== undefined) { sync(); items().splice(+d.rm, 1); if (!items().length) items().push({ description: '', qty: 1, unit_price: 0 }); render(); return true; }
+  return false;
+}
+function addButtons(sync, items, render) {
+  $('#addrow') && ($('#addrow').onclick = () => { sync(); items().push(newLine(items())); render(); focusLine(items().length - 1); });
+  $('#addhead') && ($('#addhead').onclick = () => {      // above an empty last line, where there is one, so the heading has something under it
+    sync(); const L = items(), z = L.at(-1), i = z && !z.kind && !z.description && !z.details && !z.expense_id ? L.length - 1 : L.length;
+    L.splice(i, 0, { kind: 'section', description: '', qty: 0, unit_price: 0 }); if (i === L.length - 1) L.push(newLine(L)); render(); focusLine(i);
+  });
+}
 const focusLine = i => { const d = document.querySelectorAll('#rows .d')[i]; if (d) { d.focus(); d.setSelectionRange(d.value.length, d.value.length); } };
 const projShown = d => { try { return !!JSON.parse(coOf(d.company_id).invoice_layout || '{}').show_project; } catch { return false; } };      // a switch in each company's invoice layout
 const cOf0 = (list, id) => list.find(c => c.id == id);
@@ -1396,7 +1427,7 @@ async function invoiceEditor(id) {
     // the parts both screens share: money in, plan, credit notes, files and history
     const payList = !inv.payments?.length ? '<div class="muted">No payments yet</div>' : `<table><tbody>${inv.payments.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc({ credit: 'Credit applied', writeoff: 'Written off', stripe: 'card/bank' }[p.method] || p.method)}</td><td>${esc(p.method === 'stripe' ? 'via Stripe' : /^(manual|credit|writeoff|pay)-/.test(p.reference) ? '' : p.reference)}</td><td class="r">${money(p.amount, inv.currency, L)}</td><td class="r"><span class="link" data-delpay="${p.id}">✕</span></td></tr>`).join('')}</tbody></table>`;
     const planCard = `${(inv.plan || []).length > 1 ? `<h2>Payment plan</h2><div class="card">${inv.plan.map(p => `<div class="frow"><a href="#/invoice/${p.id}"><b>${esc(p.number)}</b></a><span class="muted">Part ${p.plan_part} of ${p.plan_parts} · dated ${esc(fdate(p.issue_date, L))}${p.id === inv.id ? ' · this invoice' : ''}</span><span class="grow"></span>${badge(p.status)} <b>${money(p.total, inv.currency, L)}</b></div>`).join('')}</div>` : ''}`, notesCredit = `${(inv.credit_notes || []).length ? `<h2>Credit notes</h2><div class="card">${inv.credit_notes.map(c => `<div class="frow"><a href="#/credit/${c.id}"><b>${esc(c.number)}</b></a><span class="muted">${esc(fdate(c.date, L))}${c.reason ? ' · ' + esc(c.reason) : ''}</span><span class="grow"></span><b>${money(c.total, inv.currency, L)}</b></div>`).join('')}${inv.balance < 0 ? `<p>The client has paid ${money(-inv.balance, inv.currency, L)} more than is now owed. <button class="btn sm" id="refund" data-cn="${inv.credit_notes.at(-1).id}">Record a refund</button></p>` : ''}</div>` : ''}`;
-    const history = `<ul class="timeline">${(inv.events || []).map(e => `<li>${esc({ created: 'Created', sent: 'Marked as sent', draft: 'Moved back to draft', emailed: 'Emailed', viewed: 'Viewed by client', payment: 'Payment', payment_removed: 'Payment removed', paid: 'Fully paid', closed: 'Closed (nothing left owed)', reopened: 'Reopened (balance due again)', auto_reminder: 'Automatic reminder', scheduled: 'Scheduled to send', unscheduled: 'Scheduled send cancelled', auto_sent: 'Sent on schedule', late_fee: 'Late fee added', expenses: 'Expenses added', terms: 'Client agreed to the terms', warning: '⚠ Warning', void: 'Voided', revised: 'Changed after sending', credit_applied: 'Client credit used', credit_removed: 'Client credit given back', written_off: 'Balance written off', writeoff_undone: 'Write-off undone', receipt: 'Receipt emailed', note: 'Note', edited_after_payment: 'Total changed after a payment', number_changed: 'Number changed' }[e.type] || e.type)}${e.detail ? ' — ' + esc(e.detail) : ''}${e.type === 'revised' && revOf(e) ? ` · <span class="link" data-rev="${revOf(e).id}">See the version before</span>` : ''}<br><small>${esc(new Date(e.at.replace(' ', 'T') + 'Z').toLocaleString())}${e.by ? ' · ' + esc(e.by) : ''}</small></li>`).join('') || '<li class="muted">No activity</li>'}</ul>`;
+    const history = `<ul class="timeline">${(inv.events || []).map(e => `<li>${esc({ created: 'Created', sent: 'Marked as sent', draft: 'Moved back to draft', emailed: 'Emailed', viewed: 'Viewed by client', payment: 'Payment', payment_removed: 'Payment removed', paid: 'Fully paid', closed: 'Closed (nothing left owed)', reopened: 'Reopened (balance due again)', auto_reminder: 'Automatic reminder', early_reminder: 'Reminder before the due date', scheduled: 'Scheduled to send', unscheduled: 'Scheduled send cancelled', auto_sent: 'Sent on schedule', late_fee: 'Late fee added', expenses: 'Expenses added', terms: 'Client agreed to the terms', warning: '⚠ Warning', void: 'Voided', revised: 'Changed after sending', credit_applied: 'Client credit used', credit_removed: 'Client credit given back', written_off: 'Balance written off', writeoff_undone: 'Write-off undone', receipt: 'Receipt emailed', note: 'Note', edited_after_payment: 'Total changed after a payment', number_changed: 'Number changed' }[e.type] || e.type)}${e.detail ? ' — ' + esc(e.detail) : ''}${e.type === 'revised' && revOf(e) ? ` · <span class="link" data-rev="${revOf(e).id}">See the version before</span>` : ''}<br><small>${esc(new Date(e.at.replace(' ', 'T') + 'Z').toLocaleString())}${e.by ? ' · ' + esc(e.by) : ''}</small></li>`).join('') || '<li class="muted">No activity</li>'}</ul>`;
     // a sent, paid or void invoice: the finished document as the client sees it, with money, history and private notes beside it
     const showDocument = () => {
       const ev = inv.events || [], day = t => esc(fdate(localDay(t), L)), seen = ev.find(x => x.type === 'viewed'), out = ev.find(x => x.type === 'emailed' && !/^reminder/.test(x.detail)) || ev.find(x => x.type === 'sent');
@@ -1434,9 +1465,10 @@ async function invoiceEditor(id) {
     view(`<div class="bar rechead"><h1 class="grow">${isNew ? 'New invoice' : esc(inv.number)} ${isNew ? '' : badge(inv.display_status)}</h1>${isNew || draft ? (isNew ? '' : '<button class="btn" id="preview">Preview</button>') + share + more + main : '<button class="btn" id="cancelEdit">Cancel</button><button class="btn primary" id="save">Save changes</button>'}</div>
     ${isNew || draft ? '' : `<div class="editnote">${(inv.events || []).some(x => x.type === 'viewed') ? 'Your client has already opened this invoice.' : 'This invoice has already gone out.'} Saving changes what they see, and the earlier version is kept in its history.</div>`}
     <div class="flowrow"><span class="muted">${isNew || draft ? esc(hint) : ''}</span>${sched ? ' <button class="btn sm" id="unsched">Cancel scheduled send</button>' : ''}</div>
-    <div class="card invhead"><div class="invgrid ${COS.length > 1 ? '' : 'wideclient'}">
+    <div class="card invhead"><div class="invgrid four ${COS.length > 1 ? '' : 'wideclient'}">
       ${COS.length > 1 ? `<div class="field"><label>From (your company)</label><select id="f_company" ${isNew ? '' : 'disabled'}>${COS.map(x => `<option value="${x.id}" ${x.id == inv.company_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : ''}<div class="field"><label>Client</label><select id="f_contact" title="${esc(clientLabel(cOf(inv.contact_id)))}" ${isNew ? '' : 'disabled'}>${contacts.filter(x => !+x.archived || x.id == inv.contact_id).map(x => `<option value="${x.id}" ${x.id == inv.contact_id ? 'selected' : ''}>${esc(clientLabel(x))}</option>`).join('')}</select></div>
       ${numField(inv, 'Invoice', COS.find(x => x.id == inv.company_id) || COS[0] || {}, isNew || inv.status === 'draft')}
+      <div class="field"><label>PO number (optional)</label><input id="f_po" maxlength="60" autocomplete="off" value="${esc(inv.po_number || '')}" title="Your client’s purchase order number. It prints on the invoice"></div>
       <div class="field"><label>Issue date</label><input id="f_issue" type="date" title="Your client sees dates as ${L === 'en-GB' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}" value="${inv.issue_date}"></div>
       <div class="field"><label>Due date</label><input id="f_due" type="date" value="${inv.due_date}"></div>
       <div class="field"><label>Project ${projShown(inv) ? '(client sees it)' : '(optional)'}</label><select id="f_project"><option value="">—</option>${projects.filter(p => p.contact_id == inv.contact_id).map(p => `<option value="${p.id}" ${p.id == inv.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div></div>
@@ -1448,8 +1480,8 @@ async function invoiceEditor(id) {
         ${locked ? '' : `<div class="field"><label>Deposit requested (${esc(inv.currency)}, optional)</label><input id="f_dep" inputmode="decimal" value="${inv.deposit ? major(inv.deposit) : ''}" placeholder="None"></div>`}
         ${coOf(inv.company_id).late_fee_on && !locked ? `<div class="field cb"><label><input type="checkbox" id="f_nolate" ${+inv.late_fee_off ? 'checked' : ''}> Don't add an automatic late fee to this invoice${+inv.late_fee_applied ? ' (already applied)' : ''}</label></div>` : ''}</div></details></div>
     <table class="items"><thead><tr><th>Description</th><th style="width:80px">Qty</th><th style="width:120px">Unit price</th><th class="r" style="width:120px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="rows">
-      ${inv.items.map((it, i) => `<tr data-i="${i}" data-exp="${it.expense_id || ''}"><td><input class="d" aria-label="Line description" value="${esc(it.description)}">${lineNote(it)}</td><td><input class="q" type="number" step="0.01" value="${it.qty}" aria-label="Quantity"></td><td><input class="p" value="${major(it.unit_price)}" aria-label="Unit price"></td><td class="r a"></td><td class="lineact"><button type="button" class="btn sm ghost" data-star title="Save this line to Products & services" aria-label="Save line to Products and services">★</button><button type="button" class="btn sm ghost" data-duprow="${i}" title="Duplicate this line" aria-label="Duplicate line">⧉</button><button type="button" class="btn sm ghost" data-rm="${i}" title="Remove this line" aria-label="Remove line">✕</button></td></tr>`).join('')}</tbody></table>
-    <p><button class="btn sm" id="addrow">+ Add line</button> ${!isNew && inv.status === 'draft' && can('expenses') ? '<button class="btn sm" id="addexp">+ Billable expenses</button>' : ''}</p>
+      ${inv.items.map((it, i) => lineRow(it, i, inv.items.length, false)).join('')}</tbody></table>
+    <p><button class="btn sm" id="addrow">+ Add line</button> <button class="btn sm" id="addhead">+ Heading</button> ${!isNew && inv.status === 'draft' && can('expenses') ? '<button class="btn sm" id="addexp">+ Billable expenses</button>' : ''}</p>
     <div class="docfoot"><div><div class="field"><label>Notes (shown on invoice)</label><textarea data-fmt id="f_notes">${esc(inv.notes)}</textarea></div>
       <div class="field internal"><label>Private notes <span class="muted">(only you see these)</span></label><textarea data-fmt id="f_inotes" placeholder="e.g. client disputes line 3, waiting on PO">${esc(inv.internal_notes || '')}</textarea></div></div>
       <div>${discField(inv, 'invoice')}<div class="totals" id="totals"></div></div></div>
@@ -1458,19 +1490,19 @@ async function invoiceEditor(id) {
     wire(); recalc();
     if (!voided) livePreview(() => ({ ...readForm(), id: isNew ? 0 : +id, contact_id: isNew ? +$('#f_contact').value : inv.contact_id, company_id: isNew ? +($('#f_company')?.value || inv.company_id) : inv.company_id }));
   };
-  const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value), ...readLineOpts(tr), ...(tr.dataset.exp ? { expense_id: +tr.dataset.exp } : {}) }));
-  const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: +($('#f_company')?.value || inv.company_id) } : {}), ...($('#f_num') && $('#f_num').value.trim() ? { number: $('#f_num').value.trim() } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, due_date: $('#f_due').value,
+  const readItems = readLines;
+  const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: +($('#f_company')?.value || inv.company_id) } : {}), ...($('#f_num') && $('#f_num').value.trim() ? { number: $('#f_num').value.trim() } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, due_date: $('#f_due').value, po_number: $('#f_po').value,
     tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, discount_pct: parseDisc($('#f_disc').value).pct, discount_amt: parseDisc($('#f_disc').value).amt, ...($('#f_dep') ? { deposit: toMinor($('#f_dep').value) } : {}), ...($('#f_nolate') ? { late_fee_off: $('#f_nolate').checked ? 1 : 0 } : {}), ...($('#f_fx') ? { fx_rate: +$('#f_fx').value || 1 } : {}), items: readItems() });
   const sync = () => { Object.assign(inv, readForm()); };
   function recalc() {
     const items = readItems(), cur = $('#f_cur').value, L = cOf(inv.contact_id).locale, rate = +$('#f_tax').value || 0, d = parseDisc($('#f_disc').value);
-    document.querySelectorAll('#rows tr').forEach((tr, i) => { tr.querySelector('.a').textContent = money(lineNetJS(items[i]), cur, L); });
+    lineAmounts(items, cur, L);
     document.querySelectorAll('#rows .lt').forEach(e => e.hidden = !rate);
     $('#totals').innerHTML = totalsHtml(docTotalsJS(items, d.pct, d.amt, rate), rate, $('#f_taxl').value, cur, L, d.pct);
   }
   async function save(send, quiet) {
     const body = readForm();
-    if (!body.items.some(i => i.description || i.unit_price)) { toast('Add at least one line', true); return false; }
+    if (!body.items.some(i => !i.kind && (i.description || i.unit_price))) { toast('Add at least one line', true); return false; }
     let iid = id;
     let r = {};
     if (isNew) { iid = (await post('/invoices', body)).id; } else r = await put('/invoices/' + id, body);
@@ -1493,7 +1525,7 @@ async function invoiceEditor(id) {
       const ids = v ? list.filter(e => v['e' + e.id]).map(e => e.id) : [];
       if (ids.length) { await save(false, true); await post(`/invoices/${id}/expenses`, { ids }); toast('Expenses added'); invoiceEditor(id); }
     }));
-    $('#addrow').onclick = () => { sync(); inv.items.push({ description: '', details: '', qty: 1, unit_price: inv.items.at(-1)?.unit_price || 0 }); render(); };
+    addButtons(sync, () => inv.items, render);
   }
   function wire() {
     const m = $('#main');
@@ -1502,8 +1534,7 @@ async function invoiceEditor(id) {
     if ($('#rows')) wireForm();
     m.onclick = guard(async e => {
       const t = e.target;
-      if (t.dataset.duprow !== undefined) { const i = +t.dataset.duprow; sync(); dupLine(inv.items, i); render(); focusLine(i + 1); return; }
-      if (t.dataset.rm !== undefined) { sync(); inv.items.splice(+t.dataset.rm, 1); if (!inv.items.length) inv.items.push({ description: '', qty: 1, unit_price: 0 }); render(); }
+      if (lineClick(t, sync, () => inv.items, render)) return;
       if (t.dataset.delpay) { await del('/payments/' + t.dataset.delpay); invoiceEditor(id); }
       document.querySelectorAll('details.menu[open]').forEach(d => { if (!(d.contains(t) && t.closest('summary'))) d.open = false; });
     });
@@ -1541,7 +1572,7 @@ async function invoiceEditor(id) {
     $('#useCredit') && ($('#useCredit').onclick = guard(async () => { const r = await post(`/invoices/${id}/apply-credit`); toast(`${money(r.applied, inv.currency, inv.locale)} of credit applied`); invoiceEditor(id); }));
     $('#main').querySelectorAll('[data-rev]').forEach(el => el.onclick = guard(async () => {
       const r = await get(`/invoices/${id}/revisions/${el.dataset.rev}`), v = r.snapshot, L = cOf(inv.contact_id)?.locale, m = x => money(x, v.currency, L);
-      await modal('Before the change on ' + new Date(r.at.replace(' ', 'T') + 'Z').toLocaleString(), [{ type: 'note', html: `<table class="revtab"><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Price</th></tr></thead><tbody>${v.items.map(it => `<tr><td>${esc(it.description)}${it.details ? `<br><small class="muted">${esc(RT.plain(it.details))}</small>` : ''}</td><td class="r">${+it.qty}</td><td class="r">${m(it.unit_price)}</td></tr>`).join('')}</tbody></table>
+      await modal('Before the change on ' + new Date(r.at.replace(' ', 'T') + 'Z').toLocaleString(), [{ type: 'note', html: `<table class="revtab"><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Price</th></tr></thead><tbody>${v.items.map(it => it.kind ? `<tr><td colspan="3"><b>${esc(it.description)}</b></td></tr>` : `<tr><td>${it.line_date ? `<span class="muted">${esc(fdate(it.line_date, L))}</span> ` : ''}${esc(it.description)}${it.details ? `<br><small class="muted">${esc(RT.plain(it.details))}</small>` : ''}</td><td class="r">${+it.qty}</td><td class="r">${m(it.unit_price)}</td></tr>`).join('')}</tbody></table>
         <p>Total <b>${m(r.total_before)}</b> → now <b>${m(r.total_after)}</b>${v.due_date ? ` · due ${esc(fdate(v.due_date, L))}` : ''}${+v.tax_rate ? ` · ${esc(v.tax_label)} ${+v.tax_rate}%` : ''}</p>${r.by ? `<p class="muted">Changed by ${esc(r.by)}</p>` : ''}` }], {}, { submit: 'Close' });
     }));
     $('#writeOff') && ($('#writeOff').onclick = guard(async () => { document.querySelector('details.menu[open]')?.removeAttribute('open');
@@ -1673,8 +1704,8 @@ async function quoteEditor(id) {
       <div class="field"><label>Project ${projShown(q) ? '(client sees it)' : '(optional)'}</label><select id="f_project"><option value="">—</option>${projects.filter(p => p.contact_id == q.contact_id).map(p => `<option value="${p.id}" ${p.id == q.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div></div>
       <details class="invmore"><summary>Currency and tax <span class="muted">· ${esc(q.currency)} · ${+q.tax_rate ? `${esc(q.tax_label || 'Tax')} ${+q.tax_rate}%` : 'no tax'}</span></summary><div class="invgrid"><div class="field"><label>Currency</label><select id="f_cur">${CURRENCIES.map(x => `<option ${x === q.currency ? 'selected' : ''}>${x}</option>`).join('')}</select></div><div class="field"><label>Tax label</label><input id="f_taxl" list="dl_taxl" autocomplete="off" value="${esc(q.tax_label)}"><datalist id="dl_taxl">${listOf('tax_labels').map(x => `<option value="${esc(x)}">`).join('')}</datalist></div><div class="field"><label>Tax rate %</label><input id="f_tax" type="number" step="0.01" value="${q.tax_rate}"></div></div></details></div>
     <table class="items"><thead><tr><th>Description</th><th style="width:80px">Qty</th><th style="width:120px">Unit price</th><th class="r" style="width:120px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="rows">
-      ${q.items.map((it, i) => `<tr><td><input class="d" aria-label="Line description" value="${esc(it.description)}">${lineNote(it)}</td><td><input class="q" type="number" step="0.01" value="${it.qty}" aria-label="Quantity"></td><td><input class="p" value="${major(it.unit_price)}" aria-label="Unit price"></td><td class="r a"></td><td class="lineact"><button type="button" class="btn sm ghost" data-star title="Save this line to Products & services" aria-label="Save line to Products and services">★</button>${frozen ? '' : `<button type="button" class="btn sm ghost" data-duprow="${i}" title="Duplicate this line" aria-label="Duplicate line">⧉</button>`}<button type="button" class="btn sm ghost" data-rm="${i}" title="Remove this line" aria-label="Remove line">✕</button></td></tr>`).join('')}</tbody></table>
-    ${frozen ? '' : '<p><button class="btn sm" id="addrow">+ Add line</button></p>'}
+      ${q.items.map((it, i) => lineRow(it, i, q.items.length, frozen)).join('')}</tbody></table>
+    ${frozen ? '' : '<p><button class="btn sm" id="addrow">+ Add line</button> <button class="btn sm" id="addhead">+ Heading</button></p>'}
     <div class="docfoot"><div><div class="field"><label>Notes / scope (shown on the quote)</label><textarea data-fmt id="f_notes">${esc(q.notes)}</textarea></div>
       <div class="field internal"><label>Private notes <span class="muted">(only you see these)</span></label><textarea data-fmt id="f_inotes" placeholder="e.g. they also asked about backups">${esc(q.internal_notes || '')}</textarea></div></div>
       <div>${discField(q, 'quote')}<div class="totals" id="totals"></div></div></div>
@@ -1683,19 +1714,19 @@ async function quoteEditor(id) {
     if (frozen) document.querySelectorAll('#rows input,#rows textarea,#f_disc,#f_project,#f_cur,#f_issue,#f_until,#f_taxl,#f_tax,#f_notes').forEach(el => el.disabled = true);
     wire(); recalc();
   };
-  const readItems = () => [...document.querySelectorAll('#rows tr')].map(tr => ({ description: tr.querySelector('.d').value, qty: +tr.querySelector('.q').value || 0, details: tr.querySelector('.n').value, unit_price: toMinor(tr.querySelector('.p').value), ...readLineOpts(tr) }));
+  const readItems = readLines;
   const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: q.company_id } : {}), ...($('#f_num') && $('#f_num').value.trim() ? { number: $('#f_num').value.trim() } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, valid_until: $('#f_until').value,
     tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, discount_pct: parseDisc($('#f_disc').value).pct, discount_amt: parseDisc($('#f_disc').value).amt, items: readItems(), ...(isNew && qs().get('deal') ? { deal_id: +qs().get('deal') } : {}) });
   const sync = () => Object.assign(q, readForm());
   function recalc() {
     const items = readItems(), L = cOf(q.contact_id).locale, cur = $('#f_cur').value, rate = +$('#f_tax').value || 0, d = parseDisc($('#f_disc').value);
-    document.querySelectorAll('#rows tr').forEach((tr, i) => { tr.querySelector('.a').textContent = money(lineNetJS(items[i]), cur, L); });
+    lineAmounts(items, cur, L);
     document.querySelectorAll('#rows .lt').forEach(e => e.hidden = !rate);
     $('#totals').innerHTML = totalsHtml(docTotalsJS(items, d.pct, d.amt, rate), rate, $('#f_taxl').value, cur, L, d.pct);
   }
   async function save(send, quiet) {
     const body = readForm();
-    if (!body.items.some(i => i.description || i.unit_price)) { toast('Add at least one line', true); return false; }
+    if (!body.items.some(i => !i.kind && (i.description || i.unit_price))) { toast('Add at least one line', true); return false; }
     if (isNew) { const r = await post('/quotes', body); toast('Quote created'); location.hash = '#/quote/' + r.id + (send === true ? '?send=1' : send === 'preview' ? '?preview=1' : ''); return true; }
     await put('/quotes/' + id, body); if (quiet) return true; toast('Saved'); quoteEditor(id); return true;
   }
@@ -1707,8 +1738,8 @@ async function quoteEditor(id) {
     const m = $('#main');
     m.oninput = recalc;
     $('#f_contact').onchange = () => { sync(); const c = cOf(q.contact_id), co = coOf(c.company_id), t = taxDefaults(c, co); Object.assign(q, { company_id: co.id, project_id: null, currency: c.currency, tax_label: t.label, tax_rate: t.rate }); render(); };
-    $('#addrow') && ($('#addrow').onclick = () => { sync(); q.items.push({ description: '', details: '', qty: 1, unit_price: q.items.at(-1)?.unit_price || 0 }); render(); });
-    m.onclick = e => { const t = e.target; if (t.dataset.duprow !== undefined && !frozen) { const i = +t.dataset.duprow; sync(); dupLine(q.items, i); render(); focusLine(i + 1); return; } if (t.dataset.rm !== undefined && !frozen) { sync(); q.items.splice(+t.dataset.rm, 1); if (!q.items.length) q.items.push({ description: '', qty: 1, unit_price: 0 }); render(); } document.querySelectorAll('details.menu[open]').forEach(d => { if (!(d.contains(t) && t.closest('summary'))) d.open = false; }); };
+    addButtons(sync, () => q.items, render);
+    m.onclick = e => { const t = e.target; if (!frozen && lineClick(t, sync, () => q.items, render)) return; document.querySelectorAll('details.menu[open]').forEach(d => { if (!(d.contains(t) && t.closest('summary'))) d.open = false; }); };
     $('#save') && ($('#save').onclick = guard(() => save(false)));
     $('#saveSend') && ($('#saveSend').onclick = guard(() => save(true)));
     $('#sendQuote') && ($('#sendQuote').onclick = guard(sendFlow));
@@ -2563,9 +2594,9 @@ async function companyView(id, tab) {
   </section>
   <section class="sset" id="c-email" role="tabpanel" aria-labelledby="t-email" ${coTab === 'email' ? '' : 'hidden'}><h2>Email</h2><p class="muted sd">This company\'s mailbox, the messages it sends and the alerts it gets.</p>
     ${isNew || !ME.is_admin ? '' : '<div id="cmail"></div>'}
-    <div class="card"><h3>Email templates</h3><p class="muted">Used by "Email invoice" and "Send reminder". Placeholders: {number} {first_name} {amount} {due} {link} {company}. Leave blank for the defaults.</p>${F('email_subject', 'Invoice email subject')}${F('email_body', 'Invoice email message', 'textarea')}${F('reminder_subject', 'Reminder subject')}${F('reminder_body', 'Reminder message', 'textarea')}</div>
+    <div class="card"><h3>Email templates</h3><p class="muted">Used by "Email invoice" and "Send reminder". Placeholders: {number} {first_name} {amount} {due} {link} {company}. Leave blank for the defaults.</p>${F('email_subject', 'Invoice email subject')}${F('email_body', 'Invoice email message', 'textarea')}${F('upcoming_subject', 'Before-due reminder subject')}${F('upcoming_body', 'Before-due reminder message', 'textarea')}${F('reminder_subject', 'Late reminder subject')}${F('reminder_body', 'Late reminder message', 'textarea')}</div>
     <div class="card"><h3>Email style</h3><p class="muted">Invoices, reminders and quotes go out as a clean branded email with a button to view and pay, and your logo when this site has a public https:// address. A plain-text copy is always included for mail apps that need it.</p><div class="field"><label><input type="checkbox" data-k="email_html" ${c.email_html == null || +c.email_html ? 'checked' : ''}> Send styled HTML emails</label></div></div>
-    <div class="card"><h3>Automatic overdue reminders</h3><p class="muted">Emails the client (with the PDF attached) when an invoice is overdue by each number of days below. Sent during business hours only, at most one reminder every 3 days. Needs email (SMTP) set up on the server.</p><div class="field"><label><input type="checkbox" data-k="reminders_on" ${+c.reminders_on ? 'checked' : ''}> Send reminders automatically</label></div>${F('reminder_days', 'Days overdue (comma-separated)')}</div>
+    <div class="card"><h3>Automatic reminders</h3><p class="muted">Emails the client (with the PDF attached) before an invoice is due, and again once it is late. Sent during business hours only, at most one every 3 days. Needs email set up.</p><div class="field"><label for="f_rb">Before the due date</label><select id="f_rb" data-k="remind_before">${[0, 1, 2, 3, 5, 7, 10, 14].concat([0, 1, 2, 3, 5, 7, 10, 14].includes(+c.remind_before || 0) ? [] : [+c.remind_before]).map(n => `<option value="${n}" ${n === (+c.remind_before || 0) ? 'selected' : ''}>${n ? `${n} day${n === 1 ? '' : 's'} before` : 'Don’t send one'}</option>`).join('')}</select></div><div class="field"><label><input type="checkbox" data-k="reminders_on" ${+c.reminders_on ? 'checked' : ''}> Send reminders automatically when an invoice is late</label></div>${F('reminder_days', 'Days overdue (comma-separated)')}</div>
     <div class="card"><h3>Payment receipts</h3><div class="field"><label><input type="checkbox" data-k="receipts_on" ${+c.receipts_on ? 'checked' : ''}> Email the client a thank-you receipt when they pay</label></div><p class="muted">Sent automatically for online payments. When you record a payment yourself, you can choose each time.</p></div>
     <div class="card"><h3>Email me when…</h3><p class="muted">Alerts go to this company's email address above. Needs email set up in Settings.</p><div class="field"><label><input type="checkbox" data-k="notify_paid" ${+c.notify_paid ? 'checked' : ''}> A client pays online</label></div><div class="field"><label><input type="checkbox" data-k="notify_viewed" ${+c.notify_viewed ? 'checked' : ''}> A client first opens an invoice</label></div></div>
   </section>

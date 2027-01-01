@@ -372,6 +372,44 @@ describe('automatic reminders', () => {
   });
 });
 
+describe('reminder before the due date', () => {
+  test('off by default; goes once, in its own words, and does not use up a late reminder', async () => {
+    const D = new (require('better-sqlite3'))(require('node:path').join(T.dir, 'crm.db'));
+    const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), ev = async (id, t) => (await inv(id)).events.filter(e => e.type === t).length;
+    const old = async over => { const id = await mkInvoice({ issue_date: day(-20), due_date: day(2), status: 'sent', ...over }); D.prepare("UPDATE invoice_events SET at=datetime('now','-10 days') WHERE invoice_id=?").run(id); return id; };
+    const soon = await old(), later = await old({ due_date: day(9) }), draft = await old({ status: 'draft' }), paid = await old(), paused = await old(), fresh = await mkInvoice({ issue_date: day(-1), due_date: day(2), status: 'sent' });
+    await api.post(`/invoices/${paid}/payments`, { amount: (await inv(paid)).total }); await api.put('/invoices/' + paused, { reminders_paused: 1 });
+    await api.post('/reminders/run'); assert.equal(await ev(soon, 'early_reminder'), 0, 'off until chosen');
+    assert.equal((await api.put('/companies/1', { remind_before: 99 })).status, 400); await api.put('/companies/1', { remind_before: 3 });
+    const before = T.smtp.messages.length; await api.post('/reminders/run');
+    assert.equal(await ev(soon, 'early_reminder'), 1); assert.equal(await ev(soon, 'auto_reminder'), 0);
+    for (const id of [later, draft, paid, paused, fresh]) assert.equal(await ev(id, 'early_reminder'), 0, 'invoice ' + id);
+    const m = T.smtp.messages.slice(before); assert.ok(m.some(x => /is due on/.test(x.raw)) && !m.some(x => /was due on/.test(x.raw)));
+    D.prepare("UPDATE invoice_events SET at=datetime('now','-5 days') WHERE invoice_id=?").run(soon);
+    await api.post('/reminders/run'); assert.equal(await ev(soon, 'early_reminder'), 1, 'once per invoice');
+    await api.put('/companies/1', { remind_before: 0 }); D.close();
+  });
+});
+
+describe('line dates, headings and PO number', () => {
+  const items = [{ kind: 'section', description: 'Support', qty: 9, unit_price: 99999 }, { description: 'Reset MFA', qty: 1, unit_price: 15000, line_date: '2026-12-02' }, { kind: 'head', description: 'Projects' }, { description: 'Move', qty: 2, unit_price: 20000 }];
+  test('headings are worth nothing, survive saving and copying, and stay out of exports and reports', async () => {
+    const id = await mkInvoice({ items, po_number: 'PO-77', tax_rate: 0, status: 'sent', issue_date: '2031-02-03', due_date: '2031-03-03' }); let d = await inv(id);
+    assert.equal(d.total, 55000); assert.equal(d.po_number, 'PO-77'); assert.deepEqual(d.items.map(i => i.kind), ['section', '', 'head', '']); assert.equal(d.items[1].line_date, '2026-12-02');
+    const html = await (await fetch(`${T.base}/pay/${d.token}`)).text(); assert.match(html, /Support subtotal/); assert.ok(!/Projects subtotal/.test(html)); assert.match(html, /PO-77/); assert.match(html, /<th>Date<\/th>/);
+    const csv = await (await T.raw('GET', '/api/accounting/export?format=xero&from=2031-02-01&to=2031-02-28')).text(); assert.match(csv, /Reset MFA/); assert.ok(!/Support|Projects/.test(csv), csv);
+    assert.ok(!(await api.get('/reports?year=2031')).data.items.some(i => /Support|Projects/.test(i.name)));
+    const copy = await inv((await api.post(`/invoices/${id}/duplicate`)).data.id); assert.equal(copy.total, 55000); assert.equal(copy.items[0].kind, 'section'); assert.equal(copy.items[1].line_date, '', 'old dates are not copied'); assert.equal(copy.po_number, '');
+    assert.equal((await api.put('/invoices/' + id, { items })).data.revised, false, 'the same lines are not a change');
+    assert.ok((await api.put('/invoices/' + id, { po_number: 'PO-78' })).data.revised, 'a new PO number on a sent invoice is recorded');
+    assert.equal((await api.post('/invoices', { contact_id: US, items: [{ description: 'x', line_date: 'soon' }] })).status, 400);
+  });
+  test('a quote keeps them, and passes them to its invoice', async () => {
+    const q = (await api.post('/quotes', { contact_id: US, items, tax_rate: 0 })).data.id, r = (await api.post(`/quotes/${q}/convert`, {})).data, d = await inv(r.id || r.invoice_id || r.ids[0]);
+    assert.equal(d.total, 55000); assert.deepEqual(d.items.map(i => i.kind), ['section', '', 'head', '']); assert.equal(d.items[1].line_date, '2026-12-02');
+  });
+});
+
 describe('recurring invoices', () => {
   const lastDay = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
   test('anchored to the start day (no month-end drift), capped catch-up, emails when auto-send', async () => {

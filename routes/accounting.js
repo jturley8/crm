@@ -48,7 +48,7 @@ function build(q) {
     return { name: `payments-${from || 'start'}-to-${to}.csv`, body: csv(PAY, rows), count: rows.length };
   }
   for (const inv of invs) {
-    const c = contactOf(inv.contact_id), items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(inv.id);
+    const c = contactOf(inv.contact_id), items = db.prepare("SELECT * FROM invoice_items WHERE invoice_id=? AND kind='' ORDER BY sort,id").all(inv.id);
     const lines = exportLines(inv, items).filter(l => l.net !== 0 || items.length === 1);
     const project = inv.project_id ? db.prepare('SELECT name FROM projects WHERE id=?').get(inv.project_id)?.name || '' : '';
     for (const l of lines) {

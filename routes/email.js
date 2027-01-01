@@ -9,6 +9,8 @@ const {
 const TPL = {
   invoice_subject: 'Invoice {number} from {company}',
   invoice_body: 'Hi {first_name},\n\nHere is invoice {number} for {amount}, due {due}. The PDF is attached, and you can view it or pay online at the link below.\n\n{link}\n\nThank you,\n{company}',
+  upcoming_subject: 'Invoice {number} is due on {due}',
+  upcoming_body: 'Hi {first_name},\n\nJust a note that invoice {number} for {amount} is due on {due}. If you have already paid, thank you, and please ignore this note.\n\n{link}\n\nThank you,\n{company}',
   reminder_subject: 'Reminder: invoice {number} from {company}',
   reminder_body: 'Hi {first_name},\n\nA quick reminder that invoice {number} for {amount} was due on {due}. If you have already paid, thank you, and please ignore this note.\n\n{link}\n\nThank you,\n{company}',
 };
@@ -60,10 +62,10 @@ function recoverMail() {                       // once, when the server starts
     const auto = !!inv.send_on;
     db.transaction(() => {
       if (auto) db.prepare("UPDATE invoices SET send_on='', send_mail='' WHERE id=?").run(id);
-      logEvent(id, 'warning', kind === 'reminder' ? 'Auto reminder interrupted: the server stopped while it was being sent, so it may or may not have gone out.'
+      logEvent(id, 'warning', kind !== 'invoice' ? 'Auto reminder interrupted: the server stopped while it was being sent, so it may or may not have gone out.'
         : 'Email interrupted: the server stopped while this invoice was being sent, so it may or may not have gone out. Check your Sent folder, then send it again if needed.');
     })();
-    if (kind !== 'reminder') ctx.notifyOwner(getCompany(inv.company_id), `Please check: was ${inv.number} emailed?`, `The CRM stopped while invoice ${inv.number} for ${inv.contact_company || inv.contact_name} was being emailed, so it may or may not have gone out.\n\nIt has not been sent again. Check your Sent folder, then send it from the invoice if needed:\n${cfg.BASE_URL}/#/invoice/${id}`);
+    if (kind === 'invoice') ctx.notifyOwner(getCompany(inv.company_id), `Please check: was ${inv.number} emailed?`, `The CRM stopped while invoice ${inv.number} for ${inv.contact_company || inv.contact_name} was being emailed, so it may or may not have gone out.\n\nIt has not been sent again. Check your Sent folder, then send it from the invoice if needed:\n${cfg.BASE_URL}/#/invoice/${id}`);
   }
   ctx.setMailQueue(ctx.readList('mail_queue').filter(q => !cut.some(c => c.id === q.id)));
   noteSending(); return cut.length;
@@ -80,7 +82,7 @@ async function sendInvoiceEmail(inv, { to, subject, body, kind = 'invoice' }) {
     });
   } catch (e) { sending.delete(inv.id); noteSending(); throw bad('Email could not be sent. ' + explainMailError(e), 502); }
   db.transaction(() => {                       // all or nothing; if this can't be saved the note stays, so the invoice isn't emailed a second time
-  logEvent(inv.id, 'emailed', `${kind} to ${to.join(', ')}`);
+  logEvent(inv.id, 'emailed', `${kind === 'upcoming' ? 'reminder before the due date' : kind} to ${to.join(', ')}`);
   logSentEmail({ contact_id: inv.contact_id, to, subject: subj, text: txt, attach: `${inv.number}.pdf` });
   if (kind === 'invoice' && inv.status === 'draft') { db.prepare("UPDATE invoices SET status='sent', send_on='', send_mail='' WHERE id=?").run(inv.id); logEvent(inv.id, 'sent'); }
   ctx.setSetting('mail_sending', JSON.stringify([...sending].filter(([id]) => id !== inv.id).map(([id, k]) => ({ id, kind: k }))));
@@ -147,13 +149,30 @@ async function runScheduledSends(force = false) {
 
 // ---------- automatic overdue reminders ----------
 let remindersBusy = false;
+// one friendly note a few days before an invoice is due. Once per invoice, and never within 3 days of another email about it
+async function remindEarly(co) {
+  let sent = 0;
+  for (const inv of listInvoices("WHERE i.company_id=? AND i.status='sent' AND i.reminders_paused=0 AND i.due_date>=? AND i.due_date<=?", co.id, today(), ctx.addDays(today(), +co.remind_before))) {
+    if (ctx.stopping) break;
+    if (inv.balance <= 0 || sending.has(inv.id)) continue;
+    if (db.prepare("SELECT 1 FROM invoice_events WHERE invoice_id=? AND (type='early_reminder' OR (type IN ('created','emailed','sent','auto_reminder') AND at > datetime('now','-3 days')) OR (type='warning' AND detail LIKE 'Early reminder%' AND at > datetime('now','-1 day')))").get(inv.id)) continue;
+    const to = db.prepare('SELECT email FROM contacts WHERE id=?').get(inv.contact_id).email;
+    if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) continue;
+    const left = Math.round((Date.parse(inv.due_date) - Date.parse(today())) / 864e5);
+    try { await sendInvoiceEmail(inv, { to: [to], kind: 'upcoming' }); logEvent(inv.id, 'early_reminder', `sent to ${to} (${left ? `${left} day${left === 1 ? '' : 's'} before it is due` : 'due today'})`); sent++; }
+    catch (e) { logEvent(inv.id, 'warning', 'Early reminder failed: ' + e.message); }
+  }
+  return sent;
+}
 async function runReminders(force = false) {       // force = the user pressed "run now": skip the business-hours check
   if (!mailAvailable() || remindersBusy) return 0;
   const h = hourNow();
   if (!force && (h < 8 || h >= 18)) return 0;                       // only during business hours (business timezone)
   remindersBusy = true; let sent = 0;
   try {
-    for (const co of db.prepare('SELECT * FROM companies WHERE reminders_on=1').all().filter(c => mailOk(c.id))) {
+    for (const co of db.prepare('SELECT * FROM companies WHERE reminders_on=1 OR remind_before>0').all().filter(c => mailOk(c.id))) {
+      if (+co.remind_before > 0) sent += await remindEarly(co);
+      if (!+co.reminders_on) continue;
       const days = String(co.reminder_days || '').split(',').map(Number).filter(n => n >= 0);
       if (!days.length) continue;
       for (const inv of listInvoices("WHERE i.company_id=? AND i.status='sent' AND i.reminders_paused=0", co.id)) {
@@ -220,8 +239,8 @@ api.get('/item-suggestions', wrap((req, res) => {
   const add = (d, p, source, extra) => { const k = String(d).trim().toLowerCase(); if (k && !out.has(k)) out.set(k, { description: String(d).trim(), unit_price: p, source, ...extra }); };
   for (const r of db.prepare('SELECT description, unit_price, rates, show_rate FROM catalog_items WHERE active=1 ORDER BY description').all()) add(r.description, r.unit_price, 'saved', ratesOf(r).length ? { rates: ratesOf(r), show_rate: r.show_rate } : undefined);
   const hist = `SELECT description, unit_price, COUNT(*) n, MAX(id) last FROM (
-      SELECT ii.id, ii.description, ii.unit_price, i.contact_id FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.status<>'void'
-      UNION ALL SELECT qi.id+1000000000, qi.description, qi.unit_price, q.contact_id FROM quote_items qi JOIN quotes q ON q.id=qi.quote_id) WHERE description<>''`;
+      SELECT ii.id, ii.description, ii.unit_price, i.contact_id FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE ii.kind='' AND i.status<>'void'
+      UNION ALL SELECT qi.id+1000000000, qi.description, qi.unit_price, q.contact_id FROM quote_items qi JOIN quotes q ON q.id=qi.quote_id WHERE qi.kind='') WHERE description<>''`;
   if (cid) for (const r of db.prepare(`${hist} AND contact_id=? GROUP BY lower(description) ORDER BY last DESC LIMIT 100`).all(cid)) add(r.description, r.unit_price, 'client');
   for (const r of db.prepare(`${hist} GROUP BY lower(description) ORDER BY n DESC, last DESC LIMIT 200`).all()) add(r.description, r.unit_price, 'history');
   res.json([...out.values()].slice(0, 300));

@@ -30,8 +30,8 @@ function nextQuoteNumber(companyId) {
 }
 function setQuoteItems(quoteId, items) {
   db.prepare('DELETE FROM quote_items WHERE quote_id=?').run(quoteId);
-  const ins = db.prepare('INSERT INTO quote_items (quote_id,description,qty,unit_price,sort,details,disc_pct,disc_amt,notax) VALUES (?,?,?,?,?,?,?,?,?)');
-  items.forEach((it, i) => ins.run(quoteId, it.description, it.qty, Math.round(it.unit_price), i, it.details || '', +it.disc_pct || 0, Math.round(+it.disc_amt || 0), it.notax ? 1 : 0));
+  const ins = db.prepare('INSERT INTO quote_items (quote_id,description,qty,unit_price,sort,details,disc_pct,disc_amt,notax,line_date,kind) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+  items.forEach((it, i) => ins.run(quoteId, it.description, it.qty, Math.round(it.unit_price), i, it.details || '', +it.disc_pct || 0, Math.round(+it.disc_amt || 0), it.notax ? 1 : 0, it.line_date || '', it.kind || ''));
 }
 const QUOTE_FIELDS = { project_id: S.fk('projects', true), currency: S.enm(...CURRENCIES), issue_date: S.date(), valid_until: S.date(), tax_rate: S.num(0, 100), tax_label: S.str(40), notes: S.str(5000), internal_notes: S.str(5000), number: S.str(40, true), discount_pct: S.num(0, 100), discount_amt: S.int(0, 1e12) };
 const createQuote = db.transaction(d => {
@@ -113,7 +113,7 @@ const planParts = (sub, plan) => {            // splits a quote's subtotal into 
   throw bad('Unknown payment plan');
 };
 function convertQuote(q, { create_project = false, plan = null } = {}) {
-  const items = db.prepare('SELECT description,details,qty,unit_price,disc_pct,disc_amt,notax FROM quote_items WHERE quote_id=? ORDER BY sort,id').all(q.id);
+  const items = db.prepare('SELECT description,details,qty,unit_price,disc_pct,disc_amt,notax,line_date,kind FROM quote_items WHERE quote_id=? ORDER BY sort,id').all(q.id);
   const sub = q.net;              // after line and quote discounts, before tax
   const parts = planParts(sub, plan);
   return db.transaction(() => {
@@ -126,7 +126,7 @@ function convertQuote(q, { create_project = false, plan = null } = {}) {
     const ids = [];
     if (!parts) ids.push(createInvoice({ ...base, discount_pct: q.discount_pct, discount_amt: q.discount_amt, notes: q.notes, items: items.map(i => ({ ...i, time_entry_ids: [] })) }));
     else {
-      const summary = items.map(i => i.description).filter(Boolean).join('; ').slice(0, 1900);
+      const summary = items.filter(i => !i.kind).map(i => i.description).filter(Boolean).join('; ').slice(0, 1900);
       parts.forEach((p, k) => {
         const issue = addDays(today(), p.offset);
         const taxed = q.net > 0 ? Math.round(p.amount * q.taxed / q.net) : p.amount, line = { description: `${p.label}: quote ${q.number}`, details: summary, qty: 1, time_entry_ids: [] };
@@ -177,6 +177,7 @@ api.post('/quotes/:id/email', wrap(async (req, res) => {
 function renderQuotePage(q, { done, error, admin } = {}) {
   const co = getCompany(q.company_id), LO = ctx.layoutOf(co), L = q.locale, cur = q.currency, acc = hexOk(co.accent) ? co.accent : '#3b6cf6';
   const items = db.prepare('SELECT * FROM quote_items WHERE quote_id=? ORDER BY sort,id').all(q.id);
+  const dated = items.some(i => i.line_date), cols = dated ? 5 : 4;
   const c = billTo(q.contact_id);
   const badge = q.display_status.toUpperCase();
   const open = q.status === 'sent' && q.display_status !== 'expired';
@@ -188,8 +189,8 @@ ${error ? `<div class="note warn noprint">${esc(error)}</div>` : ''}
 <div class="top"><div>${co.logo ? `<img src="/logo/${co.id}?v=${co.logo_v}" alt="${esc(co.name)}" style="max-height:70px;max-width:240px;display:block;margin-bottom:8px">` : `<h1>${esc(co.name)}</h1>`}<div class="muted" style="white-space:pre-line">${co.logo ? '<b>' + esc(co.name) + '</b>\n' : ''}${esc(co.address)}${co.email ? '\n' + esc(co.email) : ''}${co.tax_id ? '\nTax ID: ' + esc(co.tax_id) : ''}</div></div>
 <div class="r"><h1>QUOTE</h1><div><b>${esc(q.number)}</b> <span class="badge ${badge}">${badge}</span></div><div class="muted">Issued ${esc(fdate(q.issue_date, L))}<br>Valid until ${esc(fdate(q.valid_until, L))}${LO.show_project && ctx.projectName(q.project_id) ? `<br>${esc(LO.labels.project)}: ${esc(ctx.projectName(q.project_id))}` : ''}</div></div></div>
 <div style="margin-top:26px"><div class="muted">Prepared for</div><b>${esc(c.company || c.name)}</b>${c.company ? '<br>' + esc(c.name) : ''}<div style="white-space:pre-line">${esc(c.address)}</div></div>
-<table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
-${items.map(i => `<tr><td>${esc(i.description)}${ctx.lineNote(i, q, cur, L) ? `<div class="ldet">${esc(ctx.lineNote(i, q, cur, L))}</div>` : ''}${i.details ? `<div class="ldet rt">${ctx.RT.html(i.details)}</div>` : ''}</td><td class="r">${+i.qty}</td><td class="r">${money(i.unit_price, cur, L)}</td><td class="r">${money(ctx.lineNet(i.qty, i.unit_price, i.disc_pct, i.disc_amt), cur, L)}</td></tr>`).join('')}</tbody></table>
+<table><thead><tr>${dated ? `<th>${esc(LO.labels.date)}</th>` : ''}<th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
+${ctx.layLines(items, i => ctx.lineNet(i.qty, i.unit_price, i.disc_pct, i.disc_amt)).map(({ row, it: i, label, amount }) => row !== 'line' ? `<tr class="${row}">${row === 'head' ? `<td colspan="${cols}">${esc(label)}</td>` : `<td colspan="${cols - 1}" class="r">${esc(label)}</td><td class="r">${money(amount, cur, L)}</td>`}</tr>` : `<tr>${dated ? `<td class="ld">${i.line_date ? esc(fdate(i.line_date, L)) : ''}</td>` : ''}<td>${esc(i.description)}${ctx.lineNote(i, q, cur, L) ? `<div class="ldet">${esc(ctx.lineNote(i, q, cur, L))}</div>` : ''}${i.details ? `<div class="ldet rt">${ctx.RT.html(i.details)}</div>` : ''}</td><td class="r">${+i.qty}</td><td class="r">${money(i.unit_price, cur, L)}</td><td class="r">${money(ctx.lineNet(i.qty, i.unit_price, i.disc_pct, i.disc_amt), cur, L)}</td></tr>`).join('')}</tbody></table>
 <div class="tot">${ctx.totalLines(q).sub ? `<div><span>Subtotal</span><span>${money(q.subtotal, cur, L)}</span></div>` : ''}${q.discount ? `<div><span>${esc(ctx.discountLabel(q))}</span><span>−${money(q.discount, cur, L)}</span></div>` : ''}${q.tax_rate ? `<div><span>${esc(q.tax_label)} (${+q.tax_rate}%)</span><span>${money(q.tax, cur, L)}</span></div>` : ''}<div class="big"><span>Total</span><span>${money(q.total, cur, L)}</span></div></div>
 ${q.notes ? `<div class="box rt">${ctx.RT.html(q.notes)}</div>` : ''}
 ${open ? `<form method="post" action="/quote/${esc(q.token)}/respond" class="noprint box" style="white-space:normal"><b>Your response</b><br><label>Your name<input name="name" required maxlength="120" value="${esc(c.name)}"></label><label>Comments (optional)<textarea name="note" rows="2" maxlength="1000"></textarea></label>
@@ -233,7 +234,7 @@ app.post('/quote/:token/respond', express.urlencoded({ extended: false, limit: '
 // ---------- duplicate invoice ----------
 api.post('/invoices/:id/duplicate', wrap((req, res) => {
   const inv = getInvoiceBy('id', req.params.id); if (!inv) throw bad('Not found', 404);
-  const items = db.prepare('SELECT description,details,qty,unit_price,disc_pct,disc_amt,notax FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(inv.id);
+  const items = db.prepare('SELECT description,details,qty,unit_price,disc_pct,disc_amt,notax,kind FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(inv.id);
   res.json({ id: createInvoice({ contact_id: inv.contact_id, company_id: inv.company_id, project_id: inv.project_id, currency: inv.currency, tax_rate: inv.tax_rate, tax_label: inv.tax_label, discount_pct: inv.discount_pct, discount_amt: inv.discount_amt, notes: inv.notes, items }) });
 }));
 
