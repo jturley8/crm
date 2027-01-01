@@ -38,6 +38,7 @@ function fillTemplate(inv, kind) {
   const vars = { number: inv.number, company: co.name, first_name: firstOf(c), amount: money(inv.balance > 0 ? inv.balance : inv.total, inv.currency, inv.locale),
     due: fdate(inv.due_date, inv.locale), link: `${cfg.BASE_URL}/pay/${inv.token}` };
   const f = t => t.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+  if (kind === 'reminder' && inv.due_date >= today()) kind = 'upcoming';      // not late yet, so it must not say it was
   const sk = kind + '_subject', bk = kind + '_body';
   return { to: c.email || '', subject: f(co[sk] || TPL[sk]), body: f(co[bk] || TPL[bk]) };
 }
