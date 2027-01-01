@@ -54,7 +54,7 @@ async function api(method, url, body, keepAlive) {
   if (r.status === 401) { showLogin(); throw new Error('Signed out'); }
   const j = await r.json().catch(() => ({}));
   if (method === 'GET' && !keepAlive && seq !== routeSeq && location.hash !== startHash) throw Object.assign(new Error(''), { stale: true });   // the user has gone to another page: drop this stale response silently (the same page being redrawn, say after a form closes, is not a reason)
-  if (!r.ok) { toast(j.error || r.statusText, true); throw Object.assign(new Error(j.error || r.statusText), { shown: true }); }
+  if (!r.ok) { toast(j.error || r.statusText, true); throw Object.assign(new Error(j.error || r.statusText), { shown: true, status: r.status }); }
   return j;
 }
 const get = (u, keepAlive) => api('GET', u, undefined, keepAlive), post = (u, b) => api('POST', u, b || {}), put = (u, b) => api('PUT', u, b), del = u => api('DELETE', u);
@@ -216,7 +216,7 @@ $('#loginForm').onsubmit = async e => {
   } catch { err.textContent = 'Could not reach the server. Check your connection.'; }
   btn.disabled = false; btn.textContent = 'Sign in';
 };
-$('#logout').onclick = async e => { e.preventDefault(); await post('/logout'); showLogin('', true); };
+$('#logout').onclick = async e => { e.preventDefault(); if (!await docSave.signOut()) return; await post('/logout'); showLogin('', true); };
 // round initials badge with a colour taken from the name, so people and companies are quick to tell apart
 const avatar = (n, cls = '') => { const t = String(n || '?').trim(), w = t.split(/\s+/).filter(Boolean); let h = 0; for (const ch of t) h = (h * 31 + ch.charCodeAt(0)) % 360; return `<i class="av2 ${cls}" style="--h:${h}" aria-hidden="true">${esc(((w[0] || '?')[0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase())}</i>`; };
 // a one-line summary under a page title, e.g. "12 clients · 3 overdue"
@@ -317,7 +317,7 @@ async function refreshCompanies() {
   { const co = scopeId() ? coOf(scopeId()) : COS[0] || {}, nm = co.name || 'CRM'; $('#brand').innerHTML = `${co.has_logo ? `<img class="mk mkimg" src="/logo/${co.id}?v=${esc(String(co.logo_v || ''))}" alt="${esc(nm)}">` : `<i class="mk">${esc((nm.trim()[0] || 'C').toUpperCase())}</i>`}<span>${esc(nm)}</span>`; }
   { const im = $('#brand .mkimg'); if (im) { const fit = () => { const wide = im.naturalWidth > im.naturalHeight * 1.6; im.classList.toggle('wide', wide); $('#brand').classList.toggle('haswide', wide); }; im.complete && im.naturalWidth ? fit() : im.addEventListener('load', fit, { once: true }); } else $('#brand').classList.remove('haswide'); }
 }
-$('#coSwitch').onchange = async e => { try { localStorage.setItem('co', e.target.value); } catch { } await refreshCompanies(); route(); };
+$('#coSwitch').onchange = async e => { const to = e.target.value; if (!await docSave.away(true)) { e.target.value = String(scopeId()); return; } try { localStorage.setItem('co', to); } catch { } await refreshCompanies(); route(); };
 window.onhashchange = () => { if (!$('#shell').classList.contains('hidden')) route(); };
 document.addEventListener('click', e => {
   const tr = e.target.closest('[data-href]');
@@ -1186,7 +1186,7 @@ async function invoicesView() {
   ${rows.length ? `<div class="invsum">${sums}</div>` : ''}<div class="bulk hidden" id="bulk"><b id="bulkN"></b><button class="btn sm" id="bulkMail">Email selected</button><button class="btn sm" id="bulkSent">Mark as sent</button><button class="btn sm" id="bulkClr">Clear</button></div>${invTable(rows, filtered || st ? 'No invoices match. Try clearing a filter.' : 'No invoices yet', can('invoices', 'edit'))}`);
   { const od = rows.filter(i => i.display_status === 'overdue').length, dr = rows.filter(i => i.display_status === 'draft').length, op = rows.filter(i => ['sent', 'overdue'].includes(i.display_status) && i.balance > 0).length; subline([plural(rows.length, 'invoice'), od && od + ' overdue', op && op + ' awaiting payment', dr && plural(dr, 'draft')]); }
   document.querySelectorAll('#stSeg button').forEach(b => b.onclick = () => { const p = new URLSearchParams(location.hash.split('?')[1] || ''); p.delete('status'); if (b.dataset.st) p.set('status', b.dataset.st); location.hash = '#/invoices' + ([...p].length ? '?' + p : ''); });
-  wireInvFilt(st);
+  docSave.offer('invoice'); wireInvFilt(st);
   $('#quickInv').onclick = guard(() => quickInvoice());
   $('#acctExp').onclick = guard(accountantExport);
   const picks = () => [...document.querySelectorAll('.pick:checked')].map(x => +x.value);
@@ -1294,6 +1294,7 @@ async function pickClient(kind, contacts) {
   <input id="pcq" type="search" placeholder="Type a name, organization or email…" aria-label="Search clients" aria-controls="pclist" autocomplete="off">
   <div class="pclist" id="pclist" role="listbox" aria-label="Clients">${recent.length ? `<div class="pcg" data-gh="r">Recent</div>${recent.map(c => item(c, 'r')).join('')}<div class="pcg" data-gh="a">Everyone</div>` : ''}${all.map(c => item(c, 'a')).join('')}</div>
   <p class="muted" id="pcnone" hidden>No one matches. <a href="#/contacts?tab=people">Add them in Contacts</a> first.</p></div>`);
+  docSave.offer(kind);
   const q = $('#pcq'), links = () => [...document.querySelectorAll('#pclist a')].filter(x => !x.hidden);
   let at = 0;
   const mark = () => { const v = links(); at = Math.max(0, Math.min(at, v.length - 1)); document.querySelectorAll('#pclist a').forEach(x => x.classList.remove('on')); if (v[at]) { v[at].classList.add('on'); v[at].scrollIntoView({ block: 'nearest' }); } };
@@ -1417,7 +1418,7 @@ async function receivePayment(contactId, { invoiceId = 0, currency = '', email =
   });
 }
 async function invoiceEditor(id) {
-  const isNew = id === 'new';
+  const isNew = id === 'new'; await docSave.settle();
   let editing = false;                       // an invoice that has gone out opens as the finished document; the form is behind Edit
   const [contacts, projects] = await Promise.all([get('/contacts?company=0'), get('/projects?company=0')]);   // all companies, so any invoice can be opened
   if (isNew && contacts.length && !cOf0(contacts, +qs().get('contact'))) return await pickClient('invoice', contacts);
@@ -1505,10 +1506,11 @@ async function invoiceEditor(id) {
       <div>${discField(inv, 'invoice')}<div class="totals" id="totals"></div></div></div>
     ${locked || !draft ? '' : `<div class="savebar"><button class="btn primary" id="save">Save draft</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}</div>`}
     ${draft && !isNew ? `${inv.payments?.length ? `<h2>Payments</h2>${payList}` : ''}${planCard}${notesCredit}<div class="docside">${filesCard('invoice', +id, { mail: true })}<section class="card"><div class="bar"><h3 class="grow">History</h3><a href="#/emails?contact_id=${inv.contact_id}">Emails</a></div>${history}</section></div>` : ''}`);
-    wire(); recalc();
+    wire(); recalc(); ds.attach();
     if (!voided) livePreview(() => ({ ...readForm(), id: isNew ? 0 : +id, contact_id: isNew ? +$('#f_contact').value : inv.contact_id, company_id: isNew ? +($('#f_company')?.value || inv.company_id) : inv.company_id }));
   };
   const readItems = readLines;
+  const ds = docSave.open({ kind: 'invoice', id, isNew, number: inv.number, rev: inv.rev, manual: !isNew && (inv.status !== 'draft' || !!inv.send_on), read: () => readForm(), who: () => clientLabel(cOf(inv.contact_id)), apply: b => { Object.assign(inv, structuredClone(b)); render(); }, save: () => save(false, true), reopen: () => invoiceEditor(id) });
   const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: +($('#f_company')?.value || inv.company_id) } : {}), ...($('#f_num') && $('#f_num').value.trim() ? { number: $('#f_num').value.trim() } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, due_date: $('#f_due').value, po_number: $('#f_po').value,
     tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, discount_pct: parseDisc($('#f_disc').value).pct, discount_amt: parseDisc($('#f_disc').value).amt, ...($('#f_dep') ? { deposit: toMinor($('#f_dep').value) } : {}), ...($('#f_nolate') ? { late_fee_off: $('#f_nolate').checked ? 1 : 0 } : {}), ...($('#f_fx') ? { fx_rate: +$('#f_fx').value || 1 } : {}), items: readItems() });
   const sync = () => { Object.assign(inv, readForm()); };
@@ -1523,7 +1525,7 @@ async function invoiceEditor(id) {
     if (!body.items.some(i => !i.kind && (i.description || i.unit_price))) { toast('Add at least one line', true); return false; }
     let iid = id;
     let r = {};
-    if (isNew) { iid = (await post('/invoices', body)).id; } else r = await put('/invoices/' + id, body);
+    if (isNew) { iid = (await post('/invoices', body)).id; ds.done(); } else r = await ds.put(body);
     if (quiet) return true;
     if (r.revised) { toast('Saved. The earlier version is in the history'); if (await confirmBox('Email the updated invoice to the client now?', 'Email it')) { location.hash = '#/invoice/' + id + '?resend=1'; return true; } invoiceEditor(id); return true; }
     toast('Saved');
@@ -1548,7 +1550,7 @@ async function invoiceEditor(id) {
   function wire() {
     const m = $('#main');
     m.oninput = $('#rows') ? recalc : null;
-    $('#cancelEdit') && ($('#cancelEdit').onclick = guard(() => invoiceEditor(id)));
+    $('#cancelEdit') && ($('#cancelEdit').onclick = guard(async () => { if (await ds.leave()) invoiceEditor(id); }));
     if ($('#rows')) wireForm();
     m.onclick = guard(async e => {
       const t = e.target;
@@ -1568,7 +1570,7 @@ async function invoiceEditor(id) {
     $('#unsched') && ($('#unsched').onclick = guard(async () => { await del(`/invoices/${id}/schedule`); toast('Scheduled send cancelled'); invoiceEditor(id); }));
     $('#unsend') && ($('#unsend').onclick = guard(async () => { await post(`/invoices/${id}/status`, { status: 'draft' }); invoiceEditor(id); }));
     $('#void') && ($('#void').onclick = guard(async () => { if (await confirmBox('Void this invoice? It will no longer count as owed.')) { await post(`/invoices/${id}/status`, { status: 'void' }); invoiceEditor(id); } }));
-    $('#delinv') && ($('#delinv').onclick = guard(async () => { if (await confirmBox('Delete this draft?')) { await del('/invoices/' + id); location.hash = '#/invoices'; } }));
+    $('#delinv') && ($('#delinv').onclick = guard(async () => { if (await confirmBox('Delete this draft?')) { ds.done(); await del('/invoices/' + id); location.hash = '#/invoices'; } }));
     const mailFlow = guard(async kind => {
       if (!S.smtp_enabled) return toast('Email isn\'t set up yet — connect an account under Settings → Email', true);
       const d = await get(`/invoices/${id}/email-draft?kind=${kind}`);
@@ -1645,6 +1647,7 @@ async function quotesView() {
     `<tr data-href="#/quote/${q.id}"><td><b>${esc(q.number)}</b></td><td>${esc(name(q))}</td><td data-sort="${esc(q.issue_date)}">${esc(fdate(q.issue_date, q.locale))}</td><td data-sort="${esc(q.valid_until)}">${esc(fdate(q.valid_until, q.locale))}${left(q)}</td><td data-sort="${esc(localDay(q.viewed_at))}">${seen(q)}</td><td>${badge(q.display_status)}${q.invoice_number ? ` <small class="muted">→ ${esc(q.invoice_number)}</small>` : ''}</td><td class="r">${money(q.total, q.currency, q.locale)}</td><td class="r">${acts(q)}</td></tr>`).join('')}</tbody></table><div class="empty hidden" id="qNone">No quotes match. <button type="button" class="btn sm" id="qClear">Show all quotes</button></div>`
     : '<div class="empty">No quotes yet. Create one and convert it to an invoice once the client accepts.</div>'}`);
   { const op = rows.filter(qWaiting).length, ac = rows.filter(qToInvoice).length; subline([plural(rows.length, 'quote'), op && op + ' waiting for an answer', ac && ac + ' to invoice']); }
+  docSave.offer('quote');
   if (!rows.length) return;
   const byHref = new Map(rows.map(q => ['#/quote/' + q.id, q])), text = new Map(rows.map(q => [q.id, [q.number, q.contact_name, q.contact_company, q.invoice_number, q.notes, q.total / 100, money(q.total, q.currency, q.locale)].join(' ').toLowerCase()])), main = $('#main'), sig = { signal: viewAbort.signal };
   const filt = () => {
@@ -1692,7 +1695,7 @@ async function convertQuote(q) {         // opens the new invoice
   const r = await post(`/quotes/${q.id}/convert`, { create_project: !!v.create_project, plan }); toast(r.ids.length > 1 ? `${r.ids.length} draft invoices created` : 'Invoice created (draft)'); location.hash = '#/invoice/' + r.id; return true;
 }
 async function quoteEditor(id) {
-  const isNew = id === 'new';
+  const isNew = id === 'new'; await docSave.settle();
   const [contacts, projects] = await Promise.all([get('/contacts?company=0'), get('/projects?company=0')]);
   if (!contacts.length) return view('<div class="empty">Add a contact first.</div>');
   if (isNew && !cOf0(contacts, +qs().get('contact'))) return await pickClient('quote', contacts);
@@ -1730,9 +1733,10 @@ async function quoteEditor(id) {
     ${isNew ? '' : filesCard('quote', +id, { mail: true })}
     ${frozen ? '' : `<div class="savebar"><button class="btn primary" id="save">${draft ? 'Save draft' : 'Save changes'}</button>${isNew ? '<button class="btn" id="saveSend">Save and send…</button><button class="btn" id="preview">Preview</button>' : ''}</div>`}`);
     if (frozen) document.querySelectorAll('#rows input,#rows textarea,#f_disc,#f_project,#f_cur,#f_issue,#f_until,#f_taxl,#f_tax,#f_notes').forEach(el => el.disabled = true);
-    wire(); recalc();
+    wire(); recalc(); if (!frozen) ds.attach();
   };
   const readItems = readLines;
+  const ds = docSave.open({ kind: 'quote', id, isNew, number: q.number, rev: q.rev, manual: !isNew && (q.status !== 'draft'), read: () => readForm(), who: () => clientLabel(cOf(q.contact_id)), apply: b => { Object.assign(q, structuredClone(b)); render(); }, save: () => save(false, true), reopen: () => quoteEditor(id) });
   const readForm = () => ({ ...(isNew ? { contact_id: +$('#f_contact').value, company_id: q.company_id } : {}), ...($('#f_num') && $('#f_num').value.trim() ? { number: $('#f_num').value.trim() } : {}), project_id: $('#f_project').value || null, currency: $('#f_cur').value, issue_date: $('#f_issue').value, valid_until: $('#f_until').value,
     tax_label: $('#f_taxl').value, tax_rate: +$('#f_tax').value || 0, notes: $('#f_notes').value, internal_notes: $('#f_inotes').value, discount_pct: parseDisc($('#f_disc').value).pct, discount_amt: parseDisc($('#f_disc').value).amt, items: readItems(), ...(isNew && qs().get('deal') ? { deal_id: +qs().get('deal') } : {}) });
   const sync = () => Object.assign(q, readForm());
@@ -1745,8 +1749,8 @@ async function quoteEditor(id) {
   async function save(send, quiet) {
     const body = readForm();
     if (!body.items.some(i => !i.kind && (i.description || i.unit_price))) { toast('Add at least one line', true); return false; }
-    if (isNew) { const r = await post('/quotes', body); toast('Quote created'); location.hash = '#/quote/' + r.id + (send === true ? '?send=1' : send === 'preview' ? '?preview=1' : ''); return true; }
-    await put('/quotes/' + id, body); if (quiet) return true; toast('Saved'); quoteEditor(id); return true;
+    if (isNew) { const r = await post('/quotes', body); ds.done(); toast('Quote created'); location.hash = '#/quote/' + r.id + (send === true ? '?send=1' : send === 'preview' ? '?preview=1' : ''); return true; }
+    await ds.put(body); if (quiet) return true; toast('Saved'); quoteEditor(id); return true;
   }
   async function sendFlow() {            // draft -> saved -> emailed, or marked sent with the link copied when email is not set up
     if (!(await save(false, true))) return;
@@ -1771,10 +1775,10 @@ async function quoteEditor(id) {
     $('#markAcc') && ($('#markAcc').onclick = () => setStatus('accepted'));
     $('#markDec') && ($('#markDec').onclick = () => setStatus('declined'));
     $('#reopen') && ($('#reopen').onclick = () => setStatus('sent')); $('#reopen2') && ($('#reopen2').onclick = () => setStatus('sent'));
-    $('#delq') && ($('#delq').onclick = guard(async () => { if (await confirmBox('Delete this quote?')) { await del('/quotes/' + id); location.hash = '#/quotes'; } }));
+    $('#delq') && ($('#delq').onclick = guard(async () => { if (await confirmBox('Delete this quote?')) { ds.done(); await del('/quotes/' + id); location.hash = '#/quotes'; } }));
     $('#copy') && ($('#copy').onclick = () => navigator.clipboard.writeText(q.view_url).then(() => toast('Link copied')));
     const convertFlow = guard(async () => {
-      if (!isNew && !frozen) await put('/quotes/' + id, readForm());
+      if (!isNew && !frozen) await ds.put(readForm());
       await convertQuote(q);
     });
     $('#convert') && ($('#convert').onclick = convertFlow); $('#convert2') && ($('#convert2').onclick = convertFlow);

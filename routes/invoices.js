@@ -49,6 +49,7 @@ const INV_FIELDS = {
   fx_rate: S.num(0.000001, 1e6), notes: S.str(5000), internal_notes: S.str(5000), number: S.str(40, true), reminders_paused: S.bool, deposit: S.int(0, 1e12), late_fee_off: S.bool,
   discount_pct: S.num(0, 100), discount_amt: S.int(0, 1e12), po_number: S.str(60),
 };
+const invRev = inv => ctx.docRev(inv, Object.keys(INV_FIELDS), db.prepare('SELECT * FROM invoice_items WHERE invoice_id=? ORDER BY sort,id').all(inv.id));
 const createInvoice = db.transaction((d) => {
   const contact = db.prepare('SELECT * FROM contacts WHERE id=?').get(+d.contact_id);
   if (!contact) throw bad('Client not found');
@@ -144,7 +145,8 @@ api.use(requireAuth);
 api.use((req, res, next) => {                 // audit trail: every change (and every refused attempt) with who, what and when — never the request body
   if (req.method === 'GET' || req.method === 'HEAD') return next();
   const u = authUser(req);
-  res.on('finish', () => audit(req.method, { user: u, detail: req.path, status: res.statusCode, ip: req.ip }));
+  const auto = req.body?.autosave && db.prepare("SELECT 1 FROM audit_log WHERE user_id IS ? AND action=? AND detail=? AND status=200 AND at > datetime('now','-30 minutes')").get(u?.id ?? null, req.method, req.path);      // a draft saving itself is one line per half hour, not one per pause in typing
+  res.on('finish', () => auto && res.statusCode < 400 ? 0 : audit(req.method, { user: u, detail: req.path, status: res.statusCode, ip: req.ip }));
   next();
 });
 api.use(permit);
@@ -201,7 +203,7 @@ api.get('/invoices/:id', wrap((req, res) => {
   inv.events = db.prepare('SELECT at,type,detail,by FROM invoice_events WHERE invoice_id=? ORDER BY id DESC').all(inv.id);
   inv.plan = inv.plan_quote_id ? db.prepare('SELECT id,number,plan_part,plan_parts,issue_date,status FROM invoices WHERE plan_quote_id=? ORDER BY plan_part').all(inv.plan_quote_id).map(p => ({ ...p, total: (getInvoiceBy('id', p.id) || {}).total })) : [];
   inv.credit_notes = db.prepare('SELECT id,number,date,reason FROM credit_notes WHERE invoice_id=? ORDER BY id').all(inv.id).map(c => ({ ...c, total: ctx.creditTotals(c.id).total }));
-  inv.pay_url = `${cfg.BASE_URL}/pay/${inv.token}`;
+  inv.pay_url = `${cfg.BASE_URL}/pay/${inv.token}`; inv.rev = invRev(inv);
   res.json(inv);
 }));
 api.post('/invoices', wrap((req, res) => { const { recurring_id, ...body } = req.body || {}; void recurring_id;
@@ -209,6 +211,7 @@ api.post('/invoices', wrap((req, res) => { const { recurring_id, ...body } = req
 api.put('/invoices/:id', wrap((req, res) => {
   const inv = getInvoiceBy('id', req.params.id);
   if (!inv) throw bad('Not found', 404);
+  ctx.freshDoc(req.body, inv, req.body.rev && invRev(inv), 'invoice');
   if (inv.status === 'void') throw bad('Void invoices cannot be edited');
   const f = clean(req.body, INV_FIELDS);
   if ('number' in f) {                       // the number can change only before the invoice goes out; after that, void it and issue a new one
@@ -245,7 +248,7 @@ api.put('/invoices/:id', wrap((req, res) => {
       resync(inv.id);
     })();
   } catch (e) { if (/UNIQUE/.test(e.message)) throw bad('That invoice number is already used by this company'); throw e; }
-  res.json({ ok: true, revised });
+  res.json({ ok: true, revised, rev: invRev(getInvoiceBy('id', inv.id)) });
 }));
 api.post('/invoices/:id/status', wrap((req, res) => {
   const st = req.body.status;
