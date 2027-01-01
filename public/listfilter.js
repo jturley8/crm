@@ -98,7 +98,7 @@
   /* ---------- the button and the panel on each list ---------- */
   let openFor = '';                      // the panel stays open while you refine, until you close it
   async function mount() {
-    const entity = entityHere(), row = main.querySelector(':scope > .tbrow');
+    const entity = entityHere(), bar = main.querySelector(':scope > .bar'), row = bar?.querySelector(':scope > .tbrow'), below = main.querySelector(':scope > .tabrow') || bar;
     if (!entity || !row || row.querySelector('.lfbtn')) return;
     const s = current(), on = s && s.e === entity && filled(s).length;
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn lfbtn' + (on ? ' on' : ''); btn.setAttribute('aria-expanded', 'false');
@@ -109,7 +109,7 @@
     let chip = null;
     const M = await meta().catch(() => null); if (!M || !btn.isConnected) return;
     const E = M.entities.find(e => e.key === entity); if (!E) { btn.remove(); return; }
-    if (on) { chip = document.createElement('div'); chip.className = 'lfchip'; chip.innerHTML = `<span class="lfsum">${esc(summary(s, E))}</span><button type="button" class="iconbtn" aria-label="Clear the filter" title="Clear filter">×</button>`; row.after(chip); chip.querySelector('button').onclick = () => { openFor = ''; location.hash = withF(null); }; chip.querySelector('.lfsum').onclick = () => toggle(true); }
+    if (on) { chip = document.createElement('div'); chip.className = 'lfchip'; chip.innerHTML = `<span class="lfsum">${esc(summary(s, E))}</span><button type="button" class="iconbtn" aria-label="Clear the filter" title="Clear filter">×</button>`; below.after(chip); chip.querySelector('button').onclick = () => { openFor = ''; location.hash = withF(null); }; chip.querySelector('.lfsum').onclick = () => toggle(true); }
     let panel = null, B = null, timer = 0, seq = 0;
     const count = async () => {
       const mine = ++seq, out = panel && panel.querySelector('.lfcount'); if (!out) return;
@@ -124,7 +124,7 @@
       if (panel) return;
       panel = document.createElement('section'); panel.className = 'card lfpanel'; panel.setAttribute('aria-label', 'Filter conditions');
       panel.innerHTML = '<div class="lftree"></div><div class="lffoot"><span class="lfcount muted" aria-live="polite"></span><span class="grow"></span><button type="button" class="btn sm ghost" data-lf="clear">Clear</button><button type="button" class="btn sm" data-lf="close">Close</button><button type="button" class="btn sm primary" data-lf="apply">Apply</button></div>';
-      (chip || row).after(panel);
+      (chip || below).after(panel);
       B = builder(panel.querySelector('.lftree'), E, M, s && s.e === entity ? s : { match: 'all', rules: [] }, (wait = 150) => { clearTimeout(timer); timer = setTimeout(count, wait); });
       panel.querySelector('.lftree').addEventListener('apply', apply);
       panel.querySelector('[data-lf=apply]').onclick = apply;

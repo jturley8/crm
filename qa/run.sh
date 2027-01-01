@@ -38,6 +38,7 @@ step dead-buttons dead.py
 step views views.py
 step views-interactive views_interact.py
 step account-menu account_menu.py
+step list-headers list_headers.py
 step zoom zoom.py
 step formpages formpages.py
 step palette palette.py

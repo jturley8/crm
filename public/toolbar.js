@@ -1,6 +1,7 @@
 /* One tidy toolbar on every list (like HubSpot, Pipedrive and Attio):
-     title row:   Page title ................................ [secondary] [+ New]
-     toolbar:     [tabs] [Search] [filters] ................. [View ▾] [More ▾]
+     title row:   Page title  [pages] [Search] [filters] .... [secondary] [+ New]
+     tab row:     [All 12 | Draft 3 | …] or a short summary . [View ▾] [More ▾]
+   On a phone the title row keeps the title, + New and Search; one button opens the filters, View and More.
    View holds the layout (List / Grid / Cards / Board…), saved views, density and columns. More holds exports, duplicates,
    imports and other occasional actions. Runs after views.js and listtools.js have added their controls, and only moves
    elements (so every button keeps working). Also: columns that are empty in every row are hidden, and a row's text
@@ -25,8 +26,12 @@
     if (!T) {                                         // first time: build the toolbar row and its two menus
       const row = document.createElement('div'); row.className = 'tbrow';
       const view = menu('viewmenu', 'View'), more = menu('moremenu', 'More'), spacer = document.createElement('span'); spacer.className = 'grow';
-      row.append(spacer, view, more); bar.after(row); bar.classList.add('tbtitle');
-      T = bar._tb = { row, spacer, view, more, vpop: view.querySelector('.pop'), mpop: more.querySelector('.pop'), secs: {} };
+      const tabs = document.createElement('div'); tabs.className = 'tabrow'; const gap = document.createElement('span'); gap.className = 'grow'; tabs.append(gap, view, more);
+      const opt = document.createElement('button'); opt.type = 'button'; opt.className = 'btn tbopt'; opt.setAttribute('aria-label', 'Filters and view'); opt.setAttribute('aria-expanded', 'false'); opt.title = 'Filters and view';
+      opt.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>';
+      opt.onclick = () => { const on = bar.classList.toggle('tbopen'); tabs.classList.toggle('tbopen', on); opt.setAttribute('aria-expanded', String(on)); };
+      row.append(spacer); bar.querySelector('h1').after(row, opt); bar.after(tabs); bar.classList.add('tbtitle');
+      T = bar._tb = { row, tabs, gap, opt, spacer, view, more, vpop: view.querySelector('.pop'), mpop: more.querySelector('.pop'), secs: {} };
     }
     const sec = (key, title, el) => {
       let s = T.secs[key];
@@ -39,8 +44,10 @@
       if (el.matches('details.menu')) { [...el.querySelectorAll(':scope > .pop > *')].forEach(toMore); el.remove(); return; }
       el.classList.remove('btn', 'sm'); el.classList.add('mi'); el.setAttribute('role', 'menuitem'); T.mpop.append(el);
     };
+    for (const el of bar.querySelectorAll(':scope > .mkbtns > .btn:not(.primary)')) { toMore(el); T.mpop.prepend(el); }      // one main button; the other way to add something is first under More
     for (const el of [...bar.children]) {        // also catches controls added later (saved views arrive after a fetch)
-      if (el.tagName === 'H1' || isPrimary(el)) continue;
+      if (el.tagName === 'H1' || el === T.row || el === T.opt || isPrimary(el)) continue;
+      if (el.matches('.ptabs')) continue;
       if (el.matches('.seg[aria-label="View"]')) sec('layout', 'Layout', el);
       else if (el.matches('details.svmenu')) { keepOpen(el); sec('saved', 'Saved views', el); }
       else if (el.matches('details.denspick')) { keepOpen(el); sec('dens', 'Row density', el); }
@@ -49,7 +56,14 @@
       else T.row.insertBefore(el, T.spacer);           // search, filters, tabs, tick-box filters
     }
     T.view.hidden = !T.vpop.children.length; T.more.hidden = !T.mpop.children.length;
-    T.row.hidden = T.row.children.length <= 1 + (T.view.hidden ? 0 : 0) && T.view.hidden && T.more.hidden;
+    // the list's tabs, wherever the page drew them; with no tabs, its one-line summary sits there instead
+    const fresh = [...main.querySelectorAll('.ptabs')].find(x => !T.tabs.contains(x)); if (fresh) { T.tabs.querySelector(':scope > .ptabs')?.remove(); T.tabs.prepend(fresh); }
+    const sub = main.querySelector(':scope > .psub'); if (sub) { T.tabs.querySelector(':scope > .psub')?.remove(); T.tabs.insertBefore(sub, T.gap); }
+    const hasTabs = !!T.tabs.querySelector(':scope > .ptabs'), line = T.tabs.querySelector(':scope > .psub'); if (line) line.hidden = hasTabs;
+    T.tabs.hidden = !hasTabs && !line && T.view.hidden && T.more.hidden;
+    T.row.hidden = T.row.children.length <= 1;
+    const extra = [...T.row.children].some(x => x !== T.spacer && !x.matches('.seg, input') && !x.matches('form')) || !T.view.hidden || !T.more.hidden || !!T.row.querySelector('form details, form select') || !!bar.querySelector(':scope > [data-keep]:not(.primary)');
+    T.opt.hidden = !extra; T.opt.classList.toggle('on', [...T.row.querySelectorAll('select')].some(x => x.value) || !!T.row.querySelector('.fcount, .lfn'));
     for (const el of [...bar.children]) if (el.matches('.btn.primary, a.btn.primary, .mkbtns') && el !== bar.lastElementChild) bar.append(el);   // primary action last
   }
 

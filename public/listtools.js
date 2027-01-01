@@ -46,7 +46,7 @@
     for (let i = 0; i < 3 && th.getAttribute('aria-sort') !== s.dir; i++) th.click();
   }
   function viewsMenu(bar, page) {
-    if (bar.querySelector('.svmenu') || (bar.parentElement && bar.parentElement.querySelector(':scope > .tbrow .svmenu'))) return;   // the toolbar may have moved it into the View menu
+    if (bar.querySelector('.svmenu') || (bar.parentElement && bar.parentElement.querySelector(':scope > .tabrow .svmenu'))) return;   // the toolbar may have moved it into the View menu
     const mine = () => all()[page] || [];
     const d = document.createElement('details'); d.className = 'colpick svmenu';
     const paint = () => {

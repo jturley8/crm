@@ -1847,3 +1847,51 @@ table:has(.rowmenu[open]){overflow:visible}      /* a menu on one of the last ro
 .mhead button.link{font-family:inherit;background:none;border:0;padding:4px 0;color:var(--accent-ink);cursor:pointer}.mhead button.link:hover{text-decoration:underline}
 .badge.partpaid{background:var(--info-bg);color:var(--info-fg,inherit)}
 #emFilt{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;margin:0 0 14px}#emFilt input{flex:1;min-width:0}
+
+/* ---- one header on every list: a title row with its tools, then the tabs (toolbar.js) ---- */
+#main>.bar.tbtitle{flex-wrap:nowrap;align-items:center;gap:10px;margin-bottom:12px}
+#main>.bar.tbtitle>h1{flex:0 0 auto;margin-right:4px}
+#main>.bar.tbtitle>.tbrow{flex:1 1 auto;min-width:0;margin:0}
+.bar.tbtitle>.tbrow input[type=search],.bar.tbtitle>.tbrow input:not([type]),.bar.tbtitle>.tbrow input[type=text]{flex:1 1 150px;min-width:130px;max-width:320px}
+.tabrow{display:flex;align-items:center;gap:8px;margin:0 0 14px;min-height:36px}.tabrow[hidden]{display:none}
+.tabrow>.grow{flex:1 1 0;min-width:0}.tabrow>.ptabs{margin:0;flex:0 1 auto;min-width:0;flex-wrap:nowrap}.tabrow>.psub{margin:0}.tabrow>.psub[hidden]{display:none}
+.tbopt{display:none;padding:0 10px}.tbopt.on{border-color:var(--accent);color:var(--accent-ink)}
+.seg a{display:inline-flex;align-items:center;min-height:30px;padding:0 13px;font-size:14.5px;font-weight:560;color:var(--muted);text-decoration:none;border-radius:var(--r-sm);white-space:nowrap}.seg a:hover:not(.on){background:var(--surface);color:var(--text)}.seg a.on{background:var(--surface);color:var(--text);font-weight:650;box-shadow:0 0 0 1px var(--border2)}
+@media (min-width:701px) and (max-width:1180px){#main>.bar.tbtitle{flex-wrap:wrap}#main>.bar.tbtitle>h1{flex:1 1 auto}#main>.bar.tbtitle>.tbrow{order:5!important;flex:1 1 100%}}
+@media (max-width:700px){
+  #main>.bar.tbtitle{flex-wrap:wrap;gap:8px;margin-bottom:8px}#main>.bar.tbtitle>h1{flex:1 1 auto;font-size:23px}
+  #main>.bar.tbtitle>:is(.btn.primary,.mkbtns){flex:0 0 auto;width:auto}
+  #main>.bar.tbtitle:not(.tbopen)>.btn:not(.primary):not(.tbopt){display:none}
+  #main>.bar.tbtitle>.tbopt:not([hidden]){display:inline-flex;align-items:center;order:-1!important;order:4!important}
+  #main>.bar.tbtitle>.tbrow{order:5!important;flex:1 1 100%;flex-wrap:wrap}
+  #main>.bar.tbtitle:not(.tbopen)>.tbrow>:not(.seg):not(input):not(form),#main>.bar.tbtitle:not(.tbopen)>.tbrow form>:not(input[type=search]){display:none}
+  .bar.tbtitle>.tbrow :is(input[type=search],input:not([type]),input[type=text]){flex:1 1 100%;max-width:none}
+  .tbrow>.seg{flex:1 1 100%!important}.tbrow>.seg>*{flex:1!important;justify-content:center}
+  .tabrow{flex-wrap:wrap;min-height:0;margin-bottom:10px}.tabrow>.ptabs{flex:1 1 100%;overflow-x:auto}.tabrow:not(.tbopen)>.tbmenu{display:none}.tabrow.tbopen>.tbmenu{flex:1}.tabrow.tbopen>.tbmenu>summary{width:100%;justify-content:center}.tabrow>.grow{display:none}
+  /* shorter cards: title and status on one line, then pairs */
+  .vcards>.vcard:not(.cc){position:relative;display:grid;grid-template-columns:1fr 1fr;gap:5px 14px;padding:12px 14px}
+  .vcards>.vcard:not(.cc)>.vt{grid-column:1/-1;padding-right:130px}.vcards>.vcard:not(.cc)>.vt+.vf:not(.vb){grid-column:1/-1}.vcards>.vcard:not(.cc)>.vt+.vf:not(.vb) .vl{display:none}
+  .vcards>.vcard:not(.cc)>.vf:not(.vb){flex-direction:column;gap:0;font-size:14px}.vcards>.vcard:not(.cc)>.vf .vl{font-size:12px}.vcards>.vcard:not(.cc)>.vf .vv{text-align:left}
+  .vcards>.vcard:not(.cc)>.vf.vb{position:absolute;top:13px;right:50px}.vcards>.vcard>.vmore{position:absolute;top:6px;right:6px}.vmore>summary{min-width:40px;min-height:36px;display:grid;place-items:center}
+  .vcards{gap:8px}
+}
+/* the menu: pages grouped with another keep their place for pins, search and shortcuts, but take no room */
+#shell>#nav a[data-sub]{display:none!important}
+@media (min-width:901px) and (max-height:900px){#nav a{padding-block:5px}#nav .navgrp{padding-top:9px}body.wideapp #shell>#nav{padding-top:8px}}
+@container (min-width:1240px){.dtop>.dmoney{order:2}}
+/* settings: no empty band under the tabs */
+.sset{padding-top:12px}
+
+#main>.bar.tbtitle>.tbrow{flex:1 1 0!important;width:auto;max-width:none}#main>.bar.tbtitle>.tbrow[hidden]{display:none}.savebar[hidden]{display:none!important}
+#main>.bar.tbtitle:has(>.tbrow[hidden])>h1{margin-right:auto}
+@media (min-width:701px) and (max-width:1180px){#main>.bar.tbtitle>.tbrow{flex:1 1 100%!important}}
+@media (max-width:700px){
+  #main>.bar.tbtitle>.tbrow{flex:1 1 100%!important}#main>.bar.tbtitle>.tbopt{flex:0 0 44px!important;justify-content:center;padding:0}
+  #main>.bar.tbtitle.tbopen>.btn:not(.primary):not(.tbopt){order:6!important;flex:1 1 100%;justify-content:center}
+  .vcards>.vcard:not(.cc)>.vf:not(.vb){justify-content:flex-start}.invsum{display:none}
+  .dmtiles{grid-template-columns:1fr!important}.dmt{display:grid!important;grid-template-columns:1fr auto;gap:0 12px;padding:11px 14px!important;align-items:baseline}.dmt>.dml{grid-column:1;grid-row:1}.dmt>b{grid-column:2;text-align:right;font-size:18px!important;margin:0!important}.dmt>b.sub{font-size:14px!important}.dmt>.dmn{grid-column:1;grid-row:2;font-size:12.5px}
+  #main>.grid:has(>.tile,>.card){grid-template-columns:1fr 1fr;gap:8px}#main>.grid>:is(.tile,.card){padding:11px 14px}
+}
+#main>.bar.tbtitle::after{display:none}
+.setcol>h2:first-child,.sset>h2:first-child{margin-top:6px}
+@media (max-width:700px){.cc-h{min-height:0}}
