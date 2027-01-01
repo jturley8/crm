@@ -68,7 +68,7 @@ jobs:
       - run: pip install playwright
       - name: Cache the browser
         id: browser
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}-v1
