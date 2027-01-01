@@ -392,6 +392,20 @@ describe('reminder before the due date', () => {
   });
 });
 
+describe('drafts that save themselves', () => {
+  const line = [{ description: 'w', qty: 1, unit_price: 5000 }];
+  for (const kind of ['invoice', 'quote']) test(`${kind}: an out-of-date or too-late save is refused, and the activity log stays short`, async () => {
+    const id = (await api.post(`/${kind}s`, { contact_id: US, items: line, tax_rate: 0 })).data.id, one = async () => (await api.get(`/${kind}s/${id}`)).data, rev = (await one()).rev;
+    assert.ok(rev); const a = await api.put(`/${kind}s/${id}`, { notes: 'one', items: line, autosave: 1, rev }); assert.equal(a.status, 200); assert.notEqual(a.data.rev, rev); assert.equal((await one()).rev, a.data.rev);
+    for (const autosave of [0, 1]) { const r = await api.put(`/${kind}s/${id}`, { notes: 'stale', autosave, rev }); assert.equal(r.status, 409); assert.match(r.data.error, /another window/); }
+    assert.equal((await one()).notes, 'one'); assert.equal((await api.put(`/${kind}s/${id}`, { notes: 'plain' })).status, 200, 'a save that names no version works as before');
+    let now = (await one()).rev; for (const n of ['a', 'b', 'c']) now = (await api.put(`/${kind}s/${id}`, { notes: n, autosave: 1, rev: now })).data.rev;
+    const log = (await api.get('/audit')).data.filter(x => x.action === 'PUT' && x.detail === `/${kind}s/${id}` && x.status === 200); assert.ok(log.length <= 2, String(log.length));
+    await api.post(`/${kind}s/${id}/status`, { status: 'sent' }); const late = await api.put(`/${kind}s/${id}`, { notes: 'late', autosave: 1, rev: now }); assert.equal(late.status, 409); assert.match(late.data.error, /draft/); assert.equal((await one()).notes, 'c');
+    assert.equal((await api.put(`/${kind}s/${id}`, { notes: 'on purpose', rev: now })).status, 200);
+  });
+});
+
 describe('line dates, headings and PO number', () => {
   const items = [{ kind: 'section', description: 'Support', qty: 9, unit_price: 99999 }, { description: 'Reset MFA', qty: 1, unit_price: 15000, line_date: '2026-12-02' }, { kind: 'head', description: 'Projects' }, { description: 'Move', qty: 2, unit_price: 20000 }];
   test('headings are worth nothing, survive saving and copying, and stay out of exports and reports', async () => {

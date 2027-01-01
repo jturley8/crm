@@ -16,7 +16,7 @@ with sync_playwright() as p:
     f=pg.frame_locator('#docFrame'); assert 'Security review' in f.locator('body').inner_text() and not pg.locator('#rows').count()
     fit=pg.evaluate("(()=>{const f=document.querySelector('#docFrame');return [f.clientHeight,f.contentDocument.documentElement.scrollHeight]})()"); print('fit',fit); assert abs(fit[0]-fit[1])<3, 'the whole invoice shows without its own scrollbar'
     assert '$900.00' in pg.inner_text('.glance') and 'days late' in pg.inner_text('.glance')
-    pg.click('#edit'); pg.wait_for_selector('#rows .d'); assert pg.locator('.editnote').count(); pg.fill('#rows .p','1000'); pg.click('#cancelEdit'); pg.wait_for_selector('#docFrame'); ok()
+    pg.click('#edit'); pg.wait_for_selector('#rows .d'); assert pg.locator('.editnote').count(); pg.fill('#rows .p','1000'); ok(); pg.click('#cancelEdit'); pg.click('#modalRoot button:has-text("Discard")'); pg.wait_for_selector('#docFrame'); ok()
     assert api('GET',f'/invoices/{i}')['total']==90000, 'Cancel must not save'
     pg.click('#edit'); pg.wait_for_selector('#rows .d'); pg.fill('#rows .p','950'); pg.click('#save'); pg.wait_for_selector('#modalRoot .modal'); pg.locator('#modalRoot button:not(.primary)').last.click(); pg.wait_for_selector('#docFrame'); ok()
     v=api('GET',f'/invoices/{i}'); assert v['total']==95000 and len(v['revisions'])==1, v['total']; assert '$950.00' in pg.inner_text('.glance') and '$950.00' in pg.frame_locator('#docFrame').locator('body').inner_text()

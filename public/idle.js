@@ -15,7 +15,7 @@
   const hide = () => { if (box.open) box.close(); };
   box.addEventListener('cancel', e => { e.preventDefault(); active(true); });          // Escape means "I'm here"
   box.querySelector('[data-stay]').onclick = () => active(true);
-  box.querySelector('[data-out]').onclick = () => $('#logout').click();
+  box.querySelector('[data-out]').onclick = () => { hide(); $('#logout').click(); };
 
   async function tell() {              // lets the server know someone is working, at most once a minute
     clearTimeout(trail); trail = 0; pinged = Date.now();

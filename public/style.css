@@ -1837,3 +1837,7 @@ table:has(.rowmenu[open]){overflow:visible}      /* a menu on one of the last ro
 .card>.frow.cnrow>.muted{flex-basis:100%}
 #main .rowmenu .mi{font-family:inherit;line-height:1.35;text-decoration:none}
 #main table.sheetgrid td.rmcell{overflow:visible}#main table.tw:has(.rowmenu[open]){padding-bottom:210px}      /* the same, in Spreadsheet and when a list scrolls sideways */
+
+/* saving as you go (docsave.js) */
+.dsstate{font-size:14px;color:var(--muted)}.dsstate.bad{color:var(--danger)}#dsUndo[hidden]{display:none}.dsclash{display:inline-flex;gap:8px}
+.keptnote{display:grid;gap:8px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:0 0 14px}.keptnote>div{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.keptnote span{flex:1 1 240px}

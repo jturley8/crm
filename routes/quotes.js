@@ -34,6 +34,7 @@ function setQuoteItems(quoteId, items) {
   items.forEach((it, i) => ins.run(quoteId, it.description, it.qty, Math.round(it.unit_price), i, it.details || '', +it.disc_pct || 0, Math.round(+it.disc_amt || 0), it.notax ? 1 : 0, it.line_date || '', it.kind || ''));
 }
 const QUOTE_FIELDS = { project_id: S.fk('projects', true), currency: S.enm(...CURRENCIES), issue_date: S.date(), valid_until: S.date(), tax_rate: S.num(0, 100), tax_label: S.str(40), notes: S.str(5000), internal_notes: S.str(5000), number: S.str(40, true), discount_pct: S.num(0, 100), discount_amt: S.int(0, 1e12) };
+const quoteRev = q => ctx.docRev(q, Object.keys(QUOTE_FIELDS), db.prepare('SELECT * FROM quote_items WHERE quote_id=? ORDER BY sort,id').all(q.id));
 const createQuote = db.transaction(d => {
   const contact = db.prepare('SELECT * FROM contacts WHERE id=?').get(+d.contact_id);
   if (!contact) throw bad('Client not found');
@@ -56,7 +57,7 @@ api.get('/quotes', wrap((req, res) => {
 api.get('/quotes/:id', wrap((req, res) => {
   const q = getQuoteBy('id', req.params.id); if (!q) throw bad('Not found', 404);
   q.items = db.prepare('SELECT * FROM quote_items WHERE quote_id=? ORDER BY sort,id').all(q.id);
-  q.view_url = `${cfg.BASE_URL}/quote/${q.token}`;
+  q.view_url = `${cfg.BASE_URL}/quote/${q.token}`; q.rev = quoteRev(q);
   res.json(q);
 }));
 api.post('/quotes', wrap((req, res) => {
@@ -65,6 +66,7 @@ api.post('/quotes', wrap((req, res) => {
 }));
 api.put('/quotes/:id', wrap((req, res) => {
   const q = getQuoteBy('id', req.params.id); if (!q) throw bad('Not found', 404);
+  ctx.freshDoc(req.body, q, req.body.rev && quoteRev(q), 'quote');
   if (q.converted_invoice_id) throw bad('This quote has been converted to an invoice and can no longer be edited');
   if (['accepted', 'declined'].includes(q.status)) throw bad('Reopen the quote (set it back to sent) before editing it');
   const f = clean(req.body, QUOTE_FIELDS), items = req.body.items !== undefined ? lineItems(req.body.items) : null;
@@ -82,7 +84,7 @@ api.put('/quotes/:id', wrap((req, res) => {
       if (items) setQuoteItems(q.id, items);
     })();
   } catch (e) { if (/UNIQUE/.test(e.message)) throw bad('That quote number is already used by this company'); throw e; }
-  res.json({ ok: true });
+  res.json({ ok: true, rev: quoteRev(getQuoteBy('id', q.id)) });
 }));
 api.post('/quotes/:id/status', wrap((req, res) => {
   const q = getQuoteBy('id', req.params.id); if (!q) throw bad('Not found', 404);
