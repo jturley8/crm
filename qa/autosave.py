@@ -78,7 +78,7 @@ with sync_playwright() as p:
         pg.locator('.keptnote [data-sid]',has_text='Bo Books').locator('[data-no]').click(); assert copies()==1; pg.click('.keptnote [data-go]'); ok(1200); assert pg.input_value('#rows .d')=='Half done'
         pg.click('#save'); ok(1200); assert copies()==0 and len(api('GET',f'/{kind}s'))==n+1 and re.search(rf'#/{kind}/\d+$',pg.url),pg.url
         # an unsaved line on a draft is in the copy, and a deleted draft doesn't come back
-        pg.fill('#rows .d','About to go'); ok(100); pg.locator('summary[aria-label="More actions"]').click(); pg.click('#delinv' if kind=='invoice' else '#delq'); confirm('Confirm'); ok(600); assert len(api('GET',f'/{kind}s'))==n and copies()==0
+        pg.fill('#rows .d','About to go'); ok(100); pg.locator('summary[aria-label="More actions"]').click(); pg.click('#delinv' if kind=='invoice' else '#delq'); confirm('Delete'); ok(600); assert len(api('GET',f'/{kind}s'))==n and copies()==0
         pg.remove_listener('request',f)
     # a scheduled invoice waits for Save, so half a change can't be sent
     i=mk('invoice'); s=api('POST',f'/invoices/{i}/schedule',{'to':'ada@ada.test','subject':'s','body':'b','date':'2099-01-02'}); go(f'#/invoice/{i}'); pg.fill('#rows .d','Half'); ok(1700); assert d0('invoice',i)['items'][0]['description']==('As work' if d0('invoice',i).get('send_on') else 'Half')
