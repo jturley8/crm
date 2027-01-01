@@ -1895,3 +1895,10 @@ table:has(.rowmenu[open]){overflow:visible}      /* a menu on one of the last ro
 #main>.bar.tbtitle::after{display:none}
 .setcol>h2:first-child,.sset>h2:first-child{margin-top:6px}
 @media (max-width:700px){.cc-h{min-height:0}}
+
+/* undo beside a message, recurring invoices, and report bars you can choose */
+#toast.show{pointer-events:auto}#toast .undo{margin-left:14px;background:none;border:0;padding:4px 2px;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.recform [data-reveal=dt],.recform .dt{display:none!important}.recform #sendnote{margin:12px 0 0}.recadd{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bars button{flex:1;min-width:0;border:0;background:none;padding:0;font:inherit;font-size:12.5px;color:var(--muted);text-align:center;cursor:pointer}.bars button:is(:hover,:focus-visible,.on){color:var(--text);font-weight:650}.bars button:is(:hover,:focus-visible,.on) i{opacity:1;filter:brightness(.85)}
+@media (max-width:700px){.bars{gap:4px}.bars button{font-size:11px}}
+@media (max-width:700px){.recform .rechead{flex-wrap:nowrap}.recform .rechead h1{flex:1 1 0!important;min-width:0;font-size:20px;line-height:1.2}.recform .rechead>.btn{flex:none;width:auto}}

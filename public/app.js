@@ -45,7 +45,14 @@ let S = {}, COS = [];
 const scopeId = () => { try { return +localStorage.getItem('co') || 0; } catch { return 0; } };
 const coOf = id => COS.find(c => c.id == id) || COS[0] || {};
 
-function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = '', 3000); }
+// after something is deleted, the message offers to put it back (routes/trash.js keeps it for 30 days)
+let undoIds = [], undoTimer = 0;
+function toast(msg, bad) {
+  const t = $('#toast'), ids = bad ? [] : undoIds; t.textContent = msg; t.className = 'show' + (bad ? ' bad' : ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = '', ids.length ? 9000 : 3000); if (!ids.length) return;
+  undoIds = []; clearTimeout(undoTimer); const b = document.createElement('button'); b.type = 'button'; b.className = 'undo'; b.textContent = 'Undo'; t.append(b);
+  b.onclick = guard(async () => { let r; for (const id of ids.reverse()) r = await post(`/deleted/${id}/restore`); toast('Put back'); if (r.href && location.hash !== r.href) location.hash = r.href; else route(); });
+}
+const undoable = id => { undoIds.push(id); clearTimeout(undoTimer); undoTimer = setTimeout(() => { if (undoIds.length) toast('Deleted'); }, 500); };
 let routeSeq = 0;
 async function api(method, url, body, keepAlive) {
   if (method === 'GET' && scopeId() && !/[?&]company=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'company=' + scopeId();
@@ -57,7 +64,7 @@ async function api(method, url, body, keepAlive) {
   if (!r.ok) { toast(j.error || r.statusText, true); throw Object.assign(new Error(j.error || r.statusText), { shown: true, status: r.status }); }
   return j;
 }
-const get = (u, keepAlive) => api('GET', u, undefined, keepAlive), post = (u, b) => api('POST', u, b || {}), put = (u, b) => api('PUT', u, b), del = u => api('DELETE', u);
+const get = (u, keepAlive) => api('GET', u, undefined, keepAlive), post = (u, b) => api('POST', u, b || {}), put = (u, b) => api('PUT', u, b), del = async u => { const r = await api('DELETE', u); if (r.undo) undoable(r.undo); return r; };
 const guard = fn => {                    // swallow expected errors; a button or form being clicked twice runs once (no double-created invoices)
   let busy = 0;                          // when it started; a stuck one (a dialog that was replaced) frees itself after 20 s
   return async (...a) => {
@@ -110,6 +117,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
       const v = vals[f.name] ?? f.default ?? '';
       if (f.type === 'rates') return `<div class="rates" data-rates>${(Array.isArray(vals[f.name]) ? vals[f.name] : []).map(rateRow).join('')}<button type="button" class="btn sm" data-addrate>+ Add a rate</button></div>`;
       if (f.type === 'methods') return methodsInput(f, vals);
+      if (f.type === 'files') return `<input name="${f.name}" type="file" multiple accept="${f.accept || 'image/*,application/pdf'}">`;
       if (f.type === 'newpassword') return pwPairHtml(f.name, { optional: f.optional });
       if (f.type === 'select' && f.managed) return `<select name="${f.name}" data-managed="${f.managed}">${managedOptions(f.managed, v)}</select>`;
       if (f.type === 'select') return `<select name="${f.name}">${f.options.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
@@ -155,7 +163,7 @@ function modal(title, fields, vals = {}, { onchange, submit = 'Save', page } = {
         if (f.type === 'newpassword') { const bad = pwPairCheck(form, f.name, f.optional); if (bad) { toast(bad, true); form.querySelector(`[name="${f.name}"]`).focus(); return; } out[f.name] = form.elements[f.name].value; continue; }
         const el = form.elements[f.name];
         if (f.managed && el.value === '__add__') { out[f.name] = ''; continue; }
-        out[f.name] = f.type === 'checkbox' ? (el.checked ? 1 : 0) : f.type === 'money' ? toMinor(el.value) : f.type === 'number' ? (el.value === '' ? 0 : +el.value) : el.value;
+        out[f.name] = f.type === 'files' ? [...el.files] : f.type === 'checkbox' ? (el.checked ? 1 : 0) : f.type === 'money' ? toMinor(el.value) : f.type === 'number' ? (el.value === '' ? 0 : +el.value) : el.value;
       }
       close(out);
     };
@@ -332,14 +340,14 @@ document.addEventListener('click', e => {
 const routes = [
   [/^\/?$/, dashboard], [/^\/contacts$/, contactsView], [/^\/contact\/(\d+)$/, contactView], [/^\/organization\/(\d+)$/, organizationView],
   [/^\/projects$/, projectsView], [/^\/project\/(\d+)$/, projectView], [/^\/time$/, timeView],
-  [/^\/invoices$/, invoicesView], [/^\/expenses$/, expensesView], [/^\/products$/, productsView], [/^\/credit\/(\d+)$/, creditView], [/^\/credits$/, creditsView], [/^\/month-end$/, monthEndView], [/^\/statement\/(\d+)$/, statementView], [/^\/duplicates$/, duplicatesView], [/^\/emails$/, emailsView], [/^\/invoice\/(new|\d+)$/, invoiceEditor], [/^\/recurring$/, recurringView],
+  [/^\/invoices$/, invoicesView], [/^\/expenses$/, expensesView], [/^\/products$/, productsView], [/^\/credit\/(\d+)$/, creditView], [/^\/credits$/, creditsView], [/^\/month-end$/, monthEndView], [/^\/statement\/(\d+)$/, statementView], [/^\/duplicates$/, duplicatesView], [/^\/emails$/, emailsView], [/^\/invoice\/(new|\d+)$/, invoiceEditor], [/^\/recurring$/, recurringView], [/^\/recurring\/(new|\d+)$/, recurringEditor], [/^\/deleted$/, deletedView],
   [/^\/quotes$/, quotesView], [/^\/quote\/(new|\d+)$/, quoteEditor], [/^\/reports$/, reportsView], [/^\/users$/, usersView], [/^\/account$/, accountView], [/^\/companies$/, companiesView], [/^\/company\/(new|\d+)(?:\/(\w+))?$/, companyView], [/^\/settings(?:\/(\w+))?$/, settingsView],
 ];   // leads.js adds the leads, lead and follow-up screens
 function route() {
   routeSeq++; crumbMore = '';
   if (ME && typeof refreshBadge === 'function') refreshBadge();
   const path = location.hash.slice(1).split('?')[0] || '/';
-  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/prospect': '/leads', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/recurring': '/invoices', '/prospects': '/leads', '/month-end': '/invoices', '/statement': '/contacts', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/account': '/settings' };
+  const base = '/' + path.split('/')[1], alias = { '/contact': '/contacts', '/organization': '/contacts', '/deal': '/leads', '/prospect': '/leads', '/project': '/projects', '/invoice': '/invoices', '/credit': '/invoices', '/credits': '/invoices', '/recurring': '/invoices', '/prospects': '/leads', '/month-end': '/invoices', '/statement': '/contacts', '/duplicates': '/contacts', '/quote': '/quotes', '/company': '/companies', '/users': '/settings', '/deleted': '/settings', '/account': '/settings' };
   const area = PATH_AREA[path.split('/')[1] || ''];
   if (area && !can(area) && !(area === 'companies' || area === 'settings')) {      // not allowed here: go to the first screen this person can use
     const first = Object.entries(NAV_AREA).find(([, a]) => can(a));
@@ -387,19 +395,23 @@ async function loadFiles(card) {
     list.innerHTML = rows.length ? rows.map(f => `<div class="frow" data-f="${f.id}"><a href="/api/files/${f.id}" download>${esc(f.name)}</a><span class="muted">${fsize(f.size)} · ${esc(fdate(localDay(f.created_at)))}${f.by ? ' · ' + esc(f.by) : ''}</span>${mail && can2 ? `<label class="muted"><input type="checkbox" data-mail ${f.attach_to_email ? 'checked' : ''}> Email</label>` : ''}${can2 ? '<span class="link" data-delf>Remove</span>' : ''}</div>`).join('') : '<span class="muted">No files yet.</span>';
   } catch (e) { list.textContent = 'Could not load files.'; }
 }
+async function uploadFiles(type, id, files) {          // how many went up; says which did not
+  let ok = 0;
+  for (const f of files) {
+    if (f.size > 15 * 1048576) { toast(`${f.name} is over 15 MB`, true); continue; }
+    try {
+      const r = await fetch(`/api/files?type=${type}&id=${id}&name=${encodeURIComponent(f.name)}&mime=${encodeURIComponent(f.type || '')}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-CRM-Import': '1' }, body: f });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Upload failed'); ok++;
+    } catch (er) { toast(`${f.name}: ${er.message}`, true); }
+  }
+  return ok;
+}
 function mountFiles(root = document) {
   root.querySelectorAll('.filesCard:not([data-ready])').forEach(card => {
     card.dataset.ready = '1'; loadFiles(card);
     card.addEventListener('change', guard(async e => {
       if (e.target.matches('input[type=file]')) {
-        const files = [...e.target.files]; e.target.value = ''; let ok = 0;
-        for (const f of files) {
-          if (f.size > 15 * 1048576) { toast(`${f.name} is over 15 MB`, true); continue; }
-          try {
-            const r = await fetch(`/api/files?type=${card.dataset.ft}&id=${card.dataset.fid}&name=${encodeURIComponent(f.name)}&mime=${encodeURIComponent(f.type || '')}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-CRM-Import': '1' }, body: f });
-            if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Upload failed'); ok++;
-          } catch (er) { toast(`${f.name}: ${er.message}`, true); }
-        }
+        const files = [...e.target.files]; e.target.value = ''; const ok = await uploadFiles(card.dataset.ft, card.dataset.fid, files);
         if (ok) toast(ok === 1 ? 'File added' : ok + ' files added'); loadFiles(card);
       }
       if (e.target.matches('[data-mail]')) { await put('/files/' + e.target.closest('.frow').dataset.f, { attach_to_email: e.target.checked ? 1 : 0 }); toast(e.target.checked ? 'Will be attached to emails' : 'Will not be attached'); }
@@ -813,7 +825,7 @@ async function organizationView(id) {
   $('#edit') && ($('#edit').onclick = guard(async () => { if (await editOrg(o)) organizationView(id); }));
   $('#share').onclick = guard(() => shareCard('organizations', o.id, o.name));
   $('#addPerson') && ($('#addPerson').onclick = guard(async () => { const cid = await editContact({ organization_id: o.id, company: o.name, ...Object.fromEntries(ADDR_KEYS.map(k => [k, o[k] || ''])), tax_id: o.tax_id, phone: o.phone, ...(o.country && o.country !== 'other' ? { country: o.country, ...countryFor(o.country) } : {}) }); if (cid) organizationView(id); }));
-  $('#delo') && ($('#delo').onclick = guard(async () => { if (await confirmBox('Delete this organization? (Only possible when it has no people.)')) { await del('/organizations/' + id); location.hash = '#/contacts?tab=orgs'; } }));
+  $('#delo') && ($('#delo').onclick = guard(async () => { if (await confirmBox('Delete this organization? (Only possible when it has no people.)', 'Delete')) { await del('/organizations/' + id); location.hash = '#/contacts?tab=orgs'; } }));
 }
 async function shareCard(kind, id, name) {       // kind: 'contacts' | 'organizations'
   const v = await modal('Share ' + name, [{ type: 'note', html: 'Sends or saves a contact card (.vcf) that opens in Apple Contacts, Google Contacts and Outlook.' }, { name: 'act', label: 'What next?', type: 'select', options: [['email', 'Email it to someone'], ['download', 'Download the card']] }, { name: 'to', label: 'Send to (email)', placeholder: 'only for “Email it”' }, { name: 'message', label: 'Message (optional)', type: 'textarea' }], { act: 'email' }, { submit: 'Continue' });
@@ -938,7 +950,7 @@ async function contactView(id) {
   }));
   wireNotes(() => contactView(id)); wireDeals(() => contactView(id));
   $('#newDeal') && ($('#newDeal').onclick = guard(async () => { const d = await editDeal({ contact_id: c.id }); if (d) location.hash = '#/deal/' + d; }));
-  $('#delc') && ($('#delc').onclick = guard(async () => { if (await confirmBox('Delete this person and all their projects, time and notes?')) { await del('/contacts/' + id); location.hash = '#/contacts'; } }));
+  $('#delc') && ($('#delc').onclick = guard(async () => { if (await confirmBox('Delete this person and all their projects, time and notes? You can put them back for 30 days.', 'Delete')) { await del('/contacts/' + id); location.hash = '#/contacts'; } }));
 }
 
 /* ---------- projects & time ---------- */
@@ -1071,7 +1083,7 @@ async function projectView(id) {
   if ($('#bill')) $('#bill').onclick = guard(async () => { const r = await post(`/projects/${id}/bill-time`); location.hash = '#/invoice/' + r.id; });
   if ($('#billFixed')) $('#billFixed').onclick = guard(() => invoiceFee(p, g.fixed_remaining));
   $('#main').onclick = guard(async e => { if (e.target.dataset.del) { await del('/time_entries/' + e.target.dataset.del); again(); } });
-  $('#delp').onclick = guard(async () => { if (await confirmBox('Delete this project, its tasks and its time entries?')) { await del('/projects/' + id); location.hash = '#/projects'; } });
+  $('#delp').onclick = guard(async () => { if (await confirmBox('Delete this project, its tasks and its time entries? You can put it back for 30 days.', 'Delete')) { await del('/projects/' + id); location.hash = '#/projects'; } });
 }
 async function timeView() {
   const [all0, projects] = await Promise.all([get('/time'), get('/projects')]), all = await listFilter('time', all0);
@@ -1296,17 +1308,17 @@ const numField = (doc, kind, co, editable) => editable
   ? `<div class="field"><label for="f_num">${kind} number</label><input id="f_num" value="${doc.id ? esc(doc.number) : ''}" placeholder="${doc.id ? '' : esc(docNo(kind === 'Invoice' ? co.invoice_prefix : co.quote_prefix || 'Q-', kind === 'Invoice' ? co.next_invoice_number : co.next_quote_number, co.number_digits))}" title="${doc.id ? 'Can be changed until it is sent' : 'Leave blank for the next number, or type your own'}" maxlength="40" autocomplete="off"></div>`
   : '';
 async function pickClient(kind, contacts) {
-  const what = kind === 'quote' ? 'quote' : 'invoice', rank = c => c.status === 'client' ? 0 : c.status === 'lead' ? 1 : 2;
+  const rec = kind === 'recurring', what = kind === 'quote' ? 'quote' : 'invoice', page = rec ? 'recurring' : what, rank = c => c.status === 'client' ? 0 : c.status === 'lead' ? 1 : 2;
   const all = contacts.filter(c => !+c.archived).sort((a, b) => rank(a) - rank(b) || clientLabel(a).localeCompare(clientLabel(b)));
   let recent = [];
   try { const docs = await get(`/${what}s?company=0`, true), seen = new Set(); for (const d of docs.sort((x, y) => String(y.issue_date).localeCompare(String(x.issue_date)) || y.id - x.id)) { if (seen.size >= 5) break; if (!seen.has(d.contact_id)) { const c = contacts.find(x => x.id === d.contact_id); if (c) { seen.add(c.id); recent.push(c); } } } } catch { recent = []; }
-  const item = (c, grp) => `<a role="option" data-g="${grp}" href="#/${what}/new?contact=${c.id}" data-s="${esc((clientLabel(c) + ' ' + (c.email || '')).toLowerCase())}"><b>${esc(clientLabel(c))}</b><span class="muted">${esc([c.email, c.currency, c.status].filter(Boolean).join(' · '))}</span></a>`;
-  view(`<div class="bar"><h1 class="grow">New ${what}</h1><a class="btn" href="#/${what}s">Cancel</a></div>
+  const item = (c, grp) => `<a role="option" data-g="${grp}" href="#/${page}/new?contact=${c.id}" data-s="${esc((clientLabel(c) + ' ' + (c.email || '')).toLowerCase())}"><b>${esc(clientLabel(c))}</b><span class="muted">${esc([c.email, c.currency, c.status].filter(Boolean).join(' · '))}</span></a>`;
+  view(`<div class="bar"><h1 class="grow">New ${rec ? 'recurring invoice' : what}</h1><a class="btn" href="#/${rec ? page : what + 's'}">Cancel</a></div>
   <div class="card pickc-card"><h3>Who is this ${what} for?</h3>
   <input id="pcq" type="search" placeholder="Type a name, organization or email…" aria-label="Search clients" aria-controls="pclist" autocomplete="off">
   <div class="pclist" id="pclist" role="listbox" aria-label="Clients">${recent.length ? `<div class="pcg" data-gh="r">Recent</div>${recent.map(c => item(c, 'r')).join('')}<div class="pcg" data-gh="a">Everyone</div>` : ''}${all.map(c => item(c, 'a')).join('')}</div>
   <p class="muted" id="pcnone" hidden>No one matches. <a href="#/contacts?tab=people">Add them in Contacts</a> first.</p></div>`);
-  docSave.offer(kind);
+  if (!rec) docSave.offer(kind);
   const q = $('#pcq'), links = () => [...document.querySelectorAll('#pclist a')].filter(x => !x.hidden);
   let at = 0;
   const mark = () => { const v = links(); at = Math.max(0, Math.min(at, v.length - 1)); document.querySelectorAll('#pclist a').forEach(x => x.classList.remove('on')); if (v[at]) { v[at].classList.add('on'); v[at].scrollIntoView({ block: 'nearest' }); } };
@@ -1458,7 +1470,7 @@ async function invoiceEditor(id) {
     const emailed = (inv.events || []).some(e => e.type === 'emailed');
     const main = isNew ? '' : draft ? '<button class="btn primary" id="sendNow">Send invoice</button>' : voided ? '' : late && open ? '<button class="btn primary" id="remind">Send reminder</button>' + payBtn(false) : open ? payBtn(true) + `<button class="btn" id="mailInv">${emailed ? 'Email again' : 'Email invoice'}</button>` : `<button class="btn" id="mailInv">Email invoice</button>`;
     const share = isNew ? '' : `<details class="menu"><summary class="btn">Share</summary><div class="pop"><a href="/pay/${inv.token}" target="_blank">View as your client sees it</a><button type="button" id="copy">Copy pay link</button><a href="/api/invoices/${inv.id}/pdf" target="_blank">Download PDF</a></div></details>`;
-    const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop"><button type="button" id="dup">Duplicate as new draft</button>${['sent', 'paid'].includes(inv.status) ? '<button type="button" id="credit">Issue credit note</button>' : ''}${inv.status === 'sent' && inv.balance > 0 ? '<button type="button" id="writeOff">Write off the balance…</button>' : ''}${inv.status !== 'draft' && !voided ? '<button type="button" id="unsend">Move back to draft</button>' : ''}${draft ? '<button type="button" class="dangerItem" id="delinv">Delete draft</button>' : ''}${!draft && !voided ? '<button type="button" class="dangerItem" id="void">Void invoice</button>' : ''}</div></details>`;
+    const more = isNew ? '' : `<details class="menu"><summary class="btn" aria-label="More actions">More</summary><div class="pop"><button type="button" id="dup">Duplicate as new draft</button>${can('recurring', 'edit') ? `<a href="#/recurring/new?from=${inv.id}">Repeat this invoice…</a>` : ''}${['sent', 'paid'].includes(inv.status) ? '<button type="button" id="credit">Issue credit note</button>' : ''}${inv.status === 'sent' && inv.balance > 0 ? '<button type="button" id="writeOff">Write off the balance…</button>' : ''}${inv.status !== 'draft' && !voided ? '<button type="button" id="unsend">Move back to draft</button>' : ''}${draft ? '<button type="button" class="dangerItem" id="delinv">Delete draft</button>' : ''}${!draft && !voided ? '<button type="button" class="dangerItem" id="void">Void invoice</button>' : ''}</div></details>`;
     const revEvents = (inv.events || []).filter(e => e.type === 'revised'), revOf = e => (inv.revisions || [])[revEvents.indexOf(e)];
     // the parts both screens share: money in, plan, credit notes, files and history
     const payList = !inv.payments?.length ? '<div class="muted">No payments yet</div>' : `<table><tbody>${inv.payments.map(p => `<tr><td>${esc(fdate(p.date, L))}</td><td>${esc({ credit: 'Credit applied', writeoff: 'Written off', stripe: 'card/bank' }[p.method] || p.method)}</td><td>${esc(p.method === 'stripe' ? 'via Stripe' : /^(manual|credit|writeoff|pay)-/.test(p.reference) ? '' : p.reference)}</td><td class="r">${money(p.amount, inv.currency, L)}</td><td class="r"><span class="link" data-delpay="${p.id}">✕</span></td></tr>`).join('')}</tbody></table>`;
@@ -1586,7 +1598,7 @@ async function invoiceEditor(id) {
     $('#unsched') && ($('#unsched').onclick = guard(async () => { await del(`/invoices/${id}/schedule`); toast('Scheduled send cancelled'); invoiceEditor(id); }));
     $('#unsend') && ($('#unsend').onclick = guard(async () => { await post(`/invoices/${id}/status`, { status: 'draft' }); invoiceEditor(id); }));
     $('#void') && ($('#void').onclick = guard(async () => { if (await confirmBox('Void this invoice? It will no longer count as owed.')) { await post(`/invoices/${id}/status`, { status: 'void' }); invoiceEditor(id); } }));
-    $('#delinv') && ($('#delinv').onclick = guard(async () => { if (await confirmBox('Delete this draft?')) { ds.done(); await del('/invoices/' + id); location.hash = '#/invoices'; } }));
+    $('#delinv') && ($('#delinv').onclick = guard(async () => { if (await confirmBox('Delete this draft?', 'Delete')) { ds.done(); await del('/invoices/' + id); location.hash = '#/invoices'; } }));
     const mailFlow = guard(async kind => {
       if (!S.smtp_enabled) return toast('Email isn\'t set up yet — connect an account under Settings → Email', true);
       const d = await get(`/invoices/${id}/email-draft?kind=${kind}`);
@@ -1806,7 +1818,7 @@ async function quoteEditor(id) {
     $('#markAcc') && ($('#markAcc').onclick = () => setStatus('accepted'));
     $('#markDec') && ($('#markDec').onclick = () => setStatus('declined'));
     $('#reopen') && ($('#reopen').onclick = () => setStatus('sent')); $('#reopen2') && ($('#reopen2').onclick = () => setStatus('sent'));
-    $('#delq') && ($('#delq').onclick = guard(async () => { if (await confirmBox('Delete this quote?')) { ds.done(); await del('/quotes/' + id); location.hash = '#/quotes'; } }));
+    $('#delq') && ($('#delq').onclick = guard(async () => { if (await confirmBox('Delete this quote?', 'Delete')) { ds.done(); await del('/quotes/' + id); location.hash = '#/quotes'; } }));
     $('#copy') && ($('#copy').onclick = () => navigator.clipboard.writeText(q.view_url).then(() => toast('Link copied')));
     const convertFlow = guard(async () => {
       if (!isNew && !frozen && $('#rows')) await ds.put(readForm());
@@ -1896,39 +1908,104 @@ async function usersView() {
 const AREAS_ORDER = ['contacts', 'projects', 'time', 'quotes', 'invoices', 'expenses', 'recurring', 'reports', 'companies', 'settings', 'data', 'users'];
 
 /* ---------- recurring ---------- */
+const EVERY = [['monthly', 'Every month'], ['quarterly', 'Every 3 months'], ['yearly', 'Every year']], everyText = k => (EVERY.find(e => e[0] === k) || [k, k])[1];
 async function recurringView() {
-  const [rows, contacts] = await Promise.all([get('/recurring'), get('/contacts')]);
-  view(`<div class="bar"><h1 class="grow">Recurring</h1>${invPages('#/recurring')}<button class="btn" id="run">Run due now</button><button class="btn primary" id="new">+ New recurring invoice</button></div>
-  <p class="muted">Each invoice is created on its date. It waits as a draft for you to check, unless you chose to send it automatically.</p>
-  ${rows.length ? `<table><thead><tr><th>Client</th><th>Description</th><th class="r">Amount</th><th>Every</th><th>Next</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(name(r))}</td><td>${esc(r.description)}</td><td class="r">${money(r.amount, r.currency, r.locale)}</td><td>${esc(r.interval)}</td><td>${esc(fdate(r.next_date, r.locale))}</td><td>${r.active ? badge('active') : badge('inactive')}${r.auto_send ? ' auto-send' : ''}</td><td class="r"><span class="link" data-tg="${r.id}" data-a="${r.active}">${r.active ? 'pause' : 'resume'}</span> · <span class="link" data-del="${r.id}">delete</span></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No recurring invoices</div>'}`);
-  $('#run').onclick = guard(async () => { const r = await post('/recurring/run'); toast(`${r.created} invoice(s) created`); recurringView(); });
-  $('#new').onclick = guard(async () => {
-    const v = await modal('New recurring invoice', [{ name: 'contact_id', label: 'Client', type: 'select', options: contacts.map(c => [c.id, clientLabel(c)]) }, { name: 'description', label: 'Line description (e.g. Managed IT retainer)' }, { name: 'amount', label: 'Amount (client currency, before tax)', type: 'money' }, { name: 'interval', label: 'Repeat', type: 'select', options: ['monthly', 'quarterly', 'yearly'] }, { name: 'next_date', label: 'First / next invoice date', type: 'date' }, { name: 'terms_days', label: 'Payment terms (days)', type: 'number' }, { name: 'auto_send', label: 'Mark as sent automatically (otherwise created as draft)', type: 'checkbox' }], { next_date: today(), terms_days: 30, interval: 'monthly' });
-    if (v && v.description && v.amount) { await post('/recurring', { ...v, active: 1 }); recurringView(); }
-  });
+  const rows = await get('/recurring'), edit = can('recurring', 'edit'), due = rows.filter(r => +r.active && r.next_date <= today()).length;
+  view(`<div class="bar"><h1 class="grow">Recurring</h1>${invPages('#/recurring')}${edit ? `<button class="btn" id="run">Create due invoices now</button><a class="btn primary" id="new" href="#/recurring/new">+ New recurring invoice</a>` : ''}</div>
+  ${rows.length ? `<table><thead><tr><th>Client</th><th>For</th><th class="r">Amount</th><th>How often</th><th>Next invoice</th><th>When it is made</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => { const more = r.items.filter(x => !x.kind).length - 1; return `<tr data-href="#/recurring/${r.id}"><td><b>${esc(name(r))}</b></td><td>${esc(r.description)}${more > 0 ? `<div class="pl muted">and ${plural(more, 'more line')}</div>` : ''}</td><td class="r">${money(r.amount, r.currency, r.locale)}</td><td>${everyText(r.interval)}</td><td data-sort="${esc(r.next_date)}">${+r.active ? esc(fdate(r.next_date, r.locale)) : '<span class="muted">Paused</span>'}</td><td>${+r.auto_send ? 'Emailed to the client' : 'Kept as a draft'}</td><td>${badge(+r.active ? 'active' : 'inactive')}</td><td class="r">${edit ? `<a class="btn sm" href="#/recurring/${r.id}">Edit</a> <button type="button" class="btn sm" data-tg="${r.id}" data-a="${r.active}">${+r.active ? 'Pause' : 'Resume'}</button> <button type="button" class="btn sm" data-del="${r.id}">Delete</button>` : ''}</td></tr>`; }).join('')}</tbody></table>`
+    : `<div class="empty">Nothing repeats yet. Set up a recurring invoice for work you bill regularly, such as a support contract.</div>`}`);
+  subline([plural(rows.filter(r => +r.active).length, 'active recurring invoice'), due && due + ' due now']);
+  if ($('#run')) $('#run').onclick = guard(async () => { const r = await post('/recurring/run'); toast(r.created ? plural(r.created, 'invoice') + ' created' : 'Nothing is due yet'); recurringView(); });
   $('#main').onclick = guard(async e => {
-    if (e.target.dataset.tg) { await put('/recurring/' + e.target.dataset.tg, { active: +e.target.dataset.a ? 0 : 1 }); recurringView(); }
-    if (e.target.dataset.del && await confirmBox('Delete this recurring invoice? Existing invoices are kept.')) { await del('/recurring/' + e.target.dataset.del); recurringView(); }
+    const tg = e.target.closest('[data-tg]'), d = e.target.closest('[data-del]');
+    if (tg) { await put('/recurring/' + tg.dataset.tg, { active: +tg.dataset.a ? 0 : 1 }); toast(+tg.dataset.a ? 'Paused' : 'Running again'); recurringView(); }
+    if (d && await confirmBox('Delete this recurring invoice? Invoices it has already made are kept.', 'Delete')) { await del('/recurring/' + d.dataset.del); toast('Deleted'); recurringView(); }
+  });
+}
+// set up like an invoice: the same lines, with how often and what happens each time in place of the dates
+async function recurringEditor(id) {
+  const isNew = id === 'new', Q = qs(); await docSave.settle();
+  const [contacts, projects] = await Promise.all([get('/contacts?company=0'), get('/projects?company=0')]), from = isNew && +Q.get('from') ? await get('/invoices/' + +Q.get('from')) : null;       // "Repeat this invoice" starts from one
+  if (isNew && !from && contacts.length && !cOf0(contacts, +Q.get('contact'))) return await pickClient('recurring', contacts);
+  const keep = ({ kind = '', description, details = '', qty, unit_price, disc_pct = 0, disc_amt = 0, notax = false }) => ({ kind, description, details, qty, unit_price, disc_pct, disc_amt, notax });
+  let r;
+  if (isNew) {
+    const c = cOf0(contacts, from ? from.contact_id : +Q.get('contact'));
+    if (!c) return view('<div class="empty">Add a contact first.</div>');
+    r = { contact_id: c.id, project_id: from?.project_id || null, interval: 'monthly', next_date: from ? [from.issue_date, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].reduce((d, n) => d > today() ? d : addMonthsJS(from.issue_date, n)) : today(), terms_days: termsFor(c), auto_send: 0, active: 1, notes: from?.notes || '', po_number: from?.po_number || '', items: from ? from.items.map(keep) : [{ description: '', qty: 1, unit_price: c.rate || 0 }] };
+  } else { r = (await get('/recurring?company=0')).find(x => x.id == id); if (!r) return view('<div class="empty">That recurring invoice has been deleted. <a href="#/recurring">All recurring invoices</a></div>'); }
+  await loadItems(r.contact_id);
+  const edit = can('recurring', 'edit'), c = cOf0(contacts, r.contact_id), co = coOf(c.company_id), L = c.locale, rate = c.country === 'GB' ? +co.gb_tax_rate : c.country === 'US' ? +co.us_tax_rate : 0, taxl = c.country === 'GB' ? co.gb_tax_label : co.us_tax_label;
+  let dirty = false;
+  const readForm = () => ({ project_id: +$('#f_project').value || null, interval: $('#f_every').value, next_date: $('#f_next').value, terms_days: +$('#f_terms').value || 0, po_number: $('#f_po').value.trim(), auto_send: $('#f_send').value === '1' ? 1 : 0, notes: $('#f_notes').value, items: readLines().map(keep) });
+  const sync = () => { Object.assign(r, readForm()); dirty = true; };
+  const recalc = () => {
+    const items = readLines(); lineAmounts(items, c.currency, L); document.querySelectorAll('#rows .lt').forEach(e => e.hidden = !rate);
+    $('#totals').innerHTML = totalsHtml(docTotalsJS(items, 0, 0, rate), rate, taxl, c.currency, L, 0);
+    $('#sendnote').innerHTML = $('#f_send').value === '1' ? (c.email ? `It goes to <b>${esc(c.email)}</b> that day, without you checking it first.` : `<span class="bad">${esc(c.name)} has no email address, so it could not be sent. <a href="#/contact/${c.id}">Add one</a></span>`) : 'It waits in Invoices for you to check and send.';
+  };
+  const render = () => {
+    view(`<form class="recform" id="recForm"><div class="bar rechead"><h1 class="grow">${isNew ? 'New recurring invoice' : 'Recurring invoice'} ${isNew || +r.active ? '' : badge('inactive')}</h1><a class="btn" href="#/recurring" id="recCancel">Cancel</a>${edit ? '<button class="btn primary" id="save">Save</button>' : ''}</div>
+    <p class="recsub"><a href="#/contact/${c.id}">${esc(clientLabel(c))}</a></p>
+    <div class="card invhead"><div class="invgrid four">
+      <div class="field"><label for="f_every">How often</label><select id="f_every">${EVERY.map(([k, l]) => `<option value="${k}" ${k === r.interval ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label for="f_next">${isNew ? 'First' : 'Next'} invoice date</label><input id="f_next" type="date" required value="${esc(r.next_date)}"></div>
+      <div class="field"><label for="f_terms">Due after (days)</label><input id="f_terms" type="number" min="0" max="365" value="${+r.terms_days}"></div>
+      <div class="field"><label for="f_send">Each time</label><select id="f_send"><option value="0">Make a draft to check</option><option value="1" ${+r.auto_send ? 'selected' : ''}>Email it to the client</option></select></div>
+      <div class="field"><label for="f_project">Project (optional)</label><select id="f_project"><option value="">—</option>${projects.filter(p => p.contact_id == r.contact_id).map(p => `<option value="${p.id}" ${p.id == r.project_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="f_po">PO number (optional)</label><input id="f_po" maxlength="60" autocomplete="off" value="${esc(r.po_number || '')}"></div></div><p class="muted" id="sendnote" aria-live="polite"></p></div>
+    <table class="items"><thead><tr><th>Description</th><th style="width:84px">Qty</th><th style="width:124px">Unit price</th><th class="r" style="width:96px">Amount</th><th style="width:30px"></th></tr></thead><tbody id="rows">${r.items.map((it, i) => lineRow(it, i, r.items.length, !edit)).join('')}</tbody></table>
+    <p class="recadd"><button type="button" class="btn sm" id="addrow">+ Add line</button> <button type="button" class="btn sm" id="addhead">+ Heading</button> <span class="muted">Type {month}, {last month} or {year} in a line and each invoice fills in its own.</span></p>
+    <div class="docfoot"><div><div class="field"><label for="f_notes">Notes (shown on each invoice)</label><textarea data-fmt id="f_notes">${esc(r.notes || '')}</textarea></div></div><div><div class="totals" id="totals"></div></div></div></form>`);
+    addButtons(sync, () => r.items, render); recalc();
+    if (!edit) $('#recForm').querySelectorAll('input,select,textarea').forEach(x => x.disabled = true);
+    $('#main').oninput = $('#main').onchange = e => { if (e.target.closest('#recForm')) { dirty = true; recalc(); } };
+    $('#main').onclick = guard(async e => {
+      if (e.target.id === 'recCancel' && dirty) { e.preventDefault(); if (await confirmBox('Discard your changes?', 'Discard')) location.hash = '#/recurring'; return; }
+      const b = e.target.closest('button'); if (b) lineClick(b, sync, () => r.items, render);
+    });
+    $('#recForm').onsubmit = guard(async e => {
+      e.preventDefault(); const b = readForm();
+      if (!b.items.some(i => !i.kind && i.description.trim())) return toast('Describe at least one line', true);
+      if (isNew) await post('/recurring', { ...b, contact_id: c.id, active: 1 }); else await put('/recurring/' + id, b);
+      toast(isNew ? `Set up. The first invoice is dated ${fdate(b.next_date, L)}` : 'Saved'); location.hash = '#/recurring';
+    });
+  };
+  render();
+}
+const addMonthsJS = (d, n) => { const [y, m, x] = d.split('-').map(Number), t = new Date(Date.UTC(y, m - 1 + n, 1)), last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(x, last)); return t.toISOString().slice(0, 10); };
+
+/* ---------- recently deleted ---------- */
+async function deletedView() {
+  const r = await get('/deleted'), L = appLocale();
+  view(`<div class="bar"><h1 class="grow">Recently deleted</h1></div><p class="muted">What you delete stays here for ${r.keep} days, with everything that went with it. After that it is gone for good.</p>
+  ${r.rows.length ? `<table><thead><tr><th>What</th><th>Name</th><th>Deleted</th><th>Kept until</th><th></th></tr></thead><tbody>${r.rows.map(x => `<tr data-tid="${x.id}"><td>${esc(x.kind)}</td><td><b>${esc(x.label)}</b>${x.with > 0 ? `<div class="pl muted">with ${plural(x.with, 'linked record')}</div>` : ''}</td><td data-sort="${esc(x.date)}">${esc(fdate(x.date, L))}${x.by ? `<div class="pl muted">by ${esc(x.by)}</div>` : ''}</td><td data-sort="${esc(x.until)}">${esc(fdate(x.until, L))}</td><td class="r"><button type="button" class="btn sm" data-back>Put back</button> <button type="button" class="btn sm" data-gone>Delete for good</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Nothing has been deleted lately.</div>'}`);
+  $('#main').onclick = guard(async e => {
+    const id = e.target.closest('[data-tid]')?.dataset.tid; if (!id) return;
+    if (e.target.matches('[data-back]')) { const b = await post(`/deleted/${id}/restore`); toast('Put back'); if (b.href) location.hash = b.href; else deletedView(); }
+    if (e.target.matches('[data-gone]') && await confirmBox('Delete this for good? It cannot be put back after this.', 'Delete for good')) { await del('/deleted/' + id); toast('Deleted for good'); deletedView(); }
   });
 }
 
 /* ---------- reports ---------- */
 async function reportsView() {
-  const year = qs().get('year') || new Date().getFullYear();
-  const [r, pl] = await Promise.all([get('/reports?year=' + year), can('contacts') ? get('/reports/pipeline').catch(() => null) : null]), max = Math.max(1, ...r.months.map(m => m.base));
+  const year = qs().get('year') || '', L = appLocale(), mon = m => new Date(m + '-15T12:00:00Z').toLocaleString(L, { month: 'short', timeZone: 'UTC' }), monLong = m => new Date(m + '-15T12:00:00Z').toLocaleString(L, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const [r, pl] = await Promise.all([get(year ? '/reports?year=' + year : '/reports?period=12m'), can('contacts') ? get('/reports/pipeline').catch(() => null) : null]), max = Math.max(1, ...r.months.map(m => m.base));
   const yrs = [0, 1, 2, 3].map(i => new Date().getFullYear() - i);
-  view(`<div class="printhead"><b>${esc((COS.find(c => c.id == scopeId()) || COS[0] || {}).name || 'Report')}</b><span>Reports for ${esc(year)} · generated ${esc(fdate(today()))}</span></div>
-  <div class="bar"><h1 class="grow">Reports</h1>${can('invoices') ? '<a class="btn" href="#/reports/clients">Sales by client</a><a class="btn" href="#/reports/payments">Payments received</a><a class="btn" href="#/reports/builder">Build an invoice report</a>' : ''}<button class="btn primary" id="rprint">Print / save as PDF</button><select id="yr" aria-label="Year">${yrs.map(y => `<option ${y == year ? 'selected' : ''}>${y}</option>`).join('')}</select><button class="btn" id="rcsv">Download CSV</button></div>
+  view(`<div class="printhead"><b>${esc((COS.find(c => c.id == scopeId()) || COS[0] || {}).name || 'Report')}</b><span>Reports for ${esc(r.year)} · generated ${esc(fdate(today()))}</span></div>
+  <div class="bar"><h1 class="grow">Reports</h1>${can('invoices') ? '<a class="btn" href="#/reports/clients">Sales by client</a><a class="btn" href="#/reports/payments">Payments received</a><a class="btn" href="#/reports/builder">Build an invoice report</a>' : ''}<button class="btn primary" id="rprint">Print / save as PDF</button><select id="yr" aria-label="Period"><option value="">Last 12 months</option>${yrs.map(y => `<option ${y == year ? 'selected' : ''}>${y}</option>`).join('')}</select><button class="btn" id="rcsv">Download CSV</button></div>
   <h2>Payments received by month (${esc(r.base)} equivalent, at each invoice's exchange rate)</h2>
-  <div class="card"><div class="bars">${r.months.map(m => `<div title="${esc(curMap(m.by_currency))}"><i style="height:${m.base / max * 120}px"></i>${m.month.slice(5)}</div>`).join('')}</div>
-  <p><b>Total ${money(Math.round(r.months.reduce((a, m) => a + m.base, 0)), r.base)}</b> · hover a bar for the original-currency breakdown</p></div>
+  <div class="card"><div class="bars">${r.months.map((m, i) => `<button type="button" data-bar="${i}" aria-label="${esc(monLong(m.month))}: ${esc(money(Math.round(m.base), r.base))}"><i style="height:${m.base / max * 120}px"></i>${esc(mon(m.month))}</button>`).join('')}</div>
+  <p><b>Total ${money(Math.round(r.months.reduce((a, m) => a + m.base, 0)), r.base)}</b> <span id="barSay" class="muted" aria-live="polite">Choose a month to see what came in.</span></p></div>
   <h2>Profit & loss — cash basis (${esc(r.year)})</h2>${Object.keys(r.pnl).length ? `<table><thead><tr><th>Currency</th><th class="r">Payments received</th><th class="r">Expenses</th><th class="r">Net</th></tr></thead><tbody>${Object.entries(r.pnl).map(([c, v]) => `<tr><td>${c}</td><td class="r">${money(v.income, c)}</td><td class="r">${money(v.expenses, c)}</td><td class="r"><b>${money(v.income - v.expenses, c)}</b></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No income or expenses yet</div>'}
-  <div class="two"><div><h2>By client</h2>${r.clients.length ? `<table><tbody>${r.clients.map(c => `<tr><td>${esc(c.name)}</td><td class="r">${money(Math.round(c.amount), r.base)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No payments this year</div>'}</div>
+  <div class="two"><div><h2>By client</h2>${r.clients.length ? `<table><tbody>${r.clients.map(c => `<tr><td>${esc(c.name)}</td><td class="r">${money(Math.round(c.amount), r.base)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No payments in this period</div>'}</div>
   <div><h2>Receivables ageing</h2>${Object.keys(r.aging).length ? `<table><thead><tr><th>Currency</th><th class="r">Current</th><th class="r">1–30</th><th class="r">31–60</th><th class="r">60+</th></tr></thead><tbody>${Object.entries(r.aging).map(([c, b]) => `<tr><td>${c}</td>${['current', '1-30', '31-60', '60+'].map(k => `<td class="r">${money(b[k], c)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<div class="empty">Nothing outstanding</div>'}
   <h2>Tax on invoices issued in ${esc(r.year)}</h2>${Object.keys(r.tax).length ? `<table><tbody>${Object.entries(r.tax).map(([k, v]) => { const [c, l] = k.split('|'); return `<tr><td>${esc(l)} (${c})</td><td class="r">${money(v, c)}</td></tr>`; }).join('')}</tbody></table>` : '<div class="empty">No tax charged</div>'}</div></div>
-  ${can('invoices|quotes') ? `<h2>Sales by product &amp; service (${esc(r.year)})</h2>${r.items && r.items.length ? `<table><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Invoices</th><th class="r">Billed (before tax)</th></tr></thead><tbody>${r.items.map(x => `<tr><td>${esc(x.name)}${x.saved ? '' : ' <span class="tag" title="Not on your Products &amp; services list yet">not saved</span>'}</td><td class="r">${+(+x.qty).toFixed(2)}</td><td class="r">${x.invoices}</td><td class="r">${money(x.amount, x.currency)}</td></tr>`).join('')}</tbody></table><p class="muted">Sent and paid invoices issued in ${esc(r.year)}, grouped by line description. Drafts and void invoices are left out. <a href="#/products">Manage products &amp; services</a></p>` : '<div class="empty">No invoiced items this year.</div>'}` : ''}`);
+  ${can('invoices|quotes') ? `<h2>Sales by product &amp; service (${esc(r.year)})</h2>${r.items && r.items.length ? `<table><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Invoices</th><th class="r">Billed (before tax)</th></tr></thead><tbody>${r.items.map(x => `<tr><td>${esc(x.name)}${x.saved ? '' : ' <span class="tag" title="Not on your Products &amp; services list yet">not saved</span>'}</td><td class="r">${+(+x.qty).toFixed(2)}</td><td class="r">${x.invoices}</td><td class="r">${money(x.amount, x.currency)}</td></tr>`).join('')}</tbody></table><p class="muted">Sent and paid invoices issued in ${esc(r.year)}, grouped by line description. Drafts and void invoices are left out. <a href="#/products">Manage products &amp; services</a></p>` : '<div class="empty">No invoiced items in this period.</div>'}` : ''}`);
   $('#main').insertAdjacentHTML('beforeend', pipelineReport(pl));
-  $('#yr').onchange = () => location.hash = '#/reports?year=' + $('#yr').value;
+  const say = e => { const b = e.target.closest('[data-bar]'); if (!b) return; const m = r.months[+b.dataset.bar]; $('#main').querySelectorAll('[data-bar]').forEach(x => x.classList.toggle('on', x === b)); $('#barSay').innerHTML = `${esc(monLong(m.month))}: <b>${money(Math.round(m.base), r.base)}</b>${Object.keys(m.by_currency).length > 1 || Object.keys(m.by_currency).some(c => c !== r.base) ? ' (' + esc(curMap(m.by_currency)) + ')' : ''}`; };
+  for (const ev of ['click', 'mouseover', 'focusin']) $('#main').querySelector('.bars').addEventListener(ev, say);
+  $('#yr').onchange = () => location.hash = '#/reports' + ($('#yr').value ? '?year=' + $('#yr').value : '');
   $('#rprint').onclick = () => window.print();
   $('#rcsv').onclick = () => {                                   // everything on this page, as one spreadsheet-friendly file
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, row = a => a.map(q).join(','), n = v => (v / 100).toFixed(2), L = [];
@@ -1937,7 +2014,7 @@ async function reportsView() {
     L.push(row(['By client (' + r.base + ')']), row(['Client', 'Amount']), ...r.clients.map(c => row([c.name, n(c.amount)])), '');
     L.push(row(['Receivables ageing']), row(['Currency', 'Current', '1-30', '31-60', '60+']), ...Object.entries(r.aging).map(([c, b]) => row([c, ...['current', '1-30', '31-60', '60+'].map(k => n(b[k]))])), '');
     L.push(row(['Tax on invoices issued']), row(['Tax', 'Amount']), ...Object.entries(r.tax).map(([k, v]) => { const [c, l] = k.split('|'); return row([l + ' (' + c + ')', n(v)]); }));
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + L.join('\r\n')], { type: 'text/csv' })); a.download = `reports-${r.year}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + L.join('\r\n')], { type: 'text/csv' })); a.download = `reports-${r.from.slice(0, 7)}-to-${r.to.slice(0, 7)}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   };
 }
 
@@ -2043,6 +2120,7 @@ async function settingsView(tab) {
     <div class="field"><label>Old <code>.secret</code> file <span class="muted">(optional — keeps saved email and Stripe settings; it is in the same folder, and may be hidden)</span></label><input type="file" id="impSecret"></div>
     <button class="btn" id="impGo">Check the file</button>
     <p class="muted">Nothing changes until you confirm. This copy is backed up first, and that backup can be restored from the Backups list above.</p></div>
+  <div class="card"><h3>Recently deleted</h3><p>Anything you delete is kept for 30 days, so you can put it back. <a href="#/deleted">See what has been deleted</a></p></div>
   <div class="card" id="freshCard"><h3>Start fresh</h3><p class="muted">Clear out what you entered while trying the CRM. You choose what goes. Your companies, logos, settings, email, templates, products and users stay, and a backup is made first.</p><button class="btn" id="freshGo">Choose what to clear</button></div>` : ''}
   </section>` : ''}
   </div>
@@ -2349,17 +2427,18 @@ async function integrationsUi() {
 async function expenseForm(e = {}) {
   const clients = can('contacts') ? await get('/contacts?company=0').catch(() => []) : [];
   const past = can('expenses') ? await get('/expenses').catch(() => []) : [], vendors = [...new Set(past.map(x => x.vendor).filter(Boolean))].sort();
-  const fields = [...(COS.length > 1 ? [{ name: 'company_id', label: 'Company', type: 'select', options: COS.map(c => [c.id, c.name]) }] : []),
+  const fields = [{ name: 'what', label: 'What is it?', type: 'select', options: [['purchase', 'Something you bought'], ['mileage', 'Mileage']] }, ...(COS.length > 1 ? [{ name: 'company_id', label: 'Company', type: 'select', options: COS.map(c => [c.id, c.name]) }] : []),
     { name: 'date', label: 'Date', type: 'date' }, { name: 'vendor', label: 'Vendor / paid to', list: vendors }, { name: 'category', label: 'Category', type: 'select', managed: 'expense_categories' },
-    { name: 'miles', label: `Distance driven (${S.mileage_unit === 'km' ? 'km' : 'miles'}), for mileage claims`, type: 'text' }, { name: 'mile_rate', label: `Rate per ${S.mileage_unit === 'km' ? 'km' : 'mile'}`, type: 'money' },
-    { name: 'amount', label: 'Amount (calculated from distance × rate when both are filled in)', type: 'money' }, { name: 'currency', label: 'Currency', type: 'select', options: CURRENCIES }, ...(clients.length ? [{ name: 'contact_id', label: 'Client (optional)', type: 'select', options: [['', '— none —'], ...clients.map(c => [c.id, clientLabel(c)])] }, { name: 'billable', label: 'Bill this to the client', type: 'checkbox' }] : []), { name: 'notes', label: 'Notes', type: 'textarea' }];
-  const v = await modal(e.id ? 'Edit expense' : 'Add expense', fields, e.id ? e : { company_id: scopeId() || COS[0].id, date: today(), currency: coOf(scopeId() || COS[0].id).default_currency || S.default_currency, category: listOf('expense_categories')[0] || '', mile_rate: +S.mileage_rate || 0 }, { onchange: (n, f) => { if (n === 'miles' || n === 'mile_rate') { const m = parseFloat(f.elements.miles.value), r = parseFloat(f.elements.mile_rate.value); if (m > 0 && r > 0) f.elements.amount.value = (Math.round(m * r * 100) / 100).toFixed(2); return; } if (n !== 'vendor' || e.id) return; const last = past.find(x => (x.vendor || '').toLowerCase() === f.elements.vendor.value.trim().toLowerCase()); if (!last) return; if (listOf('expense_categories').includes(last.category)) f.elements.category.value = last.category; if (last.currency) f.elements.currency.value = last.currency; if (f.elements.contact_id && last.contact_id && !f.elements.contact_id.value) f.elements.contact_id.value = last.contact_id; } });
+{ name: 'miles', label: `Distance (${S.mileage_unit === 'km' ? 'km' : 'miles'})`, type: 'text', when: ['what', 'mileage'] }, { name: 'mile_rate', label: `Rate per ${S.mileage_unit === 'km' ? 'km' : 'mile'}`, type: 'money', when: ['what', 'mileage'] },
+    { name: 'amount', label: 'Amount', type: 'money' }, { name: 'currency', label: 'Currency', type: 'select', options: CURRENCIES }, ...(clients.length ? [{ name: 'contact_id', label: 'Client (optional)', type: 'select', options: [['', '— none —'], ...clients.map(c => [c.id, clientLabel(c)])] }, { name: 'billable', label: 'Bill this to the client', type: 'checkbox' }] : []), { name: 'notes', label: 'Notes', type: 'textarea' }, ...(e.id ? [] : [{ name: 'receipts', label: 'Receipt', type: 'files', wide: true, when: ['what', 'purchase'] }])];
+  const v = await modal(e.id ? 'Edit expense' : 'Add expense', fields, e.id ? { ...e, what: e.miles > 0 ? 'mileage' : 'purchase' } : { what: 'purchase', company_id: scopeId() || COS[0].id, date: today(), currency: coOf(scopeId() || COS[0].id).default_currency || S.default_currency, category: listOf('expense_categories')[0] || '', mile_rate: +S.mileage_rate || 0 }, { onchange: (n, f) => { if (n === 'miles' || n === 'mile_rate' || n === 'what') { if (f.elements.what.value !== 'mileage') return; const m = parseFloat(f.elements.miles.value), r = parseFloat(f.elements.mile_rate.value); if (m > 0 && r > 0) f.elements.amount.value = (Math.round(m * r * 100) / 100).toFixed(2); return; } if (n !== 'vendor' || e.id) return; const last = past.find(x => (x.vendor || '').toLowerCase() === f.elements.vendor.value.trim().toLowerCase()); if (!last) return; if (listOf('expense_categories').includes(last.category)) f.elements.category.value = last.category; if (last.currency) f.elements.currency.value = last.currency; if (f.elements.contact_id && last.contact_id && !f.elements.contact_id.value) f.elements.contact_id.value = last.contact_id; } });
+  const receipts = v?.receipts || []; if (v) { if (v.what !== 'mileage') { v.miles = 0; if (!e.id) v.mile_rate = 0; } delete v.what; delete v.receipts; }
   if (v && +v.miles > 0 && v.mile_rate > 0) v.amount = Math.round(v.miles * v.mile_rate);
-  if (!v || !(v.amount > 0)) return false;
+  if (!v) return false; if (!(v.amount > 0)) { toast('Enter an amount', true); return false; }
   if (!v.company_id) v.company_id = scopeId() || COS[0].id;
   if (e.invoice_id) { delete v.contact_id; delete v.billable; }   // already billed: client and billing flag are locked
   else if ('contact_id' in v) { v.contact_id = v.contact_id ? +v.contact_id : null; if (!v.contact_id) v.billable = 0; }
-  if (e.id) await put('/expenses/' + e.id, v); else await post('/expenses', v);
+  if (e.id) await put('/expenses/' + e.id, v); else { const { id } = await post('/expenses', v); if (receipts.length) await uploadFiles('expense', id, receipts); }
   return true;
 }
 const eToBill = e => +e.billable && e.contact_id && !e.invoice_id, eNoReceipt = e => !e.files && !(e.miles > 0);
@@ -2388,7 +2467,7 @@ async function expensesView() {
     if (d.files) { const ex = rows.find(x => x.id == d.files); const shut = modal('Files: ' + (ex.vendor || ex.category || 'expense'), [{ type: 'note', html: filesCard('expense', ex.id) }], {}, { submit: 'Done' }); mountFiles($('#modalRoot')); await shut; return again(); }
     if (d.inv) { const r = await post(`/expenses/${d.inv}/invoice`); toast(r.count > 1 ? `Draft invoice created with ${r.count} expenses for this client` : 'Draft invoice created'); location.hash = '#/invoice/' + r.id; return; }
     if (d.edit && await expenseForm(rows.find(x => x.id == d.edit))) return again();
-    if (d.del && await confirmBox('Delete this expense?')) { await del('/expenses/' + d.del); return again(); }
+    if (d.del && await confirmBox('Delete this expense?', 'Delete')) { await del('/expenses/' + d.del); return again(); }
   });
 }
 

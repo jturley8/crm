@@ -15,7 +15,7 @@ const SCHEMAS = {
   time_entries: { project_id: S.fk('projects'), date: S.date(), hours: S.num(0, 1000), description: S.str(1000), rate: S.int(0, 1e9), task_id: S.fk('project_tasks', true) },
   activities: { contact_id: S.fk('contacts', true), organization_id: S.fk('organizations', true), project_id: S.fk('projects', true), deal_id: S.fk('deals', true), type: S.enm('note', 'call', 'email', 'meeting', 'task'), text: S.str(10000), date: S.date(), due_date: S.date(true), done: S.bool, pinned: S.bool },
   expenses: { company_id: S.fk('companies'), contact_id: S.fk('contacts', true), billable: S.bool, date: S.date(), vendor: S.str(200), category: S.str(60), amount: S.int(0, 1e12), currency: S.enm(...CURRENCIES), notes: S.str(5000), miles: S.num(0, 100000), mile_rate: S.int(0, 1e7) },
-  recurring: { contact_id: S.fk('contacts'), project_id: S.fk('projects', true), description: S.str(1000, true), amount: S.int(0, 1e12), interval: S.enm('monthly', 'quarterly', 'yearly'), next_date: S.date(), terms_days: S.int(0, 365, true), auto_send: S.bool, active: S.bool },
+  recurring: { contact_id: S.fk('contacts'), project_id: S.fk('projects', true), description: S.str(1000, true), amount: S.int(0, 1e12), interval: S.enm('monthly', 'quarterly', 'yearly'), next_date: S.date(), terms_days: S.int(0, 365, true), auto_send: S.bool, active: S.bool, items: v => String(v || ''), notes: S.str(5000), po_number: S.str(60) },
 };
 const REQUIRED = { contacts: ['name'], projects: ['contact_id', 'name'], time_entries: ['project_id'], activities: ['text'], expenses: [], recurring: ['contact_id', 'description', 'amount', 'next_date'] };
 const rateFor = projectId => {          // hourly rate fallback: project → client → system default
@@ -24,8 +24,18 @@ const rateFor = projectId => {          // hourly rate fallback: project → cli
 };
 const taskInProject = (taskId, projectId) => { if (taskId && !db.prepare('SELECT 1 FROM project_tasks WHERE id=? AND project_id=?').get(taskId, projectId)) throw bad('That task belongs to a different project'); };
 const mileageAmount = (d, row = {}) => { if (!('miles' in d) && !('mile_rate' in d)) return; const m = d.miles ?? row.miles, r = d.mile_rate ?? row.mile_rate; if (m > 0 && r > 0) d.amount = Math.round(m * r); };      // distance × rate sets the amount
+// a recurring invoice's lines: checked like an invoice's, kept together, with the first line and the total before tax beside them for lists
+function recurringLines(body) {
+  if (body.items === undefined) { if ('description' in body || 'amount' in body) body.items = ''; return; }       // the one-line form
+  const L = ctx.lineItems(body.items).map(({ kind, description, details, qty, unit_price, disc_pct, disc_amt, notax }) => ({ kind, description, details, qty, unit_price, disc_pct, disc_amt, notax })), first = L.find(i => !i.kind && i.description.trim());
+  if (!first) throw bad('Describe at least one line');
+  body.description = first.description; body.amount = L.reduce((n, i) => n + (i.kind ? 0 : ctx.lineNet(i.qty, i.unit_price, i.disc_pct, i.disc_amt)), 0); body.items = JSON.stringify(L);
+  if (body.amount < 0) throw bad('The lines come to less than nothing');
+}
+const recurringOut = r => r && { ...r, items: r.items ? JSON.parse(r.items) : [{ kind: '', description: r.description, details: '', qty: 1, unit_price: r.amount, disc_pct: 0, disc_amt: 0, notax: false }] };
 function createRow(t, body) {
   const schema = SCHEMAS[t];
+    if (t === 'recurring') recurringLines(body);
     if (t === 'contacts' && blank(body.name) && (body.first_name || body.last_name)) body.name = [body.first_name, body.last_name].filter(Boolean).join(' ').trim();
     for (const k of REQUIRED[t]) if (blank(body[k]) || (typeof body[k] === 'string' && !body[k].trim())) throw bad(`${k.replace(/_/g, ' ')} is required`);
     const d = clean(body, schema), pts = t === 'contacts' && body.points !== undefined ? ctx.cleanPoints(body.points, d.country) : null;
@@ -44,12 +54,15 @@ function createRow(t, body) {
     if (t === 'time_entries') ctx.applyBlocks(ctx.contactOfProject(d.project_id));                         // counts down any prepaid hours
     return r.lastInsertRowid;
 }
+const TRASH = { contacts: ['person', r => r.company && r.company !== r.name ? `${r.name}, ${r.company}` : r.name], projects: ['project', r => r.name], time_entries: ['time', r => `${r.hours} h: ${r.description || 'no description'}`], activities: ['note', r => r.text],
+  expenses: ['expense', r => [r.vendor || r.category, ctx.money(r.amount, r.currency)].filter(Boolean).join(', ')], recurring: ['recurring', r => r.description] };
 for (const [t, schema] of Object.entries(SCHEMAS)) {
   api.post('/' + t, wrap((req, res) => res.json({ id: createRow(t, req.body) })));
   api.put('/' + t + '/:id', wrap((req, res) => {
     const row = db.prepare(`SELECT * FROM ${t} WHERE id=?`).get(req.params.id);
     if (!row) throw bad('Not found', 404);
     if (t === 'time_entries' && row.billed_invoice_id && !row.block_id) throw bad('This time has been billed — void the invoice to edit it');
+    if (t === 'recurring' && req.body) recurringLines(req.body);
     // a value sent back unchanged is left alone, so an older record whose data predates today's rules (a status no longer in the list, an imported note) can still be edited
     for (const k of Object.keys(req.body || {})) if (k in row && k !== 'id' && req.body[k] !== null && typeof req.body[k] !== 'object' && String(req.body[k]) === String(row[k] ?? '')) delete req.body[k];
     const d = clean(req.body, schema), pts = t === 'contacts' && req.body.points !== undefined ? ctx.cleanPoints(req.body.points, d.country ?? row.country) : null;
@@ -60,6 +73,7 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
     if (t === 'time_entries' && 'rate' in d && !d.rate) d.rate = rateFor(row.project_id);
     if (t === 'time_entries' && d.task_id) taskInProject(d.task_id, d.project_id || row.project_id);
     if (t === 'time_entries' && !('task_id' in d) && row.task_id && d.project_id && d.project_id !== row.project_id) d.task_id = null;   // moved to another project: the old project's task no longer applies
+    if (t === 'recurring' && d.project_id && db.prepare('SELECT contact_id FROM projects WHERE id=?').get(d.project_id).contact_id !== (d.contact_id || row.contact_id)) throw bad('That project belongs to a different client');
     if (t === 'recurring' && d.next_date && d.next_date !== row.next_date) d.start_date = d.next_date;
     if (t === 'recurring' && 'terms_days' in d && d.terms_days === null) d.terms_days = 30;
     const keys = Object.keys(d);
@@ -75,12 +89,12 @@ for (const [t, schema] of Object.entries(SCHEMAS)) {
     if (t === 'contacts' && db.prepare('SELECT 1 FROM invoices WHERE contact_id=?').get(row.id)) throw bad("This person has invoices, so they can't be deleted (the invoices must keep their client). Archive them instead: More, then Archive.");
     if (t === 'time_entries' && row.billed_invoice_id && !row.block_id) throw bad('This time has been billed — void the invoice first');
     if (t === 'projects' && db.prepare('SELECT 1 FROM invoices WHERE project_id=?').get(row.id)) throw bad('This project has invoices — mark it done instead of deleting');
-    db.transaction(() => {
+    const undo = ctx.trash(TRASH[t][0], row.id, TRASH[t][1](row), () => {
       if (t === 'contacts') { db.prepare('DELETE FROM activities WHERE contact_id=?').run(row.id); db.prepare('DELETE FROM recurring WHERE contact_id=?').run(row.id); for (const p of db.prepare('SELECT id FROM projects WHERE contact_id=?').all(row.id)) { db.prepare('DELETE FROM time_entries WHERE project_id=?').run(p.id); db.prepare('DELETE FROM recurring WHERE project_id=?').run(p.id); db.prepare('DELETE FROM projects WHERE id=?').run(p.id); } }
       if (t === 'projects') { db.prepare('DELETE FROM time_entries WHERE project_id=?').run(row.id); db.prepare('DELETE FROM project_tasks WHERE project_id=?').run(row.id); db.prepare('UPDATE recurring SET project_id=NULL WHERE project_id=?').run(row.id); }
       db.prepare(`DELETE FROM ${t} WHERE id=?`).run(row.id);
-    })();
-    res.json({ ok: true });
+    });
+    res.json({ ok: true, undo });
   }));
 }
 function applyCountryDefaults(d) {
@@ -197,7 +211,7 @@ api.put('/organizations/:id', wrap((req, res) => {
 api.delete('/organizations/:id', wrap((req, res) => {
   const o = db.prepare('SELECT * FROM organizations WHERE id=?').get(req.params.id); if (!o) throw bad('Not found', 404);
   if (db.prepare('SELECT 1 FROM contacts WHERE organization_id=?').get(o.id)) throw bad('This organization still has people. Move or delete them first.');
-  db.prepare('DELETE FROM organizations WHERE id=?').run(o.id); res.json({ ok: true });
+  res.json({ ok: true, undo: ctx.trash('organization', o.id, o.name, () => db.prepare('DELETE FROM organizations WHERE id=?').run(o.id)) });
 }));
 api.get('/contacts', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT c.*,
   (SELECT COUNT(*) FROM projects WHERE contact_id=c.id AND status IN ('active','proposed')) AS open_projects
@@ -433,7 +447,7 @@ api.get('/projects/:id', wrap((req, res) => {
 api.get('/time', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT t.*, p.name AS project_name, c.name AS contact_name, c.company AS contact_company, c.currency AS currency, p.billing AS billing
   FROM time_entries t JOIN projects p ON p.id=t.project_id JOIN contacts c ON c.id=p.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY t.date DESC, t.id DESC LIMIT 500`).all(co, co)); }));
 
-api.get('/recurring', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT r.*, c.name AS contact_name, c.company AS contact_company, c.currency, c.locale FROM recurring r JOIN contacts c ON c.id=r.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY r.next_date`).all(co, co)); }));
+api.get('/recurring', wrap((req, res) => { const co = scope(req); res.json(db.prepare(`SELECT r.*, c.name AS contact_name, c.company AS contact_company, c.currency, c.locale FROM recurring r JOIN contacts c ON c.id=r.contact_id WHERE (? IS NULL OR c.company_id=?) ORDER BY r.next_date`).all(co, co).map(recurringOut)); }));
 
 // bill unbilled time on a project
 api.post('/projects/:id/bill-time', wrap((req, res) => {

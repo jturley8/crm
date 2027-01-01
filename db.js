@@ -284,6 +284,12 @@ addCol('expenses', 'invoice_id', 'INTEGER REFERENCES invoices(id) ON DELETE SET 
 addCol('invoices', 'reminders_paused', 'INTEGER DEFAULT 0');
 addCol('recurring', 'start_date', "TEXT DEFAULT ''");
 db.exec("UPDATE recurring SET start_date=next_date WHERE start_date=''");
+addCol('recurring', 'items', "TEXT DEFAULT ''");       // its lines, as JSON; an older one has none and bills its description and amount
+addCol('recurring', 'notes', "TEXT DEFAULT ''"); addCol('recurring', 'po_number', "TEXT DEFAULT ''");
+// Recently deleted (routes/trash.js): what was deleted, and every row that went with it, for 30 days
+db.exec(`CREATE TABLE IF NOT EXISTS trash (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, label TEXT DEFAULT '', ref_id INTEGER, by TEXT DEFAULT '', on_date TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS trash_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, trash_id INTEGER NOT NULL REFERENCES trash(id) ON DELETE CASCADE, op TEXT NOT NULL, tbl TEXT NOT NULL, rid INTEGER, data TEXT NOT NULL, bin BLOB);
+CREATE INDEX IF NOT EXISTS trash_rows_trash ON trash_rows(trash_id);`);
 if (!db.prepare('SELECT 1 FROM companies LIMIT 1').get())
   db.prepare("INSERT INTO companies (name, bank_USD, bank_GBP) VALUES (?,?,?)").run('My Company',
     'Bank:\nAccount name:\nACH routing:\nAccount number:', 'Bank:\nAccount name:\nSort code:\nAccount number:\nIBAN / SWIFT:');

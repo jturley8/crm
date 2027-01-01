@@ -144,7 +144,7 @@ api.put('/files/:id', wrap((req, res) => {
 }));
 api.delete('/files/:id', wrap((req, res) => {
   const f = db.prepare('SELECT * FROM files WHERE id=?').get(req.params.id); if (!f) throw bad('Not found', 404);
-  fileAccess(req, f.owner_type, f.owner_id, 'edit'); db.prepare('DELETE FROM files WHERE id=?').run(f.id); res.json({ ok: true });
+  fileAccess(req, f.owner_type, f.owner_id, 'edit'); res.json({ ok: true, undo: ctx.trash('file', f.id, f.name, () => db.prepare('DELETE FROM files WHERE id=?').run(f.id)) });
 }));
 const emailFiles = (type, id) => db.prepare('SELECT name,mime,data FROM files WHERE owner_type=? AND owner_id=? AND attach_to_email=1 ORDER BY id').all(type, id).map(f => ({ filename: f.name, content: f.data, contentType: f.mime || 'application/octet-stream' }));
 

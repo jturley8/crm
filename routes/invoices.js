@@ -272,10 +272,12 @@ api.delete('/invoices/:id', wrap((req, res) => {
   const inv = getInvoiceBy('id', req.params.id);
   if (!inv) throw bad('Not found', 404);
   if (inv.status !== 'draft') throw bad('Only drafts can be deleted — void it instead');
+  const undo = ctx.trash('invoice', inv.id, `${inv.number}, ${inv.contact_company || inv.contact_name}`, () => {
   ctx.blocksInvoiceGone(inv.id); db.prepare('DELETE FROM hour_blocks WHERE invoice_id=?').run(inv.id);
   db.prepare('UPDATE time_entries SET billed_invoice_id=NULL WHERE billed_invoice_id=?').run(inv.id);
   db.prepare('DELETE FROM invoices WHERE id=?').run(inv.id);
-  res.json({ ok: true });
+  });
+  res.json({ ok: true, undo });
 }));
 api.get('/invoices/:id/revisions/:rid', wrap((req, res) => {
   const r = db.prepare('SELECT * FROM invoice_revisions WHERE id=? AND invoice_id=?').get(+req.params.rid, +req.params.id); if (!r) throw bad('Not found', 404);

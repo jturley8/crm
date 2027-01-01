@@ -98,7 +98,7 @@ api.post('/quotes/:id/status', wrap((req, res) => {
 api.delete('/quotes/:id', wrap((req, res) => {
   const q = getQuoteBy('id', req.params.id); if (!q) throw bad('Not found', 404);
   if (q.converted_invoice_id) throw bad('This quote was converted to an invoice, so it is kept as a record');
-  db.prepare('DELETE FROM quotes WHERE id=?').run(q.id); res.json({ ok: true });
+  res.json({ ok: true, undo: ctx.trash('quote', q.id, `${q.number}, ${q.contact_company || q.contact_name}`, () => db.prepare('DELETE FROM quotes WHERE id=?').run(q.id)) });
 }));
 const planParts = (sub, plan) => {            // splits a quote's subtotal into the amounts of each invoice, with the last one taking the rounding
   if (!plan || !plan.type || plan.type === 'single') return null;

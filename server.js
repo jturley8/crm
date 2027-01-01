@@ -32,6 +32,7 @@ require('./routes/session')(ctx);
 require('./routes/public')(ctx);
 require('./routes/invoices')(ctx);
 require('./routes/credit')(ctx);
+require('./routes/trash')(ctx);
 require('./routes/records')(ctx);
 require('./routes/notes')(ctx);
 require('./routes/leads')(ctx);
@@ -83,7 +84,7 @@ app.use((err, req, res, next) => {              // anything that escapes (bad JS
 });
 
 const pruneAudit = () => db.prepare("DELETE FROM audit_log WHERE at < datetime('now', ?)").run(`-${Math.max(30, +getSettings().audit_keep_days || 400)} days`);
-setInterval(pruneAudit, 24 * 3600e3).unref();   // the activity log keeps 400 days unless Settings says otherwise
+setInterval(pruneAudit, 24 * 3600e3).unref(); setInterval(() => { try { ctx.pruneTrash(); } catch { } }, 6 * 3600e3).unref();   // the activity log keeps 400 days unless Settings says otherwise
 const jobs = new Set();       // background work under way: a restart lets the ones that email clients finish first
 const safely = (fn, wait = false) => () => {
   if (ctx.stopping) return Promise.resolve();

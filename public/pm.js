@@ -113,16 +113,6 @@ async function projectTemplatesView() {
 routes.push([/^\/project-templates$/, projectTemplatesView]);
 PATH_AREA['project-templates'] = 'projects';
 
-// ---------- Follow-ups: project tasks due today, late, or this week ----------
-async function pmFollowups(el, keep = () => true) {
-  if (!el || !can('projects')) return;
-  const r = await get('/project-tasks/due'), edit = can('projects', 'edit'), L = S.default_locale;
-  r.rows = r.rows.filter(keep); if (!r.rows.length) { el.innerHTML = ''; return; }
-  const lab = { overdue: 'Late', today: 'Today', week: 'This week' };
-  el.innerHTML = `<h2>Project tasks <span class="muted">${r.rows.length}</span></h2><div class="card">${r.rows.map(t => `<div class="task"><input type="checkbox" data-ptdone="${t.project_id}:${t.id}" ${edit ? '' : 'disabled'} aria-label="Done: ${esc(t.title)}"><span><b>${esc(t.title)}</b><br><a href="${t.href}">${esc(t.project_name)} · ${esc(t.contact_company || t.contact_name)}</a> · <span class="${t.bucket === 'overdue' ? 'neg' : ''}">${lab[t.bucket]} · ${esc(fdate(t.due_date, L))}</span></span></div>`).join('')}</div>`;
-  el.onchange = guard(async e => { const v = e.target.dataset.ptdone; if (!v) return; const [pid, tid] = v.split(':'); await put(`/projects/${pid}/tasks/${tid}`, { done: e.target.checked ? 1 : 0 }); toast('Task done'); refreshBadge(); pmFollowups(el, keep); });
-}
-
 /* ---------- prepaid hour blocks (contact and project pages) ---------- */
 function blocksCard(blocks, L, edit) {
   const live = (blocks || []).filter(b => b.status === 'active');
