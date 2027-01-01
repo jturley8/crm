@@ -2390,10 +2390,11 @@ async function statementView(id) {
   const q = qs(), from = q.get('from') || lastM[0], to = q.get('to') || lastM[1], period = `from=${from}&to=${to}`;
   const s = await get(`/contacts/${id}/statement?${period}`), pdf = `/api/contacts/${id}/statement.pdf?${period}`;
   const presets = [['Last month', lastM], ['This month', [thisM[0], t]], ['Last 3 months', [new Date(Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 4, 1)).toISOString().slice(0, 10), lastM[1]]], ['This year', [t.slice(0, 4) + '-01-01', t]]];
+  const same = k => presets[k] && presets[k][1][0] === from && presets[k][1][1] === to, lit = same(+(qs().get('p') ?? -1)) ? +qs().get('p') : presets.findIndex((_, k) => same(k));      // in January, this month and this year are the same dates: only the one chosen lights up
   const sum = s.sections.length ? s.sections.map(x => `<div class="stsum"><div><span class="muted">Brought forward</span><b>${money(x.opening, x.currency)}</b></div><div><span class="muted">Invoiced</span><b>${money(x.invoiced, x.currency)}</b></div><div><span class="muted">Paid and credited</span><b>${money(x.received, x.currency)}</b></div><div><span class="muted">Carried forward</span><b>${money(x.closing, x.currency)}</b></div></div>`).join('')
     : '<p class="muted">No invoices, payments or credits in this period.</p>';
   view(`<div class="bar"><h1 class="grow">Statement: ${esc(s.name)}</h1><a class="btn" href="#/contact/${s.contact_id}">Back to ${esc(s.name)}</a></div>
-  <div class="card"><div class="seg" role="group" aria-label="Period">${presets.map(([l, [a, b]]) => `<button data-a="${a}" data-b="${b}" class="${a === from && b === to ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="card"><div class="seg" role="group" aria-label="Period">${presets.map(([l, [a, b]], k) => `<button data-a="${a}" data-b="${b}" data-p="${k}" class="${k === lit ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="frow stdates"><label>From<br><input type="date" id="stFrom" value="${esc(from)}"></label><label>To<br><input type="date" id="stTo" value="${esc(to)}"></label></div>
     ${sum}<p class="muted">${s.open ? plural(s.open, 'invoice') + ' still to pay, listed under the activity.' : 'Nothing outstanding today.'}</p>
     <div class="bar"><a class="btn" href="${pdf}" target="_blank">Download PDF</a>${can('invoices', 'edit') ? '<button class="btn primary" id="stMail">Email statement</button>' : ''}</div></div>
@@ -2401,8 +2402,8 @@ async function statementView(id) {
     <label class="chk"><input type="checkbox" id="stMonthly" ${s.monthly ? 'checked' : ''}> Email a statement on the 1st of each month</label>
     <div class="field"><label for="stTo2">Send to (comma-separate for several)</label><input id="stTo2" value="${esc(s.email)}" placeholder="accounts@client.com"></div>
     <button class="btn" id="stSave">Save</button></div>` : ''}`);
-  const go = (a, b) => { location.hash = `#/statement/${id}?from=${a}&to=${b}`; };
-  document.querySelectorAll('.seg[aria-label=Period] button').forEach(b => b.onclick = () => go(b.dataset.a, b.dataset.b));
+  const go = (a, b, p) => { location.hash = `#/statement/${id}?from=${a}&to=${b}${p ? '&p=' + p : ''}`; };
+  document.querySelectorAll('.seg[aria-label=Period] button').forEach(b => b.onclick = () => go(b.dataset.a, b.dataset.b, b.dataset.p));
   $('#stFrom').onchange = $('#stTo').onchange = () => { if ($('#stFrom').value && $('#stTo').value) go($('#stFrom').value, $('#stTo').value); };
   $('#stMail') && ($('#stMail').onclick = guard(async () => {
     if (!s.mail_ok) return toast('Email is not set up yet. Add it under Settings → Email.', true);
